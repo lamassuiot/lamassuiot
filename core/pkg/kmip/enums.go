@@ -2,7 +2,7 @@ package kmip
 
 import "fmt"
 
-// ObjectType is the KMIP Object Type enumeration (§11.35).
+// ObjectType is the KMIP Object Type enumeration (§11.34).
 type ObjectType uint32
 
 const (
@@ -46,7 +46,7 @@ func ParseCryptographicAlgorithm(s string) (CryptographicAlgorithm, error) {
 	return parse(algorithmNames, s, "cryptographic algorithm")
 }
 
-// Operation is the KMIP Operation enumeration (§11.37).
+// Operation is the KMIP Operation enumeration (§11.36).
 type Operation uint32
 
 const (
