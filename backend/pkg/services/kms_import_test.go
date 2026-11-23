@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines/legacy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
@@ -137,7 +138,7 @@ func newImportService(t *testing.T) (*KMSServiceBackend, *importEngine, *importR
 	var ce cryptoengines.CryptoEngine = eng
 	rows := &importRows{rows: map[string]*models.Key{}}
 	return &KMSServiceBackend{kmsStorage: rows, logger: logrus.NewEntry(logger), cryptoEngines: map[string]*cryptoengines.CryptoEngine{"e1": &ce},
-		defaultCryptoEngine: &ce, defaultCryptoEngineID: "e1"}, eng, rows
+		backends: map[string]cryptoengines.Backend{"e1": legacy.Wrap(ce)}, defaultCryptoEngine: &ce, defaultCryptoEngineID: "e1"}, eng, rows
 }
 
 func storedPublicKey(t *testing.T, key *ecdsa.PrivateKey) (string, string) {
