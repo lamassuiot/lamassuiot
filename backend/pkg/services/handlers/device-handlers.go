@@ -99,7 +99,7 @@ func updateCertStatusHandler(ctx context.Context, event *event.Event, svc servic
 			SyncCertificateStatus: true,
 		})
 		if err != nil {
-			err = fmt.Errorf("could not update ID slot to preventive for device %s: %s", deviceID, err)
+			err = fmt.Errorf("could not update ID slot to %s for device %s: %s", dev.IdentitySlot.Status, deviceID, err)
 			lMessaging.Error(err)
 			return err
 		}
