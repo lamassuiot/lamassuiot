@@ -828,6 +828,11 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 			return nil, errs.ErrDeviceInvalidStatus
 		}
 
+		if device.Status == models.DeviceDecommissioned {
+			lFunc.Errorf("aborting enrollment. device '%s' is decommissioned", csr.Subject.CommonName)
+			return nil, errs.ErrDeviceInvalidStatus
+		}
+
 		if enrollSettings.EnableReplaceableEnrollment {
 			lFunc.Debugf("DMS allows new enrollments. Continuing enrollment for device '%s'", csr.Subject.CommonName)
 			if device.IdentitySlot != nil {
@@ -1000,6 +1005,11 @@ func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.Cert
 	} else {
 		lFunc.Debugf("device found")
 	}
+	if device.Status == models.DeviceDecommissioned {
+		lFunc.Errorf("aborting reenrollment. device '%s' is decommissioned", device.ID)
+		return nil, errs.ErrDeviceInvalidStatus
+	}
+
 	if device.Status == models.DeviceDecommissioned {
 		lFunc.Errorf("aborting reenrollment. device '%s' is decommissioned", device.ID)
 		return nil, errs.ErrDeviceInvalidStatus
@@ -1380,6 +1390,12 @@ func (svc DMSManagerServiceBackend) BindIdentityToDevice(ctx context.Context, in
 	}
 	if device.Status == models.DeviceDecommissioned {
 		lFunc.Errorf("cannot bind a certificate to decommissioned device '%s'", device.ID)
+		return nil, errs.ErrDeviceInvalidStatus
+	}
+
+	// Checked before the certificate metadata is patched, so that a rejected bind leaves no change behind.
+	if device.Status == models.DeviceDecommissioned {
+		lFunc.Errorf("cannot bind certificate '%s' to device '%s': device is decommissioned", input.CertificateSerialNumber, device.ID)
 		return nil, errs.ErrDeviceInvalidStatus
 	}
 

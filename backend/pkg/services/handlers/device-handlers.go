@@ -58,6 +58,11 @@ func updateCertStatusHandler(ctx context.Context, event *event.Event, svc servic
 		return err
 	}
 
+	if dev.Status == models.DeviceDecommissioned {
+		lMessaging.Debugf("skipping event %s, device %s is decommissioned", event.Type(), deviceID)
+		return nil
+	}
+
 	// The device manager does not write the slot of a decommissioned device, so a bound device can have none.
 	if dev.IdentitySlot == nil {
 		lMessaging.Debugf("skipping event %s, device %s has no identity slot", event.Type(), deviceID)
@@ -127,6 +132,11 @@ func updateCertMetaHandler(ctx context.Context, event *event.Event, svc services
 		err = fmt.Errorf("could not get device %s: %s", deviceID, err)
 		lMessaging.Error(err)
 		return err
+	}
+
+	if dev.Status == models.DeviceDecommissioned {
+		lMessaging.Debugf("skipping event %s, device %s is decommissioned", event.Type(), deviceID)
+		return nil
 	}
 
 	// The device manager does not write the slot of a decommissioned device, so a bound device can have none.

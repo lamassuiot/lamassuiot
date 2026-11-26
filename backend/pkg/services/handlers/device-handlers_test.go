@@ -75,6 +75,18 @@ func certUpdateEvent(t *testing.T, previous, updated models.Certificate) *event.
 	return &e
 }
 
+// decommissionedDeviceMock returns a mock whose device "dev-1" is decommissioned with active certificate "sn-1", and
+// whose slot writes fail as the device manager fails them for such a device.
+func decommissionedDeviceMock() *svcmock.MockDeviceManagerService {
+	device := &models.Device{ID: "dev-1", Status: models.DeviceDecommissioned, IdentitySlot: &models.Slot[string]{
+		Status: models.SlotRevoke, Secrets: map[int]string{0: "sn-1"},
+	}}
+	svc := &svcmock.MockDeviceManagerService{}
+	svc.On("GetDeviceByID", mock.Anything, services.GetDeviceByIDInput{ID: "dev-1"}).Return(device, nil)
+	svc.On("UpdateDeviceIdentitySlot", mock.Anything, mock.Anything).Return((*models.Device)(nil), errs.ErrDeviceInvalidStatus)
+	return svc
+}
+
 func discardLogger() *logrus.Entry {
 	logger := logrus.New()
 	logger.SetOutput(io.Discard)
@@ -216,4 +228,42 @@ func TestCertificateMetadataHandlerFallsBackToTheCommonName(t *testing.T) {
 	require.NoError(t, updateCertMetaHandler(context.Background(), certUpdateEvent(t, previous, updated), svc, discardLogger()))
 
 	svc.AssertCalled(t, "UpdateDeviceIdentitySlot", mock.Anything, slotUpdatedTo("dev-1", models.SlotRenewalWindow))
+}
+
+// Decommissioning a device revokes its certificate, and that revocation reaches this handler. The device is retired,
+// so the event has nothing to sync: the handler must not fail on it.
+func TestCertificateStatusHandlerSkipsDecommissionedDevices(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	x509Cert, err := chelpers.GenerateSelfSignedCertificate(key, "dev-1")
+	require.NoError(t, err)
+
+	cert := models.Certificate{
+		SerialNumber: "sn-1", Status: models.StatusRevoked, RevocationReason: ocsp.CessationOfOperation,
+		Certificate: (*models.X509Certificate)(x509Cert),
+		Metadata:    map[string]any{models.DMSAttachedToDeviceKey: map[string]any{"device_id": "dev-1"}},
+	}
+	e := event.New()
+	require.NoError(t, e.SetData(event.ApplicationJSON, models.UpdateModel[models.Certificate]{Updated: cert}))
+
+	svc := decommissionedDeviceMock()
+	require.NoError(t, updateCertStatusHandler(context.Background(), &e, svc, discardLogger()))
+	svc.AssertNotCalled(t, "UpdateDeviceIdentitySlot", mock.Anything, mock.Anything)
+}
+
+// The expiration monitoring of the certificate of a decommissioned device has nothing to update on the device.
+func TestCertificateMetadataHandlerSkipsDecommissionedDevices(t *testing.T) {
+	deltas := func(triggered bool) map[string]any {
+		return map[string]any{models.CAMetadataMonitoringExpirationDeltasKey: models.CAMetadataMonitoringExpirationDeltas{
+			{Name: "Preventive", Triggered: triggered},
+		}}
+	}
+	updated := models.Certificate{SerialNumber: "sn-1", Subject: models.Subject{CommonName: "dev-1"}, Metadata: deltas(true)}
+	previous := models.Certificate{SerialNumber: "sn-1", Subject: models.Subject{CommonName: "dev-1"}, Metadata: deltas(false)}
+	e := event.New()
+	require.NoError(t, e.SetData(event.ApplicationJSON, models.UpdateModel[models.Certificate]{Updated: updated, Previous: previous}))
+
+	svc := decommissionedDeviceMock()
+	require.NoError(t, updateCertMetaHandler(context.Background(), &e, svc, discardLogger()))
+	svc.AssertNotCalled(t, "UpdateDeviceIdentitySlot", mock.Anything, mock.Anything)
 }
