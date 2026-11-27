@@ -35,6 +35,13 @@ func (mw CAOTelTracer) GetStats(ctx context.Context, input services.GetStatsInpu
 	return mw.next.GetStats(ctx, input)
 }
 
+func (mw CAOTelTracer) GetCertificatesStats(ctx context.Context, input services.GetCertificatesStatsInput) (*models.CertificatesStats, error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.GetCertificatesStats(ctx, input)
+}
+
 func (mw CAOTelTracer) GetStatsByCAID(ctx context.Context, input services.GetStatsByCAIDInput) (map[models.CertificateStatus]int, error) {
 	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
 	defer span.End()
@@ -131,20 +138,6 @@ func (mw CAOTelTracer) ImportCertificate(ctx context.Context, input services.Imp
 	defer span.End()
 
 	return mw.next.ImportCertificate(ctx, input)
-}
-
-func (mw CAOTelTracer) SignatureSign(ctx context.Context, input services.SignatureSignInput) (output []byte, err error) {
-	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
-	defer span.End()
-
-	return mw.next.SignatureSign(ctx, input)
-}
-
-func (mw CAOTelTracer) SignatureVerify(ctx context.Context, input services.SignatureVerifyInput) (output bool, err error) {
-	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
-	defer span.End()
-
-	return mw.next.SignatureVerify(ctx, input)
 }
 
 func (mw CAOTelTracer) GetCertificateBySerialNumber(ctx context.Context, input services.GetCertificatesBySerialNumberInput) (*models.Certificate, error) {

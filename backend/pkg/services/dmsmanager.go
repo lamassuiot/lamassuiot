@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -22,6 +23,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/revocation"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	external_clients "github.com/lamassuiot/lamassuiot/v4/sdk/external"
@@ -40,6 +42,7 @@ type DMSManagerServiceBackend struct {
 	deviceManagerCli services.DeviceManagerService
 	caClient         services.CAService
 	logger           *logrus.Entry
+	crlCache         *crlCache
 }
 
 type DMSManagerBuilder struct {
@@ -48,6 +51,12 @@ type DMSManagerBuilder struct {
 	CAClient              services.CAService
 	DMSStorage            storage.DMSRepo
 	DownstreamCertificate *x509.Certificate
+	// CRLCacheMaxBytes bounds the estimated memory of the CRLs cached for client certificate revocation checks.
+	// 0 uses the default of 256 MB.
+	CRLCacheMaxBytes uint64
+	// CRLCacheMaxTTL bounds how long a downloaded CRL is reused; a CRL is never kept past its nextUpdate. 0 uses the
+	// default of 1 hour.
+	CRLCacheMaxTTL time.Duration
 }
 
 func NewDMSManagerService(builder DMSManagerBuilder) services.DMSManagerService {
@@ -57,6 +66,7 @@ func NewDMSManagerService(builder DMSManagerBuilder) services.DMSManagerService 
 		deviceManagerCli: builder.DevManagerCli,
 		downstreamCert:   builder.DownstreamCertificate,
 		logger:           builder.Logger,
+		crlCache:         newCRLCache(builder.CRLCacheMaxBytes, builder.CRLCacheMaxTTL),
 	}
 
 	svc.service = svc
@@ -332,20 +342,24 @@ func (svc DMSManagerServiceBackend) validateClientCertificateEnrollment(ctx cont
 		clientCerts = clientCerts[:mtlsOpts.ChainLevelValidation]
 	}
 
+	// The first validation CA that validates the chain is used. If it is revoked in Lamassu the request is rejected
+	// below, without trying the remaining validation CAs.
 	var validationCA *models.CACertificate
+	var validationChain []*x509.Certificate
 	for _, caID := range mtlsOpts.ValidationCAs {
 		ca, err := svc.caClient.GetCAByID(ctx, services.GetCAByIDInput{CAID: caID})
 		if err != nil {
 			lFunc.Warnf("could not obtain lamassu CA '%s'. Skipping to next validation CA: %s", caID, err)
 			continue
 		}
-		err = helpers.ValidateCertificates((*x509.Certificate)(ca.Certificate.Certificate), clientCerts, !mtlsOpts.AllowExpired)
+		chain, err := helpers.ValidateCertificates((*x509.Certificate)(ca.Certificate.Certificate), clientCerts, !mtlsOpts.AllowExpired)
 		if err != nil {
 			lFunc.Debugf("invalid validation using CA [%s] with CommonName '%s', SerialNumber '%s'", ca.ID, ca.Certificate.Subject.CommonName, ca.Certificate.SerialNumber)
 			continue
 		}
 		lFunc.Infof("certificate validated. Revocation check will be performed next")
 		validationCA = ca
+		validationChain = chain
 		break
 	}
 
@@ -354,30 +368,47 @@ func (svc DMSManagerServiceBackend) validateClientCertificateEnrollment(ctx cont
 		return lFunc, errs.ErrDMSEnrollInvalidCert
 	}
 
-	couldCheckRevocation, isRevoked, err := svc.checkCertificateRevocation(ctx, leafClientCert, (*x509.Certificate)(validationCA.Certificate.Certificate))
-	if err != nil {
-		lFunc.WithField("auth-status", "failed").Errorf("aborting enrollment. error while checking certificate revocation status: %s", err)
+	if err := checkValidationCANotRevoked(lFunc, validationCA, "enrollment"); err != nil {
 		return lFunc, err
 	}
 
-	if !couldCheckRevocation {
-		lFunc.Warnf("could not verify certificate revocation status. Assuming certificate as not-revoked")
-		return lFunc, nil
+	// Check every certificate of the verified chain against the certificate that signed it. The last one is the
+	// validation CA, whose status was checked above. Only enrollment walks the chain: the bootstrap certificate
+	// usually comes from a PKI Lamassu does not know, so every link up to the trusted CA is untrusted until checked.
+	// Re-enrollment does not need it, see validateClientCertificateReenrollment.
+	for i := 0; i < len(validationChain)-1; i++ {
+		cert := validationChain[i]
+		certID := fmt.Sprintf("CN=%q, SN=%s", cert.Subject.CommonName, helpers.SerialNumberToHexString(cert.SerialNumber))
+		err := svc.verifyCertificateNotRevoked(ctx, lFunc, cert, validationChain[i+1], mtlsOpts.AllowUnverifiableRevocation, fmt.Sprintf("enrollment (certificate %s)", certID))
+		if err != nil {
+			if i > 0 {
+				err = fmt.Errorf("intermediate CA certificate (%s): %w", certID, err)
+			}
+			return lFunc, err
+		}
 	}
 
-	if isRevoked {
-		lFunc.WithField("auth-status", "failed").Errorf("aborting enrollment. certificate is revoked")
-		return lFunc, fmt.Errorf("certificate is revoked")
-	}
-
-	lFunc.Infof("certificate is not revoked")
 	return lFunc, nil
+}
+
+// checkValidationCANotRevoked rejects a validation CA that is revoked in Lamassu. The validation CA is the trust
+// anchor of the presented chain, so its stored status is the only revocation source consulted for it.
+func checkValidationCANotRevoked(lFunc *logrus.Entry, validationCA *models.CACertificate, operation string) error {
+	if validationCA.Certificate.Status == models.StatusRevoked {
+		lFunc.WithField("auth-status", "failed").Errorf("aborting %s. validation CA %s is revoked", operation, validationCA.ID)
+		return fmt.Errorf("validation CA %s is revoked", validationCA.ID)
+	}
+	return nil
 }
 
 // validateClientCertificateReenrollment validates the presented client certificate for re-enrollment.
 // It checks that the certificate's CommonName matches the CSR subject, then checks against the
 // enrollment CA first, then falls back to the re-enrollment validation CAs,
 // and finally verifies expiry and revocation status.
+//
+// Unlike enrollment, only the client certificate is checked for revocation, not a chain: on re-enrollment the PKI
+// already knows the certificate and the device it was issued to, and the certificate is validated directly against
+// the CA, with no intermediates in between. The validation CA itself is still rejected if it is revoked in Lamassu.
 func (svc DMSManagerServiceBackend) validateClientCertificateReenrollment(ctx context.Context, lFunc *logrus.Entry, enrollCAID string, enrollCA *models.CACertificate, reEnrollSettings models.ReEnrollmentSettings, clientCerts []*x509.Certificate, csrSubjectCN string) (*logrus.Entry, error) {
 	leafCert := clientCerts[0]
 
@@ -401,36 +432,58 @@ func (svc DMSManagerServiceBackend) validateClientCertificateReenrollment(ctx co
 		return lFunc, err
 	}
 
-	lFunc.Infof("checking certificate revocation status")
-	couldCheckRevocation, isRevoked, err := svc.checkCertificateRevocation(ctx, leafCert, validationCA)
-	if err != nil {
-		lFunc.WithField("auth-status", "failed").Errorf("aborting reenrollment. error while checking certificate revocation status: %s", err)
+	if err := checkValidationCANotRevoked(lFunc, validationCA, "reenrollment"); err != nil {
 		return lFunc, err
 	}
 
-	if !couldCheckRevocation {
-		lFunc.Infof("could not verify certificate revocation status. Assuming certificate as not revoked")
-		return lFunc, nil
+	lFunc.Infof("checking certificate revocation status")
+	allowUnverifiable := reEnrollSettings.ReEnrollmentOptionsESTRFC7030.AuthOptionsMTLS.AllowUnverifiableRevocation
+	if err := svc.verifyCertificateNotRevoked(ctx, lFunc, leafCert, (*x509.Certificate)(validationCA.Certificate.Certificate), allowUnverifiable, "reenrollment"); err != nil {
+		return lFunc, err
 	}
 
-	if isRevoked {
-		lFunc.WithField("auth-status", "failed").Errorf("aborting reenrollment. certificate is revoked")
-		return lFunc, fmt.Errorf("certificate is revoked")
-	}
-
-	lFunc.Infof("certificate is not revoked")
 	return lFunc, nil
 }
 
+// verifyCertificateNotRevoked fails closed: it returns nil only when cert is known not to be revoked, or when
+// there is no revocation source to consult at all and allowUnverifiable is set.
+func (svc DMSManagerServiceBackend) verifyCertificateNotRevoked(ctx context.Context, lFunc *logrus.Entry, cert, issuer *x509.Certificate, allowUnverifiable bool, operation string) error {
+	status, err := svc.checkCertificateRevocation(ctx, cert, issuer)
+	if err != nil {
+		lFunc.WithField("auth-status", "failed").Errorf("aborting %s. could not verify certificate revocation status: %s", operation, err)
+		return fmt.Errorf("could not verify certificate revocation status: %w", err)
+	}
+
+	switch status {
+	case revocationStatusGood:
+		lFunc.Infof("certificate is not revoked")
+		return nil
+	case revocationStatusRevoked:
+		lFunc.WithField("auth-status", "failed").Errorf("aborting %s. certificate is revoked", operation)
+		return fmt.Errorf("certificate is revoked")
+	case revocationStatusNoSource:
+		if allowUnverifiable {
+			lFunc.Warnf("certificate is not managed by Lamassu and has no OCSP/CRL endpoints. Accepting it because DMS allows unverifiable revocation status")
+			return nil
+		}
+		lFunc.WithField("auth-status", "failed").Errorf("aborting %s. certificate is not managed by Lamassu and has no OCSP/CRL endpoints to check its revocation status", operation)
+		return fmt.Errorf("certificate revocation status cannot be verified: certificate is not managed by Lamassu and has no OCSP/CRL endpoints")
+	default:
+		lFunc.WithField("auth-status", "failed").Errorf("aborting %s. unexpected revocation status %d", operation, status)
+		return fmt.Errorf("could not verify certificate revocation status: unexpected revocation status %d", status)
+	}
+}
+
 // findReenrollmentValidationCA tries the enrollment CA first, then each of the re-enrollment validation CAs.
-// Returns the matching CA's certificate, or nil if none validated the leaf.
-func (svc DMSManagerServiceBackend) findReenrollmentValidationCA(ctx context.Context, lFunc *logrus.Entry, enrollCAID string, enrollCA *models.CACertificate, reEnrollSettings models.ReEnrollmentSettings, leafCert *x509.Certificate) *x509.Certificate {
+// Returns the first matching CA, or nil if none validated the leaf. The CA's Lamassu status is not considered here:
+// a revoked CA is still returned, and the caller rejects the request without trying the remaining CAs.
+func (svc DMSManagerServiceBackend) findReenrollmentValidationCA(ctx context.Context, lFunc *logrus.Entry, enrollCAID string, enrollCA *models.CACertificate, reEnrollSettings models.ReEnrollmentSettings, leafCert *x509.Certificate) *models.CACertificate {
 	enrollCACert := (*x509.Certificate)(enrollCA.Certificate.Certificate)
 
 	lFunc.Debugf("validating client certificate using EST Enrollment CA which has ID=%s CN=%s SN=%s", enrollCAID, enrollCA.Certificate.Subject.CommonName, enrollCA.Certificate.SerialNumber)
 	if err := helpers.ValidateCertificate(enrollCACert, leafCert, false); err == nil {
 		lFunc.Infof("certificate validated. Revocation and Expiration (if needed) check will be performed next")
-		return enrollCACert
+		return enrollCA
 	}
 	lFunc.Warnf("invalid validation using enroll CA. Will try validating using re-enrollment validation CAs")
 
@@ -451,7 +504,7 @@ func (svc DMSManagerServiceBackend) findReenrollmentValidationCA(ctx context.Con
 			continue
 		}
 		lFunc.Debugf("[%d/%d] OK validation using CA [%s] with CommonName '%s', SerialNumber '%s'", idx, aValCAsCtr, ca.ID, ca.Certificate.Subject.CommonName, ca.Certificate.SerialNumber)
-		return caCert
+		return ca
 	}
 
 	return nil
@@ -1148,83 +1201,120 @@ func (svc DMSManagerServiceBackend) ServerKeyGen(ctx context.Context, csr *x509.
 	return crt, privKey, nil
 }
 
-// returns if the given certificate COULD BE checked for revocation (true means that it could be checked), and if it is revoked (true) or not (false)
-func (svc DMSManagerServiceBackend) checkCertificateRevocation(ctx context.Context, cert *x509.Certificate, validationCA *x509.Certificate) (bool, bool, error) {
+type revocationStatus int
+
+const (
+	revocationStatusGood revocationStatus = iota
+	revocationStatusRevoked
+	// revocationStatusNoSource means the certificate is not managed by Lamassu and carries no OCSP or CRL
+	// endpoint, so there is nothing to check its revocation status against.
+	revocationStatusNoSource
+)
+
+// checkCertificateRevocation determines the revocation status of cert, whose direct issuer is issuer.
+// If the certificate is managed by Lamassu its stored status is used. Otherwise the OCSP servers and then the CRL
+// distribution points listed in the certificate are consulted. An error is returned when the certificate lists
+// revocation endpoints but none of them produced a valid, fresh and conclusive answer.
+func (svc DMSManagerServiceBackend) checkCertificateRevocation(ctx context.Context, cert *x509.Certificate, issuer *x509.Certificate) (revocationStatus, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
 
-	revocationChecked := false
-	revoked := true
 	clientSN := helpers.SerialNumberToHexString(cert.SerialNumber)
-	//check if revoked
-	//  If cert is in Lamassu: check status
-	//  If cert NOT in Lamassu (i.e. Issued Offline/Outside Lamassu), check if the certificate has CRL/OCSP in presented CRT.
 	lmsCrt, err := svc.caClient.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{
 		SerialNumber: clientSN,
 	})
-	if err != nil {
-		if err != errs.ErrCertificateNotFound {
-			lFunc.Errorf("got unexpected error while searching certificate %s in Lamassu: %s", clientSN, err)
-			return false, true, err
-		}
-
-		//Not Stored In lamassu. Check if CRL/OCSP
-		if len(cert.OCSPServer) > 0 {
-			//OCSP first
-			for _, ocspInstance := range cert.OCSPServer {
-				ocspResp, err := external_clients.GetOCSPResponsePost(ocspInstance, cert, validationCA, nil, true)
-				if err != nil {
-					lFunc.Warnf("could not get or validate ocsp response from server %s specified in the presented client certificate: %s", err, clientSN)
-					lFunc.Warnf("checking with next ocsp server")
-					continue
-				}
-
-				lFunc.Infof("successfully validated OCSP response with external %s OCSP server. Checking OCSP response status for %s certificate", ocspInstance, clientSN)
-				if ocspResp.Status == ocsp.Revoked {
-					lFunc.Warnf("certificate was revoked at %s with %s revocation reason", ocspResp.RevokedAt.String(), models.RevocationReasonMap[ocspResp.RevocationReason])
-					return true, true, nil
-				} else {
-					lFunc.Infof("certificate is not revoked")
-					return true, false, nil
-				}
-			}
-		}
-
-		if !revocationChecked && len(cert.CRLDistributionPoints) > 0 {
-			//Try CRL
-			for _, crlDP := range cert.CRLDistributionPoints {
-				crl, err := external_clients.GetCRLResponse(crlDP, validationCA, nil, true)
-				if err != nil {
-					lFunc.Warnf("could not get or validate crl response from server %s specified in the presented client certificate: %s", err, clientSN)
-					lFunc.Warnf("checking with next crl server")
-					continue
-				}
-
-				idxClientCrt := slices.IndexFunc(crl.RevokedCertificateEntries, func(entry x509.RevocationListEntry) bool {
-					return entry.SerialNumber == cert.SerialNumber
-				})
-
-				if idxClientCrt >= 0 {
-					entry := crl.RevokedCertificateEntries[idxClientCrt]
-					lFunc.Warnf("certificate was revoked at %s with %s revocation reason", entry.RevocationTime.String(), models.RevocationReasonMap[entry.ReasonCode])
-					return true, true, nil
-				} else {
-					lFunc.Infof("certificate not revoked. Client certificate not in CRL: %s", clientSN)
-					revocationChecked = true
-					revoked = false
-					//don't return, check other CRLs
-				}
-			}
-		}
-	} else {
-		if lmsCrt.Status == models.StatusRevoked {
-			lFunc.Errorf("Client certificate %s is revoked", clientSN)
-			return true, true, nil
-		} else {
-			return true, false, nil
-		}
+	if err != nil && err != errs.ErrCertificateNotFound {
+		lFunc.Errorf("got unexpected error while searching certificate %s in Lamassu: %s", clientSN, err)
+		return revocationStatusRevoked, err
 	}
 
-	return revocationChecked, revoked, nil
+	if err == nil {
+		// Serial numbers are only unique per issuer: make sure the stored certificate is the presented one.
+		if lmsCrt.Certificate != nil && bytes.Equal(lmsCrt.Certificate.Raw, cert.Raw) {
+			if lmsCrt.Status == models.StatusRevoked {
+				lFunc.Errorf("client certificate %s is revoked", clientSN)
+				return revocationStatusRevoked, nil
+			}
+			return revocationStatusGood, nil
+		}
+		lFunc.Warnf("certificate with serial number %s stored in Lamassu differs from the presented one. Checking revocation using the presented certificate's OCSP/CRL endpoints", clientSN)
+	}
+
+	if len(cert.OCSPServer) == 0 && len(cert.CRLDistributionPoints) == 0 {
+		lFunc.Warnf("certificate %s is not managed by Lamassu and has no OCSP/CRL endpoints", clientSN)
+		return revocationStatusNoSource, nil
+	}
+
+	now := time.Now()
+
+	for _, ocspInstance := range cert.OCSPServer {
+		ocspResp, err := external_clients.GetOCSPResponsePost(ocspInstance, cert, issuer, nil, true)
+		if err != nil {
+			lFunc.Warnf("could not get or validate ocsp response from server %s for certificate %s: %s. Checking with next revocation source", ocspInstance, clientSN, err)
+			continue
+		}
+
+		if ocspResp.SerialNumber == nil || ocspResp.SerialNumber.Cmp(cert.SerialNumber) != 0 {
+			lFunc.Warnf("ocsp response from server %s does not match certificate %s. Checking with next revocation source", ocspInstance, clientSN)
+			continue
+		}
+
+		if ocspResp.Status == ocsp.Revoked {
+			lFunc.Warnf("certificate was revoked at %s with %s revocation reason", ocspResp.RevokedAt.String(), models.RevocationReasonMap[ocspResp.RevocationReason])
+			return revocationStatusRevoked, nil
+		}
+
+		if err := revocation.CheckFreshness(ocspResp.ThisUpdate, ocspResp.NextUpdate, now); err != nil {
+			lFunc.Warnf("ocsp response from server %s for certificate %s is not fresh: %s. Checking with next revocation source", ocspInstance, clientSN, err)
+			continue
+		}
+
+		if ocspResp.Status != ocsp.Good {
+			lFunc.Warnf("ocsp server %s reports unknown status for certificate %s. Checking with next revocation source", ocspInstance, clientSN)
+			continue
+		}
+
+		lFunc.Infof("ocsp server %s reports certificate %s as not revoked", ocspInstance, clientSN)
+		return revocationStatusGood, nil
+	}
+
+	crlChecked := false
+	for _, crlDP := range cert.CRLDistributionPoints {
+		crl, cached, err := svc.crlCache.get(crlDP, issuer)
+		if err != nil {
+			lFunc.Warnf("could not get or validate crl from %s for certificate %s: %s. Checking with next revocation source", crlDP, clientSN, err)
+			continue
+		}
+		lFunc.Debugf("crl from %s (cached: %t) thisUpdate=%s nextUpdate=%s", crlDP, cached, crl.ThisUpdate.UTC().Format(time.RFC3339), crl.NextUpdate.UTC().Format(time.RFC3339))
+
+		idxClientCrt := slices.IndexFunc(crl.RevokedCertificateEntries, func(entry x509.RevocationListEntry) bool {
+			return entry.SerialNumber != nil && entry.SerialNumber.Cmp(cert.SerialNumber) == 0
+		})
+		if idxClientCrt >= 0 {
+			entry := crl.RevokedCertificateEntries[idxClientCrt]
+			lFunc.Warnf("certificate was revoked at %s with %s revocation reason", entry.RevocationTime.String(), models.RevocationReasonMap[entry.ReasonCode])
+			return revocationStatusRevoked, nil
+		}
+
+		if err := revocation.CheckFreshness(crl.ThisUpdate, crl.NextUpdate, now); err != nil {
+			lFunc.Warnf("crl from %s is not fresh: %s. Checking with next revocation source", crlDP, err)
+			continue
+		}
+
+		if err := revocation.CheckCRLScope(crl, cert, crlDP); err != nil {
+			lFunc.Warnf("crl from %s does not cover certificate %s: %s. Checking with next revocation source", crlDP, clientSN, err)
+			continue
+		}
+
+		lFunc.Infof("certificate not revoked. Client certificate %s not in CRL %s", clientSN, crlDP)
+		crlChecked = true
+		//don't return, check other CRLs
+	}
+
+	if crlChecked {
+		return revocationStatusGood, nil
+	}
+
+	return revocationStatusRevoked, fmt.Errorf("none of the OCSP/CRL endpoints of certificate %s returned a valid, fresh and conclusive response", clientSN)
 }
 
 func (svc DMSManagerServiceBackend) BindIdentityToDevice(ctx context.Context, input services.BindIdentityToDeviceInput) (*models.BindIdentityToDeviceOutput, error) {

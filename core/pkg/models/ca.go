@@ -89,9 +89,11 @@ type CACertificate struct {
 	ProfileID               string         `json:"profile_id"`
 }
 
+// CAStats are the CA statistics. Certificate statistics are served separately
+// (CertificatesStats, GET /v1/certificates/stats) so each is computed under the read
+// filter of its own entity.
 type CAStats struct {
 	CACertificatesStats CACertificatesStats `json:"cas"`
-	CertificatesStats   CertificatesStats   `json:"certificates"`
 }
 type CACertificatesStats struct {
 	TotalCAs                 int                       `json:"total"`
@@ -126,6 +128,11 @@ const (
 	CAMetadataReissuedFromKey  = "lamassu.io/ca/reissued-from"
 	CAMetadataReissueReasonKey = "lamassu.io/ca/reissue-reason"
 )
+
+// CAMetadataSuspendedByCascadeKey marks a certificate, or the certificate of a sub-CA, that the hold of a CA put on
+// hold. Its value is the ID of that CA: releasing the CA releases the certificates it marks. Any later status change of
+// the certificate removes the mark.
+const CAMetadataSuspendedByCascadeKey = "lamassu.io/ca/suspended-by-cascade"
 
 type CAAttachedToDevice struct {
 	AuthorizedBy struct {

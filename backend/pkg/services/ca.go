@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"crypto"
-	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
@@ -103,19 +102,11 @@ func certificateExtensionsFromX509(cert *x509.Certificate) models.CertificateExt
 func (svc *CAServiceBackend) GetStats(ctx context.Context, input services.GetStatsInput) (*models.CAStats, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
 
-	// Validate that status filters are not provided for CA or Certificate query parameters
+	// Validate that status filters are not provided: status is always a distribution
 	if input.CAQueryParameters != nil {
 		for _, filter := range input.CAQueryParameters.Filters {
 			if filter.Field == "status" {
 				lFunc.Errorf("status filter is not allowed in GetStats for CA query parameters")
-				return nil, errs.ErrValidateBadRequest
-			}
-		}
-	}
-	if input.CertificateQueryParameters != nil {
-		for _, filter := range input.CertificateQueryParameters.Filters {
-			if filter.Field == "status" {
-				lFunc.Errorf("status filter is not allowed in GetStats for Certificate query parameters")
 				return nil, errs.ErrValidateBadRequest
 			}
 		}
@@ -163,40 +154,54 @@ func (svc *CAServiceBackend) GetStats(ctx context.Context, input services.GetSta
 		return nil, err
 	}
 
-	lFunc.Debugf("counting total number of certificates")
-	totalCerts, err := svc.certStorage.CountWithFilters(ctx, input.CertificateQueryParameters)
-	if err != nil {
-		lFunc.Errorf("could not count total number of certificates: %s", err)
-		return nil, err
-	}
-
-	// Count certificates by status
-	certStatus := map[models.CertificateStatus]int{}
-	for _, status := range []models.CertificateStatus{models.StatusActive, models.StatusExpired, models.StatusRevoked} {
-		lFunc.Debugf("counting certificates in %s status", status)
-		// Add status filter to Certificate query parameters
-		statusQueryParams := addStatusFilterToQueryParams(input.CertificateQueryParameters, status)
-		ctr, err := svc.certStorage.CountWithFilters(ctx, statusQueryParams)
-		if err != nil {
-			lFunc.Errorf("could not count certificates in %s status: %s", status, err)
-			return nil, err
-		}
-		lFunc.Debugf("got %d certificates", ctr)
-
-		certStatus[status] = ctr
-	}
-
 	return &models.CAStats{
 		CACertificatesStats: models.CACertificatesStats{
 			TotalCAs:                 totalCAs,
 			CAsDistributionPerEngine: casDistributionPerEngine,
 			CAsStatus:                casStatus,
 		},
-		CertificatesStats: models.CertificatesStats{
-			TotalCertificates:            totalCerts,
-			CertificateDistributionPerCA: map[string]int{},
-			CertificateStatus:            certStatus,
-		},
+	}, nil
+}
+
+// GetCertificatesStats counts certificates, in total and per status. It is served by its
+// own endpoint so the counts run under the certificate read filter.
+func (svc *CAServiceBackend) GetCertificatesStats(ctx context.Context, input services.GetCertificatesStatsInput) (*models.CertificatesStats, error) {
+	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
+
+	// Validate that status filters are not provided: status is always a distribution
+	if input.QueryParameters != nil {
+		for _, filter := range input.QueryParameters.Filters {
+			if filter.Field == "status" {
+				lFunc.Errorf("status filter is not allowed in GetCertificatesStats")
+				return nil, errs.ErrValidateBadRequest
+			}
+		}
+	}
+
+	lFunc.Debugf("counting total number of certificates")
+	totalCerts, err := svc.certStorage.CountWithFilters(ctx, input.QueryParameters)
+	if err != nil {
+		lFunc.Errorf("could not count total number of certificates: %s", err)
+		return nil, err
+	}
+
+	certStatus := map[models.CertificateStatus]int{}
+	for _, status := range []models.CertificateStatus{models.StatusActive, models.StatusExpired, models.StatusRevoked} {
+		lFunc.Debugf("counting certificates in %s status", status)
+		statusQueryParams := addStatusFilterToQueryParams(input.QueryParameters, status)
+		ctr, err := svc.certStorage.CountWithFilters(ctx, statusQueryParams)
+		if err != nil {
+			lFunc.Errorf("could not count certificates in %s status: %s", status, err)
+			return nil, err
+		}
+		lFunc.Debugf("got %d certificates", ctr)
+		certStatus[status] = ctr
+	}
+
+	return &models.CertificatesStats{
+		TotalCertificates:            totalCerts,
+		CertificateDistributionPerCA: map[string]int{},
+		CertificateStatus:            certStatus,
 	}, nil
 }
 
@@ -349,6 +354,7 @@ func (svc *CAServiceBackend) ImportCA(ctx context.Context, input services.Import
 		key, err = svc.kmsService.ImportKey(ctx, services.ImportKeyInput{
 			PrivateKey: input.Key,
 			EngineID:   input.EngineID,
+			Name:       fmt.Sprintf("Key For CA CN=%s (imported)", caCert.Subject.CommonName),
 		})
 		if err != nil {
 			lFunc.Errorf("could not import CA %s private key: %s", caCertSN, err)
@@ -498,6 +504,13 @@ func (svc *CAServiceBackend) ImportCA(ctx context.Context, input services.Import
 		engineID, keyID = key.EngineID, key.KeyID
 	}
 
+	// The expiration monitor only looks at certificates that are not expired yet, so one that is already expired is
+	// stored as such, as ImportCertificate does.
+	status := models.StatusActive
+	if caCert.NotAfter.Before(time.Now()) {
+		status = models.StatusExpired
+	}
+
 	ca := &models.CACertificate{
 		ID:         caID,
 		Metadata:   map[string]any{},
@@ -509,7 +522,7 @@ func (svc *CAServiceBackend) ImportCA(ctx context.Context, input services.Import
 			AuthorityKeyID:      akid,
 			Certificate:         input.CACertificate,
 			Extensions:          certificateExtensionsFromX509((*x509.Certificate)(caCert)),
-			Status:              models.StatusActive,
+			Status:              status,
 			SerialNumber:        helpers.SerialNumberToHexString(caCert.SerialNumber),
 			KeyMetadata:         helpers.KeyStrengthMetadataFromCertificate((*x509.Certificate)(caCert)),
 			Subject:             chelpers.PkixNameToSubject(caCert.Subject),
@@ -1038,6 +1051,7 @@ func (svc *CAServiceBackend) UpdateCAStatus(ctx context.Context, input services.
 		return nil, errs.ErrCertificateStatusTransitionNotAllowed
 	}
 
+	wasOnHold := ca.Certificate.Status == models.StatusRevoked && ca.Certificate.RevocationReason == ocsp.CertificateHold
 	ca.Certificate.Status = input.Status
 	if ca.Certificate.Status == models.StatusRevoked {
 		rrb, _ := input.RevocationReason.MarshalText()
@@ -1045,6 +1059,7 @@ func (svc *CAServiceBackend) UpdateCAStatus(ctx context.Context, input services.
 		ca.Certificate.RevocationReason = input.RevocationReason
 		ca.Certificate.RevocationTimestamp = time.Now()
 	}
+	setSuspendedByCascade(&ca.Certificate, input.SuspendedByCascadeOf)
 
 	lFunc.Debugf("updating the status of CA %s to %s", input.CAID, input.Status)
 	_, err = svc.certStorage.Update(ctx, &ca.Certificate)
@@ -1053,10 +1068,16 @@ func (svc *CAServiceBackend) UpdateCAStatus(ctx context.Context, input services.
 		return nil, err
 	}
 
-	if input.Status == models.StatusRevoked {
-		if err := svc.revokeWhatCAIssued(ctx, ca, lFunc); err != nil {
-			return nil, err
-		}
+	switch {
+	case input.Status == models.StatusRevoked && input.RevocationReason == ocsp.CertificateHold:
+		err = svc.holdWhatCAIssued(ctx, ca, lFunc)
+	case input.Status == models.StatusRevoked:
+		err = svc.revokeWhatCAIssued(ctx, ca, lFunc)
+	case wasOnHold:
+		err = svc.releaseWhatCAHeld(ctx, ca, lFunc)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	return ca, nil
@@ -1217,9 +1238,121 @@ func (svc *CAServiceBackend) revokeWhatCAIssued(ctx context.Context, ca *models.
 	return err
 }
 
+// setSuspendedByCascade sets the suspended-by-cascade mark of a certificate whose status changes: only a hold by the
+// cascade of the CA caID marks it, and any other status change removes the mark.
+func setSuspendedByCascade(cert *models.Certificate, caID string) {
+	delete(cert.Metadata, models.CAMetadataSuspendedByCascadeKey)
+	if caID == "" || cert.Status != models.StatusRevoked || cert.RevocationReason != ocsp.CertificateHold {
+		return
+	}
+	if cert.Metadata == nil {
+		cert.Metadata = map[string]any{}
+	}
+	cert.Metadata[models.CAMetadataSuspendedByCascadeKey] = caID
+}
+
+// holdWhatCAIssued puts on hold the active child CAs of the CA and the active certificates it issued, each marked with
+// the CA so that releasing the CA releases them. What is not active, the certificate of the CA itself included (a root
+// issues its own), is left as it is. A child or certificate it cannot hold is logged and skipped.
+func (svc *CAServiceBackend) holdWhatCAIssued(ctx context.Context, ca *models.CACertificate, lFunc *logrus.Entry) error {
+	err := forEachSelected(ctx, svc.caStorage.SelectByParentCA, ca.ID, func(child *models.CACertificate) error {
+		if child.Certificate.Status != models.StatusActive {
+			return nil
+		}
+		lFunc.Infof("Holding child CA %s (%s) issued by CA %s", child.ID, child.Certificate.Subject.CommonName, ca.ID)
+		_, err := svc.service.UpdateCAStatus(ctx, services.UpdateCAStatusInput{
+			CAID:                 child.ID,
+			Status:               models.StatusRevoked,
+			RevocationReason:     ocsp.CertificateHold,
+			SuspendedByCascadeOf: ca.ID,
+		})
+		if err != nil {
+			lFunc.Errorf("could not hold child CA %s issued by CA %s: %s", child.ID, ca.ID, err)
+		}
+		return nil
+	})
+	if err != nil {
+		lFunc.Errorf("could not select the child CAs of CA %s: %s", ca.ID, err)
+		return err
+	}
+
+	err = forEachSelected(ctx, svc.certStorage.SelectByCA, ca.ID, func(c *models.Certificate) error {
+		if c.Status != models.StatusActive || c.SerialNumber == ca.Certificate.SerialNumber {
+			return nil
+		}
+		lFunc.Infof("Holding certificate %s issued by CA %s", c.SerialNumber, ca.ID)
+		_, err := svc.service.UpdateCertificateStatus(ctx, services.UpdateCertificateStatusInput{
+			SerialNumber:         c.SerialNumber,
+			NewStatus:            models.StatusRevoked,
+			RevocationReason:     ocsp.CertificateHold,
+			SuspendedByCascadeOf: ca.ID,
+		})
+		if err != nil {
+			lFunc.Errorf("could not hold certificate %s issued by CA %s: %s", c.SerialNumber, ca.ID, err)
+		}
+		return nil
+	})
+	if err != nil {
+		lFunc.Errorf("could not select the certificates issued by CA %s: %s", ca.ID, err)
+	}
+	return err
+}
+
+// releaseWhatCAHeld reactivates the child CAs and certificates that the hold of the CA put on hold and that are still
+// on hold since. A child or certificate it cannot reactivate is logged and skipped.
+func (svc *CAServiceBackend) releaseWhatCAHeld(ctx context.Context, ca *models.CACertificate, lFunc *logrus.Entry) error {
+	suspendedByCascade := func(c *models.Certificate) bool {
+		return c.Status == models.StatusRevoked && c.RevocationReason == ocsp.CertificateHold &&
+			c.Metadata[models.CAMetadataSuspendedByCascadeKey] == ca.ID
+	}
+
+	err := forEachSelected(ctx, svc.caStorage.SelectByParentCA, ca.ID, func(child *models.CACertificate) error {
+		if !suspendedByCascade(&child.Certificate) {
+			return nil
+		}
+		lFunc.Infof("Releasing child CA %s (%s) held by CA %s", child.ID, child.Certificate.Subject.CommonName, ca.ID)
+		_, err := svc.service.UpdateCAStatus(ctx, services.UpdateCAStatusInput{CAID: child.ID, Status: models.StatusActive})
+		if err != nil {
+			lFunc.Errorf("could not release child CA %s held by CA %s: %s", child.ID, ca.ID, err)
+		}
+		return nil
+	})
+	if err != nil {
+		lFunc.Errorf("could not select the child CAs of CA %s: %s", ca.ID, err)
+		return err
+	}
+
+	err = forEachSelected(ctx, svc.certStorage.SelectByCA, ca.ID, func(c *models.Certificate) error {
+		if !suspendedByCascade(c) {
+			return nil
+		}
+		lFunc.Infof("Releasing certificate %s held by CA %s", c.SerialNumber, ca.ID)
+		_, err := svc.service.UpdateCertificateStatus(ctx, services.UpdateCertificateStatusInput{
+			SerialNumber: c.SerialNumber,
+			NewStatus:    models.StatusActive,
+		})
+		if err != nil {
+			lFunc.Errorf("could not release certificate %s held by CA %s: %s", c.SerialNumber, ca.ID, err)
+		}
+		return nil
+	})
+	if err != nil {
+		lFunc.Errorf("could not select the certificates issued by CA %s: %s", ca.ID, err)
+	}
+	return err
+}
+
 // handleCascadeOperations handles the cascade deletion or revocation of child CAs and certificates
 func (svc *CAServiceBackend) handleCascadeOperations(ctx context.Context, ca *models.CACertificate, cascadeDelete bool, lFunc *logrus.Entry) error {
 	if !cascadeDelete {
+		// Only a CA imported without its key can be deleted while active. It still operates outside Lamassu, so what
+		// it issued stays valid: deleting it only removes it from Lamassu. The stored status can lag behind the
+		// expiration until the monitor runs, so ValidTo counts too. A CA that is not valid yet has not expired: it is
+		// still to come, so ValidFrom does not count.
+		if ca.Certificate.Status == models.StatusActive && !ca.Certificate.ValidTo.Before(time.Now()) {
+			lFunc.Infof("CA %s is active: its child CAs and the certificates it issued keep their status", ca.ID)
+			return nil
+		}
 		lFunc.Debugf("cascade delete is disabled, proceeding with child CA and certificate revocation")
 		return svc.revokeWhatCAIssued(ctx, ca, lFunc)
 	}
@@ -1385,6 +1518,8 @@ func (svc *CAServiceBackend) deleteCAPrivateKey(ctx context.Context, ca *models.
 //     The CA is revoked and cannot be reissued
 //   - ErrCAExpired
 //     The CA is expired and cannot be reissued (reserved for future renewal feature)
+//   - ErrCAStatus
+//     The issuing CA is not active or is outside its validity period
 func (svc *CAServiceBackend) ReissueCA(ctx context.Context, input services.ReissueCAInput) (*models.CACertificate, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
 
@@ -1597,6 +1732,25 @@ func (svc *CAServiceBackend) SignCertificate(ctx context.Context, input services
 	return svc.signCertificate(ctx, input, nil, false)
 }
 
+// checkCACanSign reports why the CA key must not sign at now: the CA must be ACTIVE and inside its
+// validity window. The dates are checked as well because the stored status can lag behind them
+// until the expiration monitor runs.
+func checkCACanSign(ca *models.CACertificate, now time.Time) error {
+	if ca.Certificate.Status != models.StatusActive {
+		return fmt.Errorf("status is %s", ca.Certificate.Status)
+	}
+
+	if now.Before(ca.Certificate.ValidFrom) {
+		return fmt.Errorf("not valid before %s", ca.Certificate.ValidFrom.Format(time.RFC3339))
+	}
+
+	if now.After(ca.Certificate.ValidTo) {
+		return fmt.Errorf("expired at %s", ca.Certificate.ValidTo.Format(time.RFC3339))
+	}
+
+	return nil
+}
+
 // signCertificate retains a subject key already resolved by CA creation/reissuance.
 // allowCA permits a SignAsCA profile: only CA creation and reissue set it.
 func (svc *CAServiceBackend) signCertificate(ctx context.Context, input services.SignCertificateInput, subjectKey *models.Key, allowCA bool) (*models.Certificate, error) {
@@ -1620,8 +1774,8 @@ func (svc *CAServiceBackend) signCertificate(ctx context.Context, input services
 		return nil, err
 	}
 
-	if ca.Certificate.Status != models.StatusActive {
-		lFunc.Errorf("%s CA is not active", ca.ID)
+	if err := checkCACanSign(ca, time.Now()); err != nil {
+		lFunc.Errorf("CA %s cannot sign: %s", ca.ID, err)
 		return nil, errs.ErrCAStatus
 	}
 
@@ -1785,109 +1939,6 @@ func (svc *CAServiceBackend) ImportCertificate(ctx context.Context, input servic
 	}
 
 	return cert, nil
-}
-
-func (svc *CAServiceBackend) SignatureSign(ctx context.Context, input services.SignatureSignInput) ([]byte, error) {
-	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
-
-	err := caValidator.Struct(input)
-	if err != nil {
-		lFunc.Errorf("ImportCertificate struct validation error: %s", err)
-		return nil, errs.ErrValidateBadRequest
-	}
-
-	lFunc.Debugf("checking if CA '%s' exists", input.CAID)
-	exists, ca, err := svc.caStorage.SelectExistsByID(ctx, input.CAID)
-	if err != nil {
-		lFunc.Errorf("something went wrong while checking if CA '%s' exists in storage engine: %s", input.CAID, err)
-		return nil, err
-	}
-
-	if !exists {
-		lFunc.Errorf("CA %s can not be found in storage engine", input.CAID)
-		return nil, errs.ErrCANotFound
-	}
-
-	certSigner := NewCertificateSigner(ctx, &ca.Certificate, svc.kmsService)
-
-	lFunc.Debugf("sign signature with %s Certificate", ca.Certificate.SerialNumber)
-
-	var opts crypto.SignerOpts
-	hash := crypto.SHA256
-
-	algo := strings.ToUpper(input.SigningAlgorithm)
-	switch {
-	case strings.Contains(algo, "SHA_256"):
-		hash = crypto.SHA256
-	case strings.Contains(algo, "SHA_384"):
-		hash = crypto.SHA384
-	case strings.Contains(algo, "SHA_512"):
-		hash = crypto.SHA512
-	}
-
-	if input.MessageType == models.Raw {
-		hashFunc := hash.New()
-		_, err = hashFunc.Write(input.Message)
-		if err != nil {
-			return nil, err
-		}
-		hashed := hashFunc.Sum(nil)
-
-		input.Message = hashed
-	}
-
-	if strings.HasPrefix(input.SigningAlgorithm, "RSASSA_PSS") {
-		opts = &rsa.PSSOptions{
-			SaltLength: rsa.PSSSaltLengthEqualsHash,
-			Hash:       hash,
-		}
-	} else {
-		opts = hash
-	}
-
-	entropy := software.NewLamassuEntropy(ctx)
-
-	signature, err := certSigner.Sign(entropy, input.Message, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	return signature, nil
-}
-
-func (svc *CAServiceBackend) SignatureVerify(ctx context.Context, input services.SignatureVerifyInput) (bool, error) {
-	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
-
-	err := caValidator.Struct(input)
-	if err != nil {
-		lFunc.Errorf("SignatureVerifyInput struct validation error: %s", err)
-		return false, errs.ErrValidateBadRequest
-	}
-	lFunc.Debugf("checking if CA '%s' exists", input.CAID)
-	exists, ca, err := svc.caStorage.SelectExistsByID(ctx, input.CAID)
-	if err != nil {
-		lFunc.Errorf("something went wrong while checking if CA '%s' exists in storage engine: %s", input.CAID, err)
-		return false, err
-	}
-
-	if !exists {
-		lFunc.Errorf("CA %s can not be found in storage engine", input.CAID)
-		return false, errs.ErrCANotFound
-	}
-
-	res, err := svc.kmsService.VerifySignature(ctx, services.VerifySignInput{
-		Identifier:  ca.Certificate.SubjectKeyID,
-		Algorithm:   input.SigningAlgorithm,
-		Message:     input.Message,
-		Signature:   input.Signature,
-		MessageType: input.MessageType,
-	})
-	if err != nil {
-		lFunc.Errorf("could not verify signature with CA %s: %s", ca.Certificate.SerialNumber, err)
-		return false, err
-	}
-
-	return res.Valid, nil
 }
 
 // Returned Error Codes:
@@ -2074,6 +2125,7 @@ func (svc *CAServiceBackend) UpdateCertificateStatus(ctx context.Context, input 
 		//Make sure to reset revocation TS in case of reactivation
 		cert.RevocationTimestamp = time.Time{}
 	}
+	setSuspendedByCascade(cert, input.SuspendedByCascadeOf)
 
 	lFunc.Debugf("updating %s certificate status to %s", input.SerialNumber, input.NewStatus)
 	return svc.certStorage.Update(ctx, cert)

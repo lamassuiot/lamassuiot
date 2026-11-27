@@ -11,6 +11,7 @@ import (
 
 type CAService interface {
 	GetStats(ctx context.Context, input GetStatsInput) (*models.CAStats, error)
+	GetCertificatesStats(ctx context.Context, input GetCertificatesStatsInput) (*models.CertificatesStats, error)
 	GetStatsByCAID(ctx context.Context, input GetStatsByCAIDInput) (map[models.CertificateStatus]int, error)
 
 	CreateCA(ctx context.Context, input CreateCAInput) (*models.CACertificate, error)
@@ -23,9 +24,6 @@ type CAService interface {
 	UpdateCAMetadata(ctx context.Context, input UpdateCAMetadataInput) (*models.CACertificate, error)
 	ReissueCA(ctx context.Context, input ReissueCAInput) (*models.CACertificate, error)
 	DeleteCA(ctx context.Context, input DeleteCAInput) error
-
-	SignatureSign(ctx context.Context, input SignatureSignInput) ([]byte, error)
-	SignatureVerify(ctx context.Context, input SignatureVerifyInput) (bool, error)
 
 	SignCertificate(ctx context.Context, input SignCertificateInput) (*models.Certificate, error)
 	CreateCertificate(ctx context.Context, input CreateCertificateInput) (*models.Certificate, error)
@@ -53,20 +51,16 @@ type CAService interface {
 }
 
 type GetStatsInput struct {
-	CAQueryParameters          *resources.QueryParameters
-	CertificateQueryParameters *resources.QueryParameters
+	CAQueryParameters *resources.QueryParameters
+}
+
+type GetCertificatesStatsInput struct {
+	QueryParameters *resources.QueryParameters
 }
 
 type GetStatsByCAIDInput struct {
 	CAID                       string
 	CertificateQueryParameters *resources.QueryParameters
-}
-
-type SignInput struct {
-	CAID               string
-	Message            []byte
-	MessageType        models.SignMessageType
-	SignatureAlgorithm string
 }
 
 type IssueCACSRInput struct {
@@ -166,6 +160,9 @@ type UpdateCAStatusInput struct {
 	CAID             string                   `validate:"required"`
 	Status           models.CertificateStatus `validate:"required"`
 	RevocationReason models.RevocationReason
+	// SuspendedByCascadeOf is set by the hold of a CA, to the ID of that CA, when its cascade puts this CA on hold:
+	// releasing that CA releases this one. The HTTP API never sets it.
+	SuspendedByCascadeOf string
 }
 
 type UpdateCAProfileInput struct {
@@ -241,21 +238,6 @@ type ImportCertificateInput struct {
 	Metadata    map[string]any
 }
 
-type SignatureSignInput struct {
-	CAID             string                 `validate:"required"`
-	Message          []byte                 `validate:"required"`
-	MessageType      models.SignMessageType `validate:"required"`
-	SigningAlgorithm string                 `validate:"required"`
-}
-
-type SignatureVerifyInput struct {
-	CAID             string                 `validate:"required"`
-	Signature        []byte                 `validate:"required"`
-	Message          []byte                 `validate:"required"`
-	MessageType      models.SignMessageType `validate:"required"`
-	SigningAlgorithm string                 `validate:"required"`
-}
-
 type GetCertificatesBySerialNumberInput struct {
 	SerialNumber string `validate:"required"`
 }
@@ -294,6 +276,9 @@ type UpdateCertificateStatusInput struct {
 	SerialNumber     string                   `validate:"required"`
 	NewStatus        models.CertificateStatus `validate:"required"`
 	RevocationReason models.RevocationReason
+	// SuspendedByCascadeOf is set by the hold of a CA, to the ID of that CA, when its cascade puts the certificate on
+	// hold: releasing that CA releases the certificate. The HTTP API never sets it.
+	SuspendedByCascadeOf string
 }
 
 type UpdateCertificateMetadataInput struct {
