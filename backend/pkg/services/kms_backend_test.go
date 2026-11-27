@@ -66,6 +66,7 @@ type spyBackendEngine struct {
 	keys  map[string]crypto.Signer
 	calls []string
 	loads []cryptoengines.KeyRef
+	ops   []kmip.Operation // operations it advertises; nil: Create Key Pair, Register, Sign and Destroy
 }
 
 type spyHandle struct {
@@ -85,7 +86,11 @@ func (e *spyBackendEngine) GetEngineConfig() models.CryptoEngineInfo {
 
 func (e *spyBackendEngine) Capabilities() cryptoengines.Capabilities {
 	caps := cryptoengines.Capabilities{}
-	for _, op := range []kmip.Operation{kmip.OpCreateKeyPair, kmip.OpRegister, kmip.OpSign, kmip.OpDestroy} {
+	ops := e.ops
+	if ops == nil {
+		ops = []kmip.Operation{kmip.OpCreateKeyPair, kmip.OpRegister, kmip.OpSign, kmip.OpDestroy}
+	}
+	for _, op := range ops {
 		caps.Items = append(caps.Items,
 			cryptoengines.Capability{Operation: op, Algorithm: kmip.RSA, Lengths: []int{2048}},
 			cryptoengines.Capability{Operation: op, Algorithm: kmip.ECDSA, Lengths: []int{256}})
@@ -197,6 +202,26 @@ func TestImportKeyGoesThroughBackend(t *testing.T) {
 	assert.Equal(t, "ECDSA", key.Algorithm)
 	assert.Equal(t, 256, key.Size)
 	assert.True(t, priv.PublicKey.Equal(parsePublicKeyForTest(t, key.PublicKey)))
+}
+
+// An import is a KMIP Register: the engine must advertise Register for the key, whatever it can generate.
+func TestImportKeyChecksRegisterCapability(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	importOnly := newSpyBackendEngine()
+	importOnly.ops = []kmip.Operation{kmip.OpRegister, kmip.OpSign}
+	svc, _ := newTestKMS(t, "spy-1", importOnly)
+	_, err = svc.ImportKey(context.Background(), services.ImportKeyInput{PrivateKey: priv, Name: "k"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Import"}, importOnly.calls)
+
+	generateOnly := newSpyBackendEngine()
+	generateOnly.ops = []kmip.Operation{kmip.OpCreateKeyPair, kmip.OpSign}
+	svc, _ = newTestKMS(t, "spy-1", generateOnly)
+	_, err = svc.ImportKey(context.Background(), services.ImportKeyInput{PrivateKey: priv, Name: "k"})
+	assert.EqualError(t, err, "key type ECDSA is not supported in engine spy")
+	assert.Empty(t, generateOnly.calls)
 }
 
 func TestDeleteKeyGoesThroughBackend(t *testing.T) {

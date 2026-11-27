@@ -449,7 +449,7 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 		return nil, fmt.Errorf("crypto engine not found")
 	}
 
-	err = svc.checkKeySpecEngineCompliance(input.Algorithm, input.Size, engineID)
+	err = svc.checkKeySpecEngineCompliance(kmip.OpCreateKeyPair, input.Algorithm, input.Size, engineID, backend)
 	if err != nil {
 		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
 		return nil, err
@@ -553,7 +553,7 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		return nil, errors.New("unsupported private key type")
 	}
 
-	err = svc.checkKeySpecEngineCompliance(algorithm, size, engineID)
+	err = svc.checkKeySpecEngineCompliance(kmip.OpRegister, algorithm, size, engineID, backend)
 	if err != nil {
 		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
 		return nil, err
@@ -689,20 +689,21 @@ func (svc *KMSServiceBackend) addPrivateKeyToRow(ctx context.Context, lFunc *log
 	return updated, nil
 }
 
-// checkKeySpecEngineCompliance checks that the engine can create keys of that type and size.
-func (svc *KMSServiceBackend) checkKeySpecEngineCompliance(keyType string, size int, engineID string) error {
+// checkKeySpecEngineCompliance checks that backend, the engine engineID, can do op (Create Key Pair for a created
+// key, Register for an imported one) with keys of that type and size.
+func (svc *KMSServiceBackend) checkKeySpecEngineCompliance(op kmip.Operation, keyType string, size int, engineID string, backend cryptoengines.Backend) error {
 	provider := ""
 	if engine, ok := svc.cryptoEngines[engineID]; ok {
 		provider = (*engine).GetEngineConfig().Provider
 	}
-	caps := svc.backends[engineID].Capabilities()
+	caps := backend.Capabilities()
 
 	alg, ok := kmipAlgorithm(keyType)
-	if ok && caps.Supports(kmip.OpCreateKeyPair, alg, size) {
+	if ok && caps.Supports(op, alg, size) {
 		return nil
 	}
 	if ok && slices.ContainsFunc(caps.Items, func(c cryptoengines.Capability) bool {
-		return c.Operation == kmip.OpCreateKeyPair && c.Algorithm == alg
+		return c.Operation == op && c.Algorithm == alg
 	}) {
 		return fmt.Errorf("key size %d is not supported for key type %s in engine %s", size, keyType, provider)
 	}
