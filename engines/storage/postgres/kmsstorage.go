@@ -226,6 +226,11 @@ func (db *PostgresKMSStore) DeleteWith(ctx context.Context, keyID, engineID stri
 // RenameKey runs under a lock shared by every rename, so KMS instances starting at once do not rename the
 // same key twice. The certificates that reference the key follow it through their foreign key, which
 // cascades updates.
+//
+// The engine is renamed last, after the update succeeds: it cannot be rolled back, so any database failure
+// (such as a taken new name, reported as gorm.ErrDuplicatedKey) must happen first. A failure of the engine
+// rename rolls the update back. Only a failure to commit can still leave the engine renamed and the
+// database unchanged.
 func (db *PostgresKMSStore) RenameKey(ctx context.Context, engineID, oldKeyID, newKeyID string, renameInEngine func() error) (bool, error) {
 	renamed := false
 	err := db.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -233,11 +238,12 @@ func (db *PostgresKMSStore) RenameKey(ctx context.Context, engineID, oldKeyID, n
 			return err
 		}
 
-		var found int64
-		if err := tx.Table(kmsTableName).Where("key_id = ? AND engine_id = ?", oldKeyID, engineID).Count(&found).Error; err != nil {
-			return err
+		res := tx.Exec(`UPDATE kms_keys SET key_id = ?, aliases = COALESCE(aliases, '[]'::jsonb) || ?::jsonb
+			WHERE key_id = ? AND engine_id = ?`, newKeyID, jsonStringArray(oldKeyID), oldKeyID, engineID)
+		if res.Error != nil {
+			return res.Error
 		}
-		if found == 0 {
+		if res.RowsAffected != 1 {
 			return nil
 		}
 
