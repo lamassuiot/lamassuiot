@@ -89,8 +89,30 @@ const (
 	AzureKeyVaultSecrets CryptoEngineOption = "azure-keyvault-secrets"
 )
 
+// Container ports of the wfx image: southbound (clients) and northbound (management).
+const (
+	wfxSouthContainerPort = "8080/tcp"
+	wfxNorthContainerPort = "8081/tcp"
+)
+
+// StorageOption selects the database that backs every monolithic service.
+type StorageOption string
+
+const (
+	PostgresStorage StorageOption = "postgres"
+	OracleStorage   StorageOption = "oracle"
+)
+
+func (o StorageOption) subsystem() subsystems.SubsystemProvider {
+	if o == OracleStorage {
+		return subsystems.Oracle
+	}
+	return subsystems.Postgres
+}
+
 func main() {
-	standardDockerPorts := flag.Bool("standard-docker-ports", true, "use standard docker ports for services (RabbitMQ, Postgres, Vault, etc.)")
+	standardDockerPorts := flag.Bool("standard-docker-ports", true, "use standard docker ports for services (RabbitMQ, Postgres, Oracle, Vault, etc.)")
+	storageEngine := flag.String("storage", string(PostgresStorage), "storage engine for all services ['postgres','oracle']")
 
 	hsmModule := flag.String("hsm-module-path", "", "enable HSM support")
 
@@ -109,7 +131,7 @@ func main() {
 	disableUI := flag.Bool("disable-ui", false, "Disable UI docker loading")
 	disableWFX := flag.Bool("disable-wfx", false, "Disable WFX docker loading")
 	sampleData := flag.Bool("sample-data", false, "populate the server with sample data for manual testing")
-	enableAuthz := flag.Bool("authz", false, "enable authz service (requires Postgres)")
+	enableAuthz := flag.Bool("authz", false, "enable authz service (uses the selected storage engine)")
 	authzPkiSchema := flag.String("authz-pki-schema", "/home/ubuntu/dev/lamassu/lamassuiot/connectors/authz/pki.json", "path to PKI schema JSON file for authz service")
 	authzSchema := flag.String("authz-schema", "/home/ubuntu/dev/lamassu/lamassuiot/connectors/authz/authz.json", "path to Authz schema JSON file for authz service")
 	authzHTTPSchemas := flag.String("authz-http-schemas", "/home/ubuntu/dev/lamassu/lamassuiot/connectors/authz/examples/wfx/wfx.json", "comma-separated list of HTTP schema JSON file paths for Envoy ext_authz (e.g. ./connectors/authz/examples/wfx/http-schema.json)")
@@ -118,7 +140,14 @@ func main() {
 	authzBootstrapJSON := flag.String("authz-bootstrap", "", "inline JSON array of initial principals and policy grants ([]BootstrapEntry)")
 	flag.Parse()
 
+	storageOption, err := parseStorageOption(*storageEngine)
+	if err != nil {
+		log.Fatalf("could not parse storage option: %s", err)
+	}
+
 	fmt.Println("===================== FLAGS ======================")
+
+	fmt.Printf("Storage Engine: %s\n", storageOption)
 
 	fmt.Printf("AWS IoT Manager Enabled: %v\n", *awsIoTManager)
 	fmt.Printf("Sample Data Enabled: %v\n", *sampleData)
@@ -153,8 +182,15 @@ func main() {
 		}
 		fmt.Printf("Crypto Engines: %v\n", cryptoengineOptionsMap)
 	}
+	// storageTeardown removes the storage container. The Oracle container is
+	// not labelled for the monolithic group, so the label sweep below misses it.
+	var storageTeardown func()
 	cleanup := func() {
 		fmt.Println("========== CLEANING UP ==========")
+
+		if storageTeardown != nil {
+			storageTeardown()
+		}
 
 		cli, err := mobyclient.New(mobyclient.FromEnv)
 		if err != nil {
@@ -237,22 +273,25 @@ func main() {
 	}
 
 	fmt.Println("Storage Engine")
-	var storageConfig cconfig.PluggableStorageEngine
-	var err error
 
-	fmt.Println(">> launching docker: Postgres ...")
-	posgresSubsystem := subsystems.GetSubsystemBuilder[subsystems.StorageSubsystem](subsystems.Postgres)
-	posgresSubsystem.Prepare([]string{"ca", "alerts", "dmsmanager", "devicemanager", "va", "kms", "authz"})
-	backend, err := posgresSubsystem.Run(*standardDockerPorts)
+	fmt.Printf(">> launching docker: %s ...\n", storageOption)
+	storageSubsystem := subsystems.GetSubsystemBuilder[subsystems.StorageSubsystem](storageOption.subsystem())
+	storageSubsystem.Prepare([]string{"ca", "alerts", "dmsmanager", "devicemanager", "va", "kms", "authz"})
+	backend, err := storageSubsystem.Run(*standardDockerPorts)
 	if err != nil {
-		log.Fatalf("could not launch Postgres: %s", err)
+		log.Fatalf("could not launch %s: %s", storageOption, err)
 	}
+	storageTeardown = backend.AfterSuite
 
-	storageConfig = backend.Config.(cconfig.PluggableStorageEngine)
+	storageConfig := backend.Config.(cconfig.PluggableStorageEngine)
 
-	fmt.Printf(" 	-- postgres port: %d\n", storageConfig.Config["port"].(int))
-	fmt.Printf(" 	-- postgres user: %s\n", storageConfig.Config["username"].(string))
-	fmt.Printf(" 	-- postgres pass: %s\n", storageConfig.Config["password"].(cconfig.Password))
+	if storageOption == OracleStorage {
+		fmt.Printf(" 	-- oracle connect string: %s\n", storageConfig.Config["connect_string"])
+	} else {
+		fmt.Printf(" 	-- postgres port: %d\n", storageConfig.Config["port"].(int))
+	}
+	fmt.Printf(" 	-- %s user: %s\n", storageOption, storageConfig.Config["username"])
+	fmt.Printf(" 	-- %s pass: %s\n", storageOption, storageConfig.Config["password"])
 
 	storageConfig.LogLevel = cconfig.Trace
 	fmt.Println("Crypto Engines")
@@ -404,32 +443,36 @@ func main() {
 
 	if !*disableWFX {
 		fmt.Println(">> launching docker: wfx ...")
-		pgPort := strconv.Itoa(storageConfig.Config["port"].(int))
-		pgUser := storageConfig.Config["username"].(string)
-		pgPassword := string(storageConfig.Config["password"].(cconfig.Password))
+		// wfx listens on the ports set by its image: the entrypoint passes
+		// --mgmt-host=http://0.0.0.0:8081, which overrides WFX_MGMT_HOST, and the
+		// southbound default is http://0.0.0.0:8080.
+		wfxEnv := []string{
+			"WFX_LOG_FORMAT=json",
+			"WFX_LOG_LEVEL=debug",
+		}
+		if storageOption == PostgresStorage {
+			wfxEnv = append(wfxEnv,
+				"PGHOST=host.docker.internal",
+				"PGPORT="+strconv.Itoa(storageConfig.Config["port"].(int)),
+				"PGUSER="+storageConfig.Config["username"].(string),
+				"PGPASSWORD="+string(storageConfig.Config["password"].(cconfig.Password)),
+				"PGDATABASE=wfx",
+				"WFX_STORAGE=postgres",
+			)
+		} else {
+			// wfx has no Oracle backend: keep its workflows in in-memory SQLite.
+			wfxEnv = append(wfxEnv, "WFX_STORAGE=sqlite")
+		}
 
 		wfxCleanup, wfxContainer, _, err := dockerrunner.RunDocker("ghcr.io/siemens/wfx",
 			dockertest.WithTag("latest"),
 			dockertest.WithContainerConfig(func(cfg *mobycontainer.Config) {
 				cfg.ExposedPorts = network.PortSet{
-					network.MustParsePort("9080/tcp"): struct{}{},
-					network.MustParsePort("9081/tcp"): struct{}{},
+					network.MustParsePort(wfxSouthContainerPort): struct{}{},
+					network.MustParsePort(wfxNorthContainerPort): struct{}{},
 				}
 			}),
-			dockertest.WithEnv([]string{
-				"PGHOST=host.docker.internal",
-				"PGPORT=" + pgPort,
-				"PGUSER=" + pgUser,
-				"PGPASSWORD=" + pgPassword,
-				"PGDATABASE=wfx",
-				"WFX_STORAGE=postgres",
-				"WFX_CLIENT_HOST=0.0.0.0",
-				"WFX_CLIENT_PORT=9080",
-				"WFX_MGMT_HOST=0.0.0.0",
-				"WFX_MGMT_PORT=9081",
-				"WFX_LOG_FORMAT=json",
-				"WFX_LOG_LEVEL=debug",
-			}),
+			dockertest.WithEnv(wfxEnv),
 			dockertest.WithLabels(map[string]string{
 				"group": "lamassuiot-monolithic",
 			}),
@@ -445,8 +488,8 @@ func main() {
 			log.Fatalf("could not launch wfx: %s", err)
 		}
 
-		wfxNorthPort, _ = strconv.Atoi(wfxContainer.GetPort("9081/tcp"))
-		wfxSouthPort, _ = strconv.Atoi(wfxContainer.GetPort("9080/tcp"))
+		wfxNorthPort, _ = strconv.Atoi(wfxContainer.GetPort(wfxNorthContainerPort))
+		wfxSouthPort, _ = strconv.Atoi(wfxContainer.GetPort(wfxSouthContainerPort))
 		fmt.Printf(" \t-- wfx north port: %d\n", wfxNorthPort)
 		fmt.Printf(" \t-- wfx south port: %d\n", wfxSouthPort)
 	}
@@ -619,6 +662,17 @@ func parseCryptoEngineOptions(options string) (map[CryptoEngineOption]struct{}, 
 	return opts, nil
 }
 
+func parseStorageOption(option string) (StorageOption, error) {
+	switch opt := StorageOption(strings.ToLower(strings.TrimSpace(option))); opt {
+	case "", PostgresStorage:
+		return PostgresStorage, nil
+	case OracleStorage:
+		return OracleStorage, nil
+	default:
+		return "", fmt.Errorf("invalid storage option %q (supported: postgres, oracle)", option)
+	}
+}
+
 func printWColor(str string, fg, bg color.Attribute) {
 	color.Set(fg)
 	color.Set(bg)
@@ -668,18 +722,20 @@ func buildAuthzConfig(enabled bool, storageConfig cconfig.PluggableStorageEngine
 		}
 	}
 
-	// The monolithic Postgres container uses a single database ("pki") with per-service
-	// PostgreSQL schemas inside it. Clone the shared credentials and inject the correct
-	// database + schema for each authz connection.
 	authzDB := storageConfig
 	authzDB.Config = deepCopy(storageConfig.Config)
-	authzDB.Config["database"] = "pki"
-	authzDB.Config["schema"] = "authz"
-
 	pkiDB := storageConfig
 	pkiDB.Config = deepCopy(storageConfig.Config)
-	pkiDB.Config["database"] = "pki"
-	pkiDB.Config["schema"] = "ca"
+
+	// The monolithic Postgres container uses a single database ("pki") with per-service
+	// PostgreSQL schemas inside it, so each authz connection needs its database + schema.
+	// Oracle keeps every table in the connected user's schema and needs no override.
+	if storageConfig.Provider != cconfig.Oracle {
+		authzDB.Config["database"] = "pki"
+		authzDB.Config["schema"] = "authz"
+		pkiDB.Config["database"] = "pki"
+		pkiDB.Config["schema"] = "ca"
+	}
 
 	return &authzconfig.AuthzConfig{
 		// Development/testing has no JWKS endpoint, so OIDC signatures are not verified.

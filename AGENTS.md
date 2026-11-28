@@ -123,6 +123,9 @@ go run ./monolithic/cmd/development/main.go -awsiot -awsiot-keyid=XXX -awsiot-ke
 # Use in-memory eventbus (no RabbitMQ needed)
 go run ./monolithic/cmd/development/main.go -inmemory-eventbus
 
+# Persist on Oracle instead of PostgreSQL (wfx falls back to in-memory SQLite)
+go run ./monolithic/cmd/development/main.go -storage=oracle
+
 # Available flags: -standard-docker-ports, -disable-monitor, -disable-eventbus, 
 #                  -disable-ui, -use-aws-eventbus
 ```
