@@ -248,29 +248,40 @@ func allASCIIDigits(value string) bool {
 	return true
 }
 
+// noArrayItem selects nothing: it is always one past the end of the array, and
+// lax mode ignores out-of-range subscripts.
+const noArrayItem = "last+1"
+
+// normalizeArrayStep applies PostgreSQL lax subscript semantics. Negative
+// subscripts are out of range (they do not count from the end), so a negative
+// index selects nothing and a range is clamped to start at 0.
 func normalizeArrayStep(step string) string {
 	parts := strings.Split(step, ",")
 	for i := range parts {
 		item := strings.TrimSpace(parts[i])
 		if strings.Contains(item, " to ") {
 			bounds := strings.Split(item, " to ")
-			parts[i] = normalizeArrayIndex(strings.TrimSpace(bounds[0])) + " to " + normalizeArrayIndex(strings.TrimSpace(bounds[1]))
+			from, to := strings.TrimSpace(bounds[0]), strings.TrimSpace(bounds[1])
+			switch {
+			case negativeArrayIndex(to):
+				parts[i] = noArrayItem
+			case negativeArrayIndex(from):
+				parts[i] = "0 to " + to
+			default:
+				parts[i] = from + " to " + to
+			}
+		} else if negativeArrayIndex(item) {
+			parts[i] = noArrayItem
 		} else {
-			parts[i] = normalizeArrayIndex(item)
+			parts[i] = item
 		}
 	}
 	return strings.Join(parts, ", ")
 }
 
-func normalizeArrayIndex(index string) string {
+func negativeArrayIndex(index string) bool {
 	value, err := strconv.Atoi(index)
-	if err == nil && value < 0 {
-		if value == -1 {
-			return "last"
-		}
-		return "last" + strconv.Itoa(value+1)
-	}
-	return index
+	return err == nil && value < 0
 }
 
 func isJSONPathNameByte(c byte) bool {
@@ -609,7 +620,9 @@ func oracleJSONNumberBinding(input string) (string, string, error) {
 	digits := integer + fraction
 	firstNonzero := strings.IndexFunc(digits, func(r rune) bool { return r != '0' })
 	if firstNonzero < 0 {
-		return "0.0E+000", "FMS9D9EEEE", nil
+		// Same shape as every other literal: the format needs a sign and a
+		// two-digit exponent, or TO_NUMBER fails with ORA-01722.
+		return "+0.0E+00", "FMS9D9EEEE", nil
 	}
 	exponent := 0
 	if hasExponent {
@@ -937,6 +950,10 @@ func emitPathLiteralCompare(c *jsonFilterCompiler, path, literal jsonFilterOpera
 	}
 	targetType := jsonFilterLiteralType(literal)
 	typeSQL := pathSQL + ".type()"
+	// Every value that is not JSON null differs from null, whatever its type.
+	if targetType == "null" && (op == "!=" || op == "<>") {
+		return typeSQL + ` != "null"`, nil
+	}
 	// PostgreSQL JSONPath treats unrelated scalar types as incomparable, not
 	// ordered by JSONB's B-tree type rank. JSON null is a special false case for
 	// inequality with a non-null scalar, so preserve that case explicitly.
@@ -1194,6 +1211,8 @@ func splitFinalPathStep(path string) (base, relative string, err error) {
 					return "", "", err
 				}
 				i = end
+			} else if i < len(path) && path[i] == '*' {
+				i++
 			} else {
 				for i < len(path) && isJSONPathNameByte(path[i]) {
 					i++
@@ -1228,6 +1247,15 @@ func splitFinalPathStep(path string) (base, relative string, err error) {
 }
 
 func emitRootFilterAtom(node jsonFilterNode, column clause.Column) (jsonSQLPredicate, error) {
+	return emitRootFilterAtomMode(node, column, false)
+}
+
+// emitRootFilterAtomMode emits a comparison over the items of a lax path. With
+// negated set it emits the PostgreSQL negation instead: the comparison is true
+// when any item compares true, unknown when none does but one is not
+// comparable, and false otherwise, so its negation holds only when no item
+// compares true or unknown.
+func emitRootFilterAtomMode(node jsonFilterNode, column clause.Column, negated bool) (jsonSQLPredicate, error) {
 	var pathOperand jsonFilterOperand
 	switch n := node.(type) {
 	case jsonFilterCompare:
@@ -1281,11 +1309,80 @@ func emitRootFilterAtom(node jsonFilterNode, column clause.Column) (jsonSQLPredi
 		node = n
 	}
 	compiler := &jsonFilterCompiler{}
-	condition, err := node.emit(compiler)
+	var condition string
+	if negated {
+		condition, err = jsonFilterTrueOrUnknown(node, compiler)
+	} else {
+		condition, err = node.emit(compiler)
+	}
 	if err != nil {
 		return jsonSQLPredicate{}, err
 	}
-	return jsonExistsSQL(base+"?("+condition+")", compiler)
+	if relative == "@" {
+		condition = unwrapArrayItem(condition)
+	}
+	predicate, err := jsonExistsSQL(base+"?("+condition+")", compiler)
+	if err != nil || !negated {
+		return predicate, err
+	}
+	return predicate.not(), nil
+}
+
+// unwrapArrayItem applies a filter condition the way PostgreSQL lax mode
+// compares a path item: an array is unwrapped one level and its elements are
+// compared, any other item is compared as is. Oracle applies a filter to an
+// array as a whole (type() reports "array"), so the unwrapping is explicit.
+// The path is not extended with [*] instead: Oracle evaluates a subscript
+// followed by [*] (such as $.p[0][*]?(...)) as matching any scalar p,
+// whatever the filter.
+func unwrapArrayItem(condition string) string {
+	return `((@.type() != "array" && ` + condition + `) || (@.type() == "array" && exists(@[*]?(` + condition + `))))`
+}
+
+// jsonFilterTrueOrUnknown emits the condition an item meets when the atom is
+// true or unknown for it. PostgreSQL compares JSON null with any value as
+// false (inequality as true) and leaves every other type mismatch unknown;
+// string predicates are unknown for every non-string.
+func jsonFilterTrueOrUnknown(node jsonFilterNode, c *jsonFilterCompiler) (string, error) {
+	positive, err := node.emit(c)
+	if err != nil {
+		return "", err
+	}
+	var path jsonFilterOperand
+	targetType := "string"
+	nullIsComparable := false
+	switch n := node.(type) {
+	case jsonFilterCompare:
+		literal := n.right
+		path = n.left
+		if n.left.kind != 'p' {
+			path, literal = n.right, n.left
+		}
+		if n.op != "starts with" {
+			targetType = jsonFilterLiteralType(literal)
+			nullIsComparable = true
+		}
+	case jsonFilterHasSubstring:
+		path = n.value
+	case jsonFilterRegex:
+		path = n.value
+	default:
+		return "", fmt.Errorf("unsupported negated JSONPath predicate %T", node)
+	}
+	if targetType == "null" {
+		// Comparisons with null are never unknown.
+		return positive, nil
+	}
+	pathSQL, err := oracleRelativePath(path.text, c)
+	if err != nil {
+		return "", err
+	}
+	typeSQL := pathSQL + ".type()"
+	unknown := typeSQL + ` != "` + targetType + `"`
+	if nullIsComparable {
+		unknown += " && " + typeSQL + ` != "null"`
+	}
+	return "(" + positive + " || (" + unknown + "))", nil
 }
 
 func isRootItemMethod(path string) bool {
@@ -1389,11 +1486,7 @@ func emitJSONPredicateSQL(node jsonFilterNode, column clause.Column) (jsonSQLPre
 		}
 		return left.or(right), nil
 	case jsonFilterNot:
-		complement, err := jsonFilterComplement(n.child)
-		if err != nil {
-			return jsonSQLPredicate{}, err
-		}
-		return emitJSONPredicateSQL(complement, column)
+		return emitNegatedJSONPredicateSQL(n.child, column)
 	case jsonFilterSimpleNot:
 		child, err := emitJSONPredicateSQL(n.child, column)
 		if err != nil {
@@ -1441,6 +1534,60 @@ func emitJSONPredicateSQL(node jsonFilterNode, column clause.Column) (jsonSQLPre
 	default:
 		return emitRootFilterAtom(node, column)
 	}
+}
+
+// emitNegatedJSONPredicateSQL emits !node at the SQL level. Negation follows
+// PostgreSQL three-valued logic: De Morgan over && and ||, and an atom is
+// negated only where it is false, never where it is unknown.
+func emitNegatedJSONPredicateSQL(node jsonFilterNode, column clause.Column) (jsonSQLPredicate, error) {
+	switch n := node.(type) {
+	case jsonFilterNot:
+		return emitJSONPredicateSQL(n.child, column)
+	case jsonFilterLogical:
+		left, err := emitNegatedJSONPredicateSQL(n.left, column)
+		if err != nil {
+			return jsonSQLPredicate{}, err
+		}
+		right, err := emitNegatedJSONPredicateSQL(n.right, column)
+		if err != nil {
+			return jsonSQLPredicate{}, err
+		}
+		if n.op == "&&" {
+			return left.or(right), nil
+		}
+		return left.and(right), nil
+	case jsonFilterIn:
+		var negated jsonSQLPredicate
+		for i, item := range n.items {
+			part, err := emitNegatedJSONPredicateSQL(jsonFilterCompare{left: n.value, right: item, op: "=="}, column)
+			if err != nil {
+				return jsonSQLPredicate{}, err
+			}
+			if i == 0 {
+				negated = part
+			} else {
+				negated = negated.and(part)
+			}
+		}
+		return negated, nil
+	case jsonFilterCompare:
+		path := n.left
+		if path.kind != 'p' {
+			path = n.right
+		}
+		if path.kind == 'p' && oraclePathComparisonType(path.text) == "" {
+			return emitRootFilterAtomMode(n, column, true)
+		}
+	case jsonFilterHasSubstring, jsonFilterRegex:
+		return emitRootFilterAtomMode(n, column, true)
+	}
+	// Exists predicates and paths ending in a type-fixing item method keep the
+	// complement rewrite: they never unwrap arrays.
+	complement, err := jsonFilterComplement(node)
+	if err != nil {
+		return jsonSQLPredicate{}, err
+	}
+	return emitJSONPredicateSQL(complement, column)
 }
 
 func compileJSONPredicate(expression string, column clause.Column) (clause.Expression, error) {

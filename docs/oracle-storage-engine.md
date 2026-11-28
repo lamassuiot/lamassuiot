@@ -12,16 +12,24 @@ values outside Oracle `NUMBER`'s precision or exponent range are rejected.
 Oracle-specific numeric JSON families still need differential validation.
 JSONPath filters support scalar comparisons, Boolean
 operators `&&` and `||`, `exists` (including its negation), nested array path
-filters, `in`, `has substring`, `starts with`, array indexes and ranges, quoted member names,
+filters, `in`, `has substring`, `starts with`, array indexes and ranges, member
+wildcards (`.*`), quoted member names,
 `like_regex` predicate (including the case-insensitive `i` flag, literal
 substring `q` flag, and their combination; multiline and dotall flags are
 accepted only together with `q`, where PostgreSQL ignores them), and the
 shared `number()`, `string()`, `boolean()`, `double()`, `size()`, and `type()`
 item methods. Non-empty compared values are passed as SQL binds; an
 empty JSON string is emitted as a path literal because Oracle treats an empty
-SQL string bind as `NULL`. Negated scalar comparisons and string predicates
-are compiled with path-presence and type guards, preserving PostgreSQL's
-`unknown` behavior for missing and incompatible values. Comparisons between
+SQL string bind as `NULL`. As in PostgreSQL lax mode, a compared path is
+unwrapped one array level inside the generated filter (an explicit
+`exists(@[*]?(...))` branch for array items, since Oracle evaluates a subscript
+followed by `[*]` incorrectly on scalars), so `$.env == "prod"` also matches
+`["prod", "dev"]`; negative array subscripts are out of range and match
+nothing, and ranges are clamped at index 0. `!= null` matches every non-null
+value, arrays and objects included. A negated comparison or string predicate
+holds only when no item compares true or `unknown`: JSON `null` compares
+false (and `!=` true) with any literal, while other type mismatches stay
+`unknown`, matching PostgreSQL's three-valued logic. Comparisons between
 two paths are accepted when both paths end in compatible type-producing item
 methods (`number()`, `double()`, `string()`, `boolean()`, `size()`, or `type()`),
 as required by Oracle's SQL/JSON static type checking. Untyped or incompatible path-to-path

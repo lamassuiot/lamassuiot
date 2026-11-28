@@ -29,7 +29,7 @@ func TestCompileJSONPredicate(t *testing.T) {
 		{"starts with", `$.region starts with "us-"`, `@."region".stringOnly() starts with $v0`, []any{"us-"}},
 		{"array index", `$.items[0].enabled == true`, `@."items"[0]."enabled".booleanOnly() == true`, nil},
 		{"array last", `$.items[last].enabled == true`, `@."items"[last]."enabled".booleanOnly() == true`, nil},
-		{"negative array index", `$.items[-2].enabled == true`, `@."items"[last-1]."enabled".booleanOnly() == true`, nil},
+		{"negative array index is out of range", `$.items[-2].enabled == true`, `$."items"[last+1]."enabled"?(`, nil},
 		{"array range", `$.items[0 to 2].enabled == true`, `@."items"[0 to 2]."enabled".booleanOnly() == true`, nil},
 		{"quoted key", `$."odd key" == "value"`, `@."odd key".stringOnly() == $v0`, []any{"value"}},
 		{"numeric item method", `$."temperature c".number() >= 24`, `@."temperature c".number().type() == "number"`, []any{"+2.4E+01"}},
@@ -132,11 +132,14 @@ func TestCompileJSONPredicateNegationPreservesUnknownSemantics(t *testing.T) {
 		checks []string
 		values []any
 	}{
-		{`!($.field == "x")`, []string{`exists@."field"`, `@."field".stringOnly() != $v0`}, []any{"x"}},
-		{`!($.field < 2)`, []string{`exists@."field"`, `@."field".numberOnly() >= $v0`}, []any{"+2.0E+00"}},
-		{`!($.field starts with "x")`, []string{`exists@."field"`, `@."field".type() == "string"`, `NOT (`}, []any{"x"}},
-		{`!($.field in ("x", "y"))`, []string{`exists@."field"`, ` && `, `!= $v0`}, []any{"x", "y"}},
-		{`!( $.a == "x" || $.b == "y" )`, []string{`exists@."a"`, `exists@."b"`, ` && `}, []any{"x", "y"}},
+		// No item may compare true or unknown (a non-null value of another type).
+		{`!($.field == "x")`, []string{`NOT (JSON_EXISTS`, `'$."field"?(`, `exists(@[*]?(`, `@."field".stringOnly() == $v0`, `@."field".type() != "string" && @."field".type() != "null"`}, []any{"x"}},
+		{`!($.field < 2)`, []string{`NOT (JSON_EXISTS`, `@."field".numberOnly() < $v0`, `@."field".type() != "number" && @."field".type() != "null"`}, []any{"+2.0E+00"}},
+		{`!($.field starts with "x")`, []string{`NOT (JSON_EXISTS`, `@."field".stringOnly() starts with $v0 || (@."field".type() != "string")`}, []any{"x"}},
+		{`!($.field in ("x", "y"))`, []string{`NOT (JSON_EXISTS`, ` AND NOT (JSON_EXISTS`, `== $v0`}, []any{"x", "y"}},
+		{`!( $.a == "x" || $.b == "y" )`, []string{`exists@."a"`, `exists@."b"`, ` AND `}, []any{"x", "y"}},
+		// Comparisons with null are never unknown.
+		{`!($.field == null)`, []string{`NOT (JSON_EXISTS`, `@."field".type() == "null"`}, nil},
 		{`!exists($.field)`, []string{`NOT (JSON_EXISTS`}, nil},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
@@ -217,7 +220,8 @@ func TestOracleJSONNumberBindingLimits(t *testing.T) {
 		wantError            bool
 	}{
 		{"1.2300e-2", "+1.23E-02", "FMS9D99EEEE", false},
-		{"0", "0.0E+000", "FMS9D9EEEE", false},
+		{"0", "+0.0E+00", "FMS9D9EEEE", false},
+		{"-0.0", "+0.0E+00", "FMS9D9EEEE", false},
 		{"123456789012345678901234567890123456789", "", "", true},
 		{"1e126", "", "", true},
 		{"1e-131", "", "", true},
@@ -239,7 +243,7 @@ func TestCompileJSONPredicateQuotesPredicateBasePath(t *testing.T) {
 		{`$.1st == "x"`, `'$."1st"?(`},
 		{`$.a.b-c[0] == "x"`, `'$."a"."b-c"[0]?(`},
 		{`$."a b" == "x"`, `'$."a b"?(`},
-		{`!($.app-name starts with "x")`, `'$."app-name"?(@.type() == "string")'`},
+		{`!($.app-name starts with "x")`, `'$."app-name"?(`},
 	} {
 		expression, err := compileJSONPredicate(tc.input, clause.Column{Name: "metadata"})
 		if err != nil {
@@ -251,6 +255,47 @@ func TestCompileJSONPredicateQuotesPredicateBasePath(t *testing.T) {
 		}
 		if strings.Contains(sql, `'$.app-name`) || strings.Contains(sql, `'$.1st`) {
 			t.Errorf("%s: SQL %q contains an unquoted member name", tc.input, sql)
+		}
+	}
+}
+
+// PostgreSQL lax mode is the filter contract (RFC-002). These checks pin the
+// SQL/JSON shapes that reproduce it on Oracle; the device-manager assembler
+// test TestDeviceMetadataJsonPathContract runs them against a database.
+func TestCompileJSONPredicateFollowsPostgreSQLLaxSemantics(t *testing.T) {
+	for _, tc := range []struct{ input, want, notWant string }{
+		// Arrays are unwrapped one level before comparing, inside the filter:
+		// Oracle mishandles a subscript followed by [*] on scalars.
+		{`$.env == "prod"`, `'$."env"?(((@.type() != "array" && `, `'$."env"[*]`},
+		{`$.env == "prod"`, `(@.type() == "array" && exists(@[*]?(`, ""},
+		{`$.matrix[*] == 1`, `'$."matrix"[*]?(`, ""},
+		{`$.priority[0] == 10`, `'$."priority"[0]?(`, `[0][*]`},
+		{`$.env in ("a", "b")`, `exists(@[*]?(`, ""},
+		// An item method fixes the compared value: no unwrapping.
+		{`$.tags.size() == 0`, `'$."tags"?(@.size() == $v0)`, `exists(@[*]`},
+		// Negative subscripts are out of range; ranges are clamped at 0.
+		{`$.tags[-1] == "b"`, `'$."tags"[last+1]?(`, ""},
+		{`$.tags[-2 to 1] == "b"`, `'$."tags"[0 to 1]?(`, ""},
+		{`$.tags[0 to -1] == "b"`, `'$."tags"[last+1]?(`, ""},
+		{`$.tags[0, -3] == "b"`, `'$."tags"[0, last+1]?(`, ""},
+		{`$.tags[last-1] == "b"`, `'$."tags"[last-1]?(`, ""},
+		// Member wildcards.
+		{`$.* == "svc"`, `'$.*?(`, ""},
+		{`$.nested.*.deep == "y"`, `'$."nested".*."deep"?(`, ""},
+		// Any non-null value differs from null.
+		{`$.env != null`, `@.type() != "null"`, `@ != null`},
+	} {
+		expression, err := compileJSONPredicate(tc.input, clause.Column{Name: "metadata"})
+		if err != nil {
+			t.Errorf("%s: %v", tc.input, err)
+			continue
+		}
+		sql := expression.(jsonPredicateExpression).sql
+		if !strings.Contains(sql, tc.want) {
+			t.Errorf("%s: SQL %q does not contain %q", tc.input, sql, tc.want)
+		}
+		if tc.notWant != "" && strings.Contains(sql, tc.notWant) {
+			t.Errorf("%s: SQL %q contains %q", tc.input, sql, tc.notWant)
 		}
 	}
 }
