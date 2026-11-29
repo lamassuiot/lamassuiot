@@ -56,7 +56,8 @@ func Migrate(ctx context.Context, logger *log.Entry, caStorage CALister, kmsStor
 // CAs are read from the ca tables, not through the CA repository: the tool runs before the ca
 // migrations, which need the keys it registers, and the repository reads what they create. For the
 // same reason it runs on the kms schema of 3.8: the upgrade order is this tool, then the kms, ca and
-// va migrations. Run again after the upgrade, it reads the migrated kms schema.
+// va migrations. It upgrades a 3.8 database only, and does nothing once the ca schema is migrated
+// (see checkDatabaseVersion).
 func MigrateWithConfig(ctx context.Context, logger *log.Entry, storageConf cconfig.PluggableStorageEngine, dryRun bool) (Result, error) {
 	engine, err := storagebuilder.BuildStorageEngine(logger, storageConf)
 	if err != nil {
@@ -70,13 +71,31 @@ func MigrateWithConfig(ctx context.Context, logger *log.Entry, storageConf cconf
 	if err != nil {
 		return Result{}, fmt.Errorf("connect to CA storage: %w", err)
 	}
-	caStorage, err := postgres.NewCATableReader(logger, caDB)
-	if err != nil {
-		return Result{}, fmt.Errorf("get CA storage: %w", err)
-	}
 	kmsDB, err := postgres.CreatePostgresDBConnection(logger, pg.Config, postgres.KMS_SCHEMA)
 	if err != nil {
 		return Result{}, fmt.Errorf("connect to KMS storage: %w", err)
+	}
+
+	caVersion, err := schemaVersion(ctx, caDB)
+	if err != nil {
+		return Result{}, fmt.Errorf("ca schema: %w", err)
+	}
+	kmsVersion, err := schemaVersion(ctx, kmsDB)
+	if err != nil {
+		return Result{}, fmt.Errorf("kms schema: %w", err)
+	}
+	run, err := checkDatabaseVersion(kmsVersion, caVersion)
+	if err != nil {
+		return Result{}, err
+	}
+	if !run {
+		logger.Infof("the ca schema is already migrated (version %d): the keys of its CAs are in the KMS, nothing to do", caVersion)
+		return Result{}, nil
+	}
+
+	caStorage, err := postgres.NewCATableReader(logger, caDB)
+	if err != nil {
+		return Result{}, fmt.Errorf("get CA storage: %w", err)
 	}
 	identity, err := hasKeyIdentity(kmsDB)
 	if err != nil {

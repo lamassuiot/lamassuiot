@@ -75,10 +75,44 @@ func TestMigrateWithConfigRunsBeforeTheCASchemaIsMigrated(t *testing.T) {
 	// with the key registered, the ca schema migrates to the end
 	require.NoError(t, postgres.MigrateDatabase(logger, cfg, postgres.CA_SCHEMA))
 
-	// and the tool still reads the migrated schema
+	// with the ca schema migrated, the tool has nothing left to do: a Helm hook runs it on every later upgrade too
 	result, err = MigrateWithConfig(ctx, logger, storageConf, false)
 	require.NoError(t, err)
-	require.Equal(t, Result{Skipped: 1}, result)
+	require.Equal(t, Result{}, result)
+}
+
+// lastCAMigrationOf37 is the version of the ca schema that Lamassu 3.7 ships. Its kms schema is the one of 3.8.
+const lastCAMigrationOf37 = int64(20251217120000)
+
+// The tool upgrades a 3.8 database only: on a 3.7 one it stops before writing anything.
+func TestMigrateWithConfigRefusesA37Database(t *testing.T) {
+	cfg, suite := postgrestest.BeforeSuite([]string{postgres.KMS_SCHEMA, postgres.CA_SCHEMA}, false)
+	defer suite.AfterSuite()
+
+	ctx := context.Background()
+	logger := helpers.SetupLogger(cconfig.Info, "Test", "ca-to-kms")
+	kmsDB, caDB := suite.DB[postgres.KMS_SCHEMA], suite.DB[postgres.CA_SCHEMA]
+	_, err := postgres.NewMigrator(logger, kmsDB).Goose.UpTo(ctx, lastKMSMigrationOf38)
+	require.NoError(t, err)
+	_, err = postgres.NewMigrator(logger, caDB).Goose.UpTo(ctx, lastCAMigrationOf37)
+	require.NoError(t, err)
+
+	_, err = MigrateWithConfig(ctx, logger, cconfig.PluggableStorageEngine{
+		Provider: cconfig.Postgres,
+		Config: map[string]any{
+			"hostname": cfg.Hostname,
+			"port":     cfg.Port,
+			"username": cfg.Username,
+			"password": string(cfg.Password),
+		},
+	}, false)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "3.8")
+	require.Contains(t, err.Error(), "20251217120000", "the error names the version found")
+
+	var keys int64
+	require.NoError(t, kmsDB.Raw(`SELECT count(*) FROM kms_keys`).Scan(&keys).Error)
+	require.Zero(t, keys, "nothing is written")
 }
 
 // lastKMSMigrationOf38 is the version of the kms schema that Lamassu 3.8 ships.
@@ -163,7 +197,7 @@ func TestMigrateWithConfigRunsBeforeTheKMSSchemaIsMigrated(t *testing.T) {
 		{keyIDFromPub(t, since37.Public()), keyIDFromPub(t, since37.Public())},
 	}, keys)
 
-	// and the tool still reads the migrated schema
+	// run again on that state, as after an upgrade interrupted after the kms migration, the tool reads the migrated kms schema
 	result, err = MigrateWithConfig(ctx, logger, storageConf, false)
 	require.NoError(t, err)
 	require.Equal(t, Result{Skipped: 3}, result)

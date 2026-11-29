@@ -178,7 +178,7 @@ func TestUpgrade38To40(t *testing.T) {
 			renamed, err := assemblers.NormalizeKMSKeyNames(ctx, e.kmsConfig())
 			require.NoError(t, err)
 			require.Zero(t, renamed)
-			require.Equal(t, catokms.Result{Skipped: 6}, e.runTool())
+			require.Equal(t, catokms.Result{}, e.runTool(), "on a migrated database the tool does nothing")
 			require.Equal(t, m4, e.kmsRows())
 
 			// Phase 5: every root issues through two levels of subordinate CAs, and revocations reach CRLs signed by
@@ -197,7 +197,7 @@ func TestUpgrade38To40(t *testing.T) {
 			renamed, err = assemblers.NormalizeKMSKeyNames(ctx, e.kmsConfig())
 			require.NoError(t, err)
 			require.Zero(t, renamed)
-			require.Equal(t, catokms.Result{Skipped: 18}, e.runTool(), "the tool reads subordinate and revoked CAs too")
+			require.Equal(t, catokms.Result{}, e.runTool(), "on a migrated database the tool does nothing")
 		})
 	}
 }

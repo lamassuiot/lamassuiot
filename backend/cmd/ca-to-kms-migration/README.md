@@ -111,7 +111,15 @@ The tool exits with code `0` on success and `1` if any key insertion failed, mak
 
 The recommended way to run this migration in a Kubernetes environment is as a Helm `pre-upgrade` hook Job. The Job runs before Helm replaces any existing resources, ensuring the KMS database is populated before the new version of the services starts.
 
-The tool applies no schema migration. The order is this tool, then the `kms`, `ca` and `va` migrations: the `ca` and `va` migrations need the keys it registers. It runs on the `kms` schema of 3.8, which has no `digest`: it finds the keys the KMS already stores by their public key, writes the columns of 3.8, and the `kms` migration computes their digest afterwards. Run again after the upgrade, it reads the migrated schema. Give this Job a hook weight lower than the Job that migrates the schemas.
+The tool applies no schema migration. The order is this tool, then the `kms`, `ca` and `va` migrations: the `ca` and `va` migrations need the keys it registers. It runs on the `kms` schema of 3.8, which has no `digest`: it finds the keys the KMS already stores by their public key, writes the columns of 3.8, and the `kms` migration computes their digest afterwards. Give this Job a hook weight lower than the Job that migrates the schemas.
+
+It upgrades a Lamassu 3.8 database only (3.8.0 and 3.8.1 leave the same schemas). Before reading or writing anything it checks the goose versions of the `ca` and `kms` schemas:
+
+| Database | What the tool does |
+|---|---|
+| `ca` at its 3.8 version (`20260520120000`), `kms` at its 3.8 version (`20251031174938`) or later | Registers the keys. A `kms` schema past 3.8 is an upgrade interrupted after the `kms` migration. |
+| `ca` already migrated past 3.8 | Nothing, and exits 0: the keys of the CAs are in the KMS. The Helm hook can stay in the chart for later upgrades. |
+| Anything else, such as a 3.7 database or a schema without migrations | Stops with an error that names the versions found. Upgrade to 3.8 first. |
 
 Create a `templates/ca-to-kms-migration-job.yaml` in your Helm chart:
 
@@ -199,4 +207,4 @@ A key left as it was keeps its name until the cause in the warning is fixed and 
 go test ./backend/pkg/migration/catokms/...
 ```
 
-The tests use in-memory mock storage implementations and need no external dependencies, except `TestHasKeyIdentity`, `TestMigrateWithConfigRunsBeforeTheCASchemaIsMigrated` and `TestMigrateWithConfigRunsBeforeTheKMSSchemaIsMigrated`, which start a PostgreSQL container and need Docker.
+The tests use in-memory mock storage implementations and need no external dependencies, except `TestHasKeyIdentity`, `TestMigrateWithConfigRunsBeforeTheCASchemaIsMigrated`, `TestMigrateWithConfigRunsBeforeTheKMSSchemaIsMigrated` and `TestMigrateWithConfigRefusesA37Database`, which start a PostgreSQL container and need Docker.
