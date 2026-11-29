@@ -12,39 +12,63 @@ import (
 )
 
 func TestCompileJSONPredicate(t *testing.T) {
+	// scalarOrItems is the shape the compiler emits for a comparison: it
+	// matches a scalar value, or any item when the value is an array (lax mode).
+	scalarOrItems := func(path, predicate string) string {
+		return `'` + path + `?(((@.type() != "array" && ` + predicate + `) || (@.type() == "array" && exists(@[*]?(` + predicate + `)))))'`
+	}
 	tests := []struct {
-		name, input, wantPath string
-		wantValues            []any
+		name, input string
+		wantSQL     []string
+		wantValues  []any
 	}{
-		{"string equality", `$.environment == "production"`, `@."environment".type() == "string"`, []any{"production"}},
-		{"string inequality", `$.environment != "production"`, `@."environment".type() == "null"`, []any{"production"}},
-		{"boolean and numeric", `$.critical == true && $.rotation_days > 30`, `@."rotation_days".type() == "number"`, []any{"+3.0E+01"}},
-		{"numeric less than", `$.rotation_days < 30`, `@."rotation_days".numberOnly() < $v0`, []any{"+3.0E+01"}},
-		{"numeric less than or equal", `$.rotation_days <= 30`, `@."rotation_days".type() == "null"`, []any{"+3.0E+01"}},
-		{"numeric greater than or equal", `$.rotation_days >= 30`, `@."rotation_days".type() == "object"`, []any{"+3.0E+01"}},
-		{"null comparison", `$.optional == null`, `@."optional".type() == "null"`, nil},
-		{"empty array uses PostgreSQL JSONB rank exception", `$.value < null`, `@."value".type() == "array" && @."value".size() == 0`, nil},
-		{"literal left comparison", `30 < $.rotation_days`, `@."rotation_days".numberOnly() > $v0`, []any{"+3.0E+01"}},
-		{"or", `$.environment == "production" || $.environment == "staging"`, `@."environment".stringOnly() == $v1`, []any{"production", "staging"}},
-		{"starts with", `$.region starts with "us-"`, `@."region".stringOnly() starts with $v0`, []any{"us-"}},
-		{"array index", `$.items[0].enabled == true`, `@."items"[0]."enabled".booleanOnly() == true`, nil},
-		{"array last", `$.items[last].enabled == true`, `@."items"[last]."enabled".booleanOnly() == true`, nil},
-		{"negative array index is out of range", `$.items[-2].enabled == true`, `$."items"[last+1]."enabled"?(`, nil},
-		{"array range", `$.items[0 to 2].enabled == true`, `@."items"[0 to 2]."enabled".booleanOnly() == true`, nil},
-		{"quoted key", `$."odd key" == "value"`, `@."odd key".stringOnly() == $v0`, []any{"value"}},
-		{"numeric item method", `$."temperature c".number() >= 24`, `@."temperature c".number().type() == "number"`, []any{"+2.4E+01"}},
-		{"empty string", `$.name == ""`, `@."name".stringOnly() == ""`, nil},
-		{"exists function", `$.active == true || exists($.serial_number)`, `exists@."serial_number"`, nil},
-		{"nested array string filter", `exists($.tags[*] ? (@ == "production"))`, `@."tags"[*]?(`, []any{"production"}},
-		{"nested array numeric filter", `exists($.ports[*]?(@ > 8000))`, `@."ports"[*]?(`, []any{"+8.0E+03"}},
-		{"not exists", `$.active == false && !exists($.deleted_at)`, `!(exists@."deleted_at")`, nil},
-		{"in list", `$.status in ("ACTIVE", "PENDING")`, `@."status".stringOnly() == $v1`, []any{"ACTIVE", "PENDING"}},
-		{"substring", `$.description has substring "gateway"`, `@."description".stringOnly() has substring $v0`, []any{"gateway"}},
-		{"regex", `$.hostname like_regex "^api.*"`, `@."hostname".stringOnly() like_regex $v0`, []any{"^api.*"}},
-		{"case insensitive regex", `$.description like_regex "PRODUCTION" flag "i"`, `@."description".stringOnly() ci_like_regex $v0`, []any{"PRODUCTION"}},
-		{"quoted regex uses literal substring semantics", `$.description like_regex "a.b" flag "q"`, `@."description".stringOnly() has substring $v0`, []any{"a.b"}},
-		{"quoted regex ignores multiline flag", `$.description like_regex "^a" flag "qm"`, `@."description".stringOnly() has substring $v0`, []any{"^a"}},
-		{"quoted case insensitive regex escapes metacharacters", `$.description like_regex "a.b" flag "iq"`, `@."description".stringOnly() ci_like_regex $v0`, []any{`a\.b`}},
+		{"string equality", `$.environment == "production"`, []string{scalarOrItems(`$."environment"`, `(@.type() == "string" && @.stringOnly() == $v0)`), `AS "v0" ERROR ON ERROR)`}, []any{"production"}},
+		{"string inequality also matches null", `$.environment != "production"`, []string{scalarOrItems(`$."environment"`, `(@.type() == "null" || (@.type() == "string" && @.stringOnly() != $v0))`)}, []any{"production"}},
+		{"boolean and numeric", `$.critical == true && $.rotation_days > 30`, []string{
+			scalarOrItems(`$."critical"`, `(@.type() == "boolean" && @.booleanOnly() == true)`),
+			`ERROR ON ERROR) AND JSON_EXISTS(`,
+			scalarOrItems(`$."rotation_days"`, `(@.type() == "number" && @.numberOnly() > $v0)`),
+		}, []any{"+3.0E+01"}},
+		{"numeric less than", `$.rotation_days < 30`, []string{scalarOrItems(`$."rotation_days"`, `(@.type() == "number" && @.numberOnly() < $v0)`)}, []any{"+3.0E+01"}},
+		{"numeric less than or equal", `$.rotation_days <= 30`, []string{scalarOrItems(`$."rotation_days"`, `(@.type() == "number" && @.numberOnly() <= $v0)`)}, []any{"+3.0E+01"}},
+		{"numeric greater than or equal", `$.rotation_days >= 30`, []string{scalarOrItems(`$."rotation_days"`, `(@.type() == "number" && @.numberOnly() >= $v0)`)}, []any{"+3.0E+01"}},
+		{"null comparison", `$.optional == null`, []string{scalarOrItems(`$."optional"`, `(@.type() == "null" && @ == null)`)}, nil},
+		// PostgreSQL only orders values of the same type, so ordering against
+		// null can only consider null values (and never matches).
+		{"ordering against null only considers null values", `$.value < null`, []string{scalarOrItems(`$."value"`, `(@.type() == "null" && @ < null)`)}, nil},
+		{"literal left comparison", `30 < $.rotation_days`, []string{scalarOrItems(`$."rotation_days"`, `(@.type() == "number" && @.numberOnly() > $v0)`)}, []any{"+3.0E+01"}},
+		{"or", `$.environment == "production" || $.environment == "staging"`, []string{
+			`(JSON_EXISTS(`, `ERROR ON ERROR) OR JSON_EXISTS(`,
+			scalarOrItems(`$."environment"`, `(@.type() == "string" && @.stringOnly() == $v0)`),
+		}, []any{"production", "staging"}},
+		{"starts with", `$.region starts with "us-"`, []string{scalarOrItems(`$."region"`, `@.stringOnly() starts with $v0`)}, []any{"us-"}},
+		{"array index", `$.items[0].enabled == true`, []string{scalarOrItems(`$."items"[0]."enabled"`, `(@.type() == "boolean" && @.booleanOnly() == true)`)}, nil},
+		{"array last", `$.items[last].enabled == true`, []string{scalarOrItems(`$."items"[last]."enabled"`, `(@.type() == "boolean" && @.booleanOnly() == true)`)}, nil},
+		{"negative array index is out of range", `$.items[-2].enabled == true`, []string{`'$."items"[last+1]."enabled"?(`}, nil},
+		{"array range", `$.items[0 to 2].enabled == true`, []string{scalarOrItems(`$."items"[0 to 2]."enabled"`, `(@.type() == "boolean" && @.booleanOnly() == true)`)}, nil},
+		{"quoted key", `$."odd key" == "value"`, []string{scalarOrItems(`$."odd key"`, `(@.type() == "string" && @.stringOnly() == $v0)`)}, []any{"value"}},
+		{"numeric item method", `$."temperature c".number() >= 24`, []string{`'$."temperature c"?(@.number() >= $v0)'`}, []any{"+2.4E+01"}},
+		{"empty string is inlined", `$.name == ""`, []string{scalarOrItems(`$."name"`, `(@.type() == "string" && @.stringOnly() == "")`)}, nil},
+		{"exists function", `$.active == true || exists($.serial_number)`, []string{
+			scalarOrItems(`$."active"`, `(@.type() == "boolean" && @.booleanOnly() == true)`),
+			`ERROR ON ERROR) OR JSON_EXISTS(`, `'$."serial_number"' ERROR ON ERROR))`,
+		}, nil},
+		{"nested array string filter", `exists($.tags[*] ? (@ == "production"))`, []string{`'$."tags"[*]?((@.type() == "string" && @.stringOnly() == $v0))'`}, []any{"production"}},
+		{"nested array numeric filter", `exists($.ports[*]?(@ > 8000))`, []string{`'$."ports"[*]?((@.type() == "number" && @.numberOnly() > $v0))'`}, []any{"+8.0E+03"}},
+		{"not exists", `$.active == false && !exists($.deleted_at)`, []string{
+			scalarOrItems(`$."active"`, `(@.type() == "boolean" && @.booleanOnly() == false)`),
+			`ERROR ON ERROR) AND NOT (JSON_EXISTS(`, `'$."deleted_at"' ERROR ON ERROR)))`,
+		}, nil},
+		{"in list", `$.status in ("ACTIVE", "PENDING")`, []string{
+			scalarOrItems(`$."status"`, `((@.type() == "string" && @.stringOnly() == $v0) || (@.type() == "string" && @.stringOnly() == $v1))`),
+			`AS "v0",`, `AS "v1" ERROR ON ERROR)`,
+		}, []any{"ACTIVE", "PENDING"}},
+		{"substring", `$.description has substring "gateway"`, []string{scalarOrItems(`$."description"`, `@.stringOnly() has substring $v0`)}, []any{"gateway"}},
+		{"regex", `$.hostname like_regex "^api.*"`, []string{scalarOrItems(`$."hostname"`, `@.stringOnly() like_regex $v0`)}, []any{"^api.*"}},
+		{"case insensitive regex", `$.description like_regex "PRODUCTION" flag "i"`, []string{scalarOrItems(`$."description"`, `@.stringOnly() ci_like_regex $v0`)}, []any{"PRODUCTION"}},
+		{"quoted regex uses literal substring semantics", `$.description like_regex "a.b" flag "q"`, []string{scalarOrItems(`$."description"`, `@.stringOnly() has substring $v0`)}, []any{"a.b"}},
+		{"quoted regex ignores multiline flag", `$.description like_regex "^a" flag "qm"`, []string{scalarOrItems(`$."description"`, `@.stringOnly() has substring $v0`)}, []any{"^a"}},
+		{"quoted case insensitive regex escapes metacharacters", `$.description like_regex "a.b" flag "iq"`, []string{scalarOrItems(`$."description"`, `@.stringOnly() ci_like_regex $v0`)}, []any{`a\.b`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -53,8 +77,13 @@ func TestCompileJSONPredicate(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := expr.(jsonPredicateExpression)
-			if got.sql == "" || (!strings.Contains(got.sql, "JSON_EXISTS") && !strings.Contains(got.sql, "JSON_VALUE")) || !reflect.DeepEqual(got.values, tt.wantValues) {
-				t.Fatalf("compiled SQL=%q values=%v for expected condition %q and values=%v", got.sql, got.values, tt.wantPath, tt.wantValues)
+			for _, want := range tt.wantSQL {
+				if !strings.Contains(got.sql, want) {
+					t.Errorf("compiled SQL is missing %q:\n%s", want, got.sql)
+				}
+			}
+			if !reflect.DeepEqual(got.values, tt.wantValues) {
+				t.Errorf("bound values=%v, want %v", got.values, tt.wantValues)
 			}
 		})
 	}
