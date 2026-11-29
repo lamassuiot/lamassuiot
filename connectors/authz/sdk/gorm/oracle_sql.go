@@ -388,7 +388,7 @@ func isAuthzIdentifier(token authzToken) bool {
 }
 
 var oracleBooleanColumns = map[string]struct{}{
-	"has_private_key": {}, "is_ca": {}, "crl_regenerate_on_revoke": {}, "sign_as_ca": {},
+	"has_private_key": {}, "is_ca": {}, "regenerate_on_revoke": {}, "sign_as_ca": {},
 	"honor_key_usage": {}, "honor_extended_key_usages": {}, "honor_subject": {}, "honor_extensions": {},
 	"crypto_enforcement_enabled": {}, "crypto_enforcement_allow_rsa_keys": {}, "crypto_enforcement_allow_ecdsa_keys": {},
 }

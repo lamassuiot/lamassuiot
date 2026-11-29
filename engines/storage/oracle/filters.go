@@ -23,7 +23,7 @@ var oracleBooleanFilterFields = map[string]struct{}{
 	"has_private_key": {}, "is_ca": {}, "sign_as_ca": {}, "honor_key_usage": {},
 	"honor_extended_key_usages": {}, "honor_subject": {}, "honor_extensions": {},
 	"crypto_enforcement_enabled": {}, "crypto_enforcement_allow_rsa_keys": {},
-	"crl_regenerate_on_revoke": {},
+	"regenerate_on_revoke": {},
 }
 
 // Oracle stores an empty string as NULL, while PostgreSQL stores Go's empty

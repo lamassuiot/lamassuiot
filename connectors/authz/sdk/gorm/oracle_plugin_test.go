@@ -3,7 +3,9 @@ package gorm
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -163,6 +165,57 @@ func TestAuthorizationParserTranslatesTypedColumnPredicates(t *testing.T) {
 	stmt.Build("WHERE")
 	if !reflect.DeepEqual(stmt.Vars, []any{int64(1), float64(2048), "web%"}) {
 		t.Fatalf("typed authorization values=%#v", stmt.Vars)
+	}
+}
+
+func TestAuthorizationParserTranslatesCRLSettingsBooleanColumn(t *testing.T) {
+	for query, want := range map[string]int64{
+		`SELECT * FROM va.crl_settings WHERE va.crl_settings.regenerate_on_revoke = true`:  1,
+		`SELECT * FROM va.crl_settings WHERE va.crl_settings.regenerate_on_revoke = false`: 0,
+	} {
+		plan, err := parseAuthorization(query, "crl_settings")
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		db, err := gorm.Open(dialect.Dialector{Conn: &sql.DB{}}, &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stmt := &gorm.Statement{DB: db, Table: "CRL_SETTINGS", Clauses: make(map[string]clause.Clause)}
+		stmt.AddClause(clause.Where{Exprs: []clause.Expression{plan.where}})
+		stmt.Build("WHERE")
+		if !reflect.DeepEqual(stmt.Vars, []any{want}) {
+			t.Fatalf("%s: values=%#v, want %d", query, stmt.Vars, want)
+		}
+	}
+}
+
+// Every bool column the PKI Authz schema lets policies filter by is a
+// NUMBER(1) column on Oracle, so it must be translated to 1/0.
+func TestOracleBooleanColumnsCoverPKISchema(t *testing.T) {
+	raw, err := os.ReadFile("../../pki.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entities []struct {
+		EntityType string `json:"entity_type"`
+		Filterable []struct {
+			Column string `json:"column"`
+			Type   string `json:"type"`
+		} `json:"filterable"`
+	}
+	if err := json.Unmarshal(raw, &entities); err != nil {
+		t.Fatal(err)
+	}
+	for _, entity := range entities {
+		for _, field := range entity.Filterable {
+			if field.Type != "bool" {
+				continue
+			}
+			if _, ok := oracleBooleanColumns[field.Column]; !ok {
+				t.Errorf("%s.%s is a bool column in pki.json but missing from oracleBooleanColumns", entity.EntityType, field.Column)
+			}
+		}
 	}
 }
 
