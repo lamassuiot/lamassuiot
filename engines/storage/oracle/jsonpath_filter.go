@@ -12,6 +12,19 @@ import (
 
 const maxOracleJSONPathBytes = 32 * 1024
 
+// maxOracleJSONSQLBytes bounds the compiled SQL predicate. It is checked each
+// time predicates are combined, not only at the end: a negated in list repeats
+// its path once per item, so a short filter could otherwise build a very large
+// string by repeated concatenation before being rejected.
+const maxOracleJSONSQLBytes = maxOracleJSONPathBytes * 4
+
+func boundedJSONSQL(predicate jsonSQLPredicate) (jsonSQLPredicate, error) {
+	if len(predicate.sql) > maxOracleJSONSQLBytes {
+		return jsonSQLPredicate{}, fmt.Errorf("compiled Oracle JSONPath SQL predicate exceeds %d bytes", maxOracleJSONSQLBytes)
+	}
+	return predicate, nil
+}
+
 // The API accepts PostgreSQL JSONPath predicates. This parser handles the
 // predicate grammar used by Lamassu filters and emits Oracle SQL/JSON filter
 // syntax. Unsupported PostgreSQL constructs return an error; they never turn
@@ -1482,9 +1495,9 @@ func emitJSONPredicateSQL(node jsonFilterNode, column clause.Column) (jsonSQLPre
 			return jsonSQLPredicate{}, err
 		}
 		if n.op == "&&" {
-			return left.and(right), nil
+			return boundedJSONSQL(left.and(right))
 		}
-		return left.or(right), nil
+		return boundedJSONSQL(left.or(right))
 	case jsonFilterNot:
 		return emitNegatedJSONPredicateSQL(n.child, column)
 	case jsonFilterSimpleNot:
@@ -1553,9 +1566,9 @@ func emitNegatedJSONPredicateSQL(node jsonFilterNode, column clause.Column) (jso
 			return jsonSQLPredicate{}, err
 		}
 		if n.op == "&&" {
-			return left.or(right), nil
+			return boundedJSONSQL(left.or(right))
 		}
-		return left.and(right), nil
+		return boundedJSONSQL(left.and(right))
 	case jsonFilterIn:
 		var negated jsonSQLPredicate
 		for i, item := range n.items {
@@ -1565,8 +1578,8 @@ func emitNegatedJSONPredicateSQL(node jsonFilterNode, column clause.Column) (jso
 			}
 			if i == 0 {
 				negated = part
-			} else {
-				negated = negated.and(part)
+			} else if negated, err = boundedJSONSQL(negated.and(part)); err != nil {
+				return jsonSQLPredicate{}, err
 			}
 		}
 		return negated, nil
@@ -1607,8 +1620,8 @@ func compileJSONPredicate(expression string, column clause.Column) (clause.Expre
 	if err != nil {
 		return nil, err
 	}
-	if len(predicate.sql) > maxOracleJSONPathBytes*4 {
-		return nil, fmt.Errorf("compiled Oracle JSONPath SQL predicate exceeds %d bytes", maxOracleJSONPathBytes*4)
+	if predicate, err = boundedJSONSQL(predicate); err != nil {
+		return nil, err
 	}
 	// Keep column and bind markers opaque to GORM until Build expands them.
 	return jsonPredicateExpression{column: column, sql: predicate.sql, values: predicate.values, numericFormats: predicate.numericFormats}, nil

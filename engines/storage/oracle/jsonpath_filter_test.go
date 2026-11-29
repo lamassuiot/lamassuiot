@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle/dialect"
 	"gorm.io/gorm"
@@ -152,6 +153,33 @@ func TestCompileJSONPredicateAllowsLongBoundStringValues(t *testing.T) {
 	got := expr.(jsonPredicateExpression)
 	if len(got.values) != 1 || got.values[0] != strings.Repeat("x", 1000) {
 		t.Fatalf("long string literal was not retained as a bind: %d values", len(got.values))
+	}
+}
+
+// A short filter must not expand into a huge SQL string before the size limit
+// rejects it: negating an in list repeats the path once per item, and chains
+// of && and || concatenate everything built so far.
+func TestCompileJSONPredicateRejectsOversizedExpansionEarly(t *testing.T) {
+	longPath := "$" + strings.Repeat(".a", 7000)
+	for name, input := range map[string]string{
+		"negated in list repeats a long path": "!(" + longPath + " in (" + strings.TrimSuffix(strings.Repeat("1,", 8000), ",") + "))",
+		"long or chain":                       strings.TrimSuffix(strings.Repeat(`$.a == 1 || `, 2700), " || "),
+		"long negated and chain":              "!(" + strings.TrimSuffix(strings.Repeat(`$.a == 1 && `, 2700), " && ") + ")",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if len(input) > maxOracleJSONPathBytes {
+				t.Fatalf("input is %d bytes, above the %d byte input limit", len(input), maxOracleJSONPathBytes)
+			}
+			start := time.Now()
+			_, err := compileJSONPredicate(input, clause.Column{Name: "metadata"})
+			elapsed := time.Since(start)
+			if err == nil {
+				t.Fatal("oversized compiled predicate was accepted")
+			}
+			if elapsed > time.Second {
+				t.Fatalf("rejecting the oversized predicate took %v", elapsed)
+			}
+		})
 	}
 }
 
