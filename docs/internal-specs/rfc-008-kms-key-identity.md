@@ -82,6 +82,7 @@ Phase 2 is additive for readers of the table. Removing a duplicate row is not re
 - An id or a digest is never resolved through an alias (5.2), so nobody who can write aliases can make an identifier that names a key by its content answer with another key.
 - The `digest` is derived from the stored public key, never taken from a client, and is not updatable.
 - The migration uses fixed schema names and parameters in the dynamic statements.
+- `POST /keys/import` needs only the global `create` permission. When the engine has a row named by the digest of the imported key whose key it does not hold (a public key only, or a key the engine lost), the private key is added to that row and the row is returned: the caller reads its name, aliases, tags and metadata, and makes it able to sign, without `read` or `update` on it. The `409` for a row under another name likewise gives its `key_id`. This is accepted: only who holds the private key gets there, and they can already sign with it outside Lamassu.
 
 ## 8. Alternatives Considered
 

@@ -637,6 +637,9 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	// refused before anything is written to the engine. A row named by the digest is the same key when the engine holds
 	// it; otherwise it has the public key only (the key of a deleted CA) or the engine lost its key, and the imported
 	// private key is added to it.
+	// An import needs only the global create permission, so the caller gets that row, or the name of a row under another
+	// name, without read or update on it. This is accepted: only who holds the private key gets here, and they can already
+	// sign with it outside Lamassu (RFC-008, section 7).
 	// The errors of the storage and of the engine are logged, not returned: their text can carry hosts, URLs or ARNs.
 	existing, err := svc.rowOfPublicKey(ctx, publicKey, engineID)
 	if err != nil {
