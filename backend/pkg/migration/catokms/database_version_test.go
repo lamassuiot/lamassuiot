@@ -23,14 +23,16 @@ func TestCheckDatabaseVersion(t *testing.T) {
 		run     bool
 		refused bool
 	}{
-		"a 3.8 database is migrated":                                    {kms: kms38, ca: ca38, run: true},
-		"a 3.8 database whose kms schema an interrupted upgrade migrated": {kms: kmsV4, ca: ca38, run: true},
-		"a database whose ca schema is migrated has nothing left":       {kms: kmsV4, ca: caV4},
-		"a 3.7 database is refused":                                     {kms: kms38, ca: ca37, refused: true},
-		"a ca schema without migrations is refused":                     {kms: kms38, ca: missing, refused: true},
-		"a kms schema older than 3.8 is refused":                        {kms: kmsOld, ca: ca38, refused: true},
-		"a kms schema without migrations is refused":                    {kms: missing, ca: ca38, refused: true},
-		"an empty database is refused":                                  {kms: missing, ca: missing, refused: true},
+		"a 3.8 database is migrated":                                         {kms: kms38, ca: ca38, run: true},
+		"a 3.8 database whose kms schema an interrupted upgrade migrated":    {kms: kmsV4, ca: ca38, run: true},
+		"a database whose ca schema is migrated has nothing left":            {kms: kmsV4, ca: caV4},
+		"a ca migration that stopped before the key references is completed": {kms: kmsV4, ca: 20261027120000, run: true},
+		"the key references migration leaves nothing to register":            {kms: kmsV4, ca: 20261030120000},
+		"a 3.7 database is refused":                                          {kms: kms38, ca: ca37, refused: true},
+		"a ca schema without migrations is refused":                          {kms: kms38, ca: missing, refused: true},
+		"a kms schema older than 3.8 is refused":                             {kms: kmsOld, ca: ca38, refused: true},
+		"a kms schema without migrations is refused":                         {kms: missing, ca: ca38, refused: true},
+		"an empty database is refused":                                       {kms: missing, ca: missing, refused: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			run, err := checkDatabaseVersion(tc.kms, tc.ca)

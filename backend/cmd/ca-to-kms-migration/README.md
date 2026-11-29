@@ -118,7 +118,8 @@ It upgrades a Lamassu 3.8 database only (3.8.0 and 3.8.1 leave the same schemas)
 | Database | What the tool does |
 |---|---|
 | `ca` at its 3.8 version (`20260520120000`), `kms` at its 3.8 version (`20251031174938`) or later | Registers the keys. A `kms` schema past 3.8 is an upgrade interrupted after the `kms` migration. |
-| `ca` already migrated past 3.8 | Nothing, and exits 0: the keys of the CAs are in the KMS. The Helm hook can stay in the chart for later upgrades. |
+| `ca` past 3.8 but short of `20261030120000`, `kms` migrated | Registers the keys. The schemas were migrated before this tool, and the `ca` migration stopped with `unresolved certificate key` on the migration that makes certificates reference their keys: run the `ca` migration again afterwards. |
+| `ca` at `20261030120000` or later | Nothing, and exits 0: that migration only completes with the keys of the CAs in the KMS. The Helm hook can stay in the chart for later upgrades. |
 | Anything else, such as a 3.7 database or a schema without migrations | Stops with an error that names the versions found. Upgrade to 3.8 first. |
 
 Create a `templates/ca-to-kms-migration-job.yaml` in your Helm chart:
@@ -207,4 +208,4 @@ A key left as it was keeps its name until the cause in the warning is fixed and 
 go test ./backend/pkg/migration/catokms/...
 ```
 
-The tests use in-memory mock storage implementations and need no external dependencies, except `TestHasKeyIdentity`, `TestMigrateWithConfigRunsBeforeTheCASchemaIsMigrated`, `TestMigrateWithConfigRunsBeforeTheKMSSchemaIsMigrated` and `TestMigrateWithConfigRefusesA37Database`, which start a PostgreSQL container and need Docker.
+The tests use in-memory mock storage implementations and need no external dependencies, except `TestHasKeyIdentity`, `TestMigrateWithConfigRunsBeforeTheCASchemaIsMigrated`, `TestMigrateWithConfigRunsBeforeTheKMSSchemaIsMigrated`, `TestMigrateWithConfigCompletesACAMigrationStoppedOnTheKeyReferences` and `TestMigrateWithConfigRefusesA37Database`, which start a PostgreSQL container and need Docker.

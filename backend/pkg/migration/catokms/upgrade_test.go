@@ -81,6 +81,77 @@ func TestMigrateWithConfigRunsBeforeTheCASchemaIsMigrated(t *testing.T) {
 	require.Equal(t, Result{}, result)
 }
 
+// caKeyReferencesMigration makes the certificates reference their key in the KMS; it stops while a CA key is missing.
+const caKeyReferencesMigration = int64(20261030120000)
+
+// Migrating the schemas before running the tool stops the ca migration on the key references, after the earlier ca
+// migrations of 4.0 are applied. The tool registers the missing keys on that schema, and the ca migration then completes.
+func TestMigrateWithConfigCompletesACAMigrationStoppedOnTheKeyReferences(t *testing.T) {
+	cfg, suite := postgrestest.BeforeSuite([]string{postgres.KMS_SCHEMA, postgres.CA_SCHEMA}, false)
+	defer suite.AfterSuite()
+
+	ctx := context.Background()
+	logger := helpers.SetupLogger(cconfig.Info, "Test", "ca-to-kms")
+	kmsDB, caDB := suite.DB[postgres.KMS_SCHEMA], suite.DB[postgres.CA_SCHEMA]
+	_, err := postgres.NewMigrator(logger, kmsDB).Goose.UpTo(ctx, lastKMSMigrationOf38)
+	require.NoError(t, err)
+	_, err = postgres.NewMigrator(logger, caDB).Goose.UpTo(ctx, lastCAMigrationOf38)
+	require.NoError(t, err)
+
+	// a CA of 3.8 whose key the KMS does not hold
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "Legacy CA"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	require.NoError(t, err)
+	certificate := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	require.NoError(t, caDB.Exec(`INSERT INTO certificates
+		(serial_number, metadata, issuer_meta_serial_number, issuer_meta_id, issuer_meta_level, status, certificate, key_meta_type, key_meta_bits, key_meta_strength,
+		subject_common_name, subject_organization, subject_organization_unit, subject_country, subject_state, subject_locality,
+		valid_from, valid_to, revocation_timestamp, revocation_reason, "type", engine_id, subject_key_id, is_ca)
+		VALUES ('legacy-ca', '{}', 'legacy-ca', 'legacy', 0, 'ACTIVE', ?, 'ECDSA', 256, 'HIGH', 'Legacy CA', '', '', '', '', '',
+		now(), now() + interval '1 day', '0001-01-01', 'Unspecified', 'MANAGED', 'e1', ?, true)`,
+		certificate, "dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44").Error)
+	require.NoError(t, caDB.Exec(`INSERT INTO ca_certificates (id, serial_number) VALUES ('legacy', 'legacy-ca')`).Error)
+
+	// the schemas are migrated first: the ca migration stops on the key references
+	_, err = postgres.NewMigrator(logger, kmsDB).Goose.Up(ctx)
+	require.NoError(t, err)
+	_, err = postgres.NewMigrator(logger, caDB).Goose.Up(ctx)
+	require.ErrorContains(t, err, "unresolved certificate key")
+	stoppedAt, err := schemaVersion(ctx, caDB)
+	require.NoError(t, err)
+	require.Greater(t, stoppedAt, lastCAMigrationOf38, "the earlier ca migrations of 4.0 are applied")
+	require.Less(t, stoppedAt, caKeyReferencesMigration)
+
+	storageConf := cconfig.PluggableStorageEngine{
+		Provider: cconfig.Postgres,
+		Config: map[string]any{
+			"hostname": cfg.Hostname,
+			"port":     cfg.Port,
+			"username": cfg.Username,
+			"password": string(cfg.Password),
+		},
+	}
+	result, err := MigrateWithConfig(ctx, logger, storageConf, false)
+	require.NoError(t, err)
+	require.Equal(t, Result{Inserted: 1}, result, "the key of the CA is registered")
+
+	_, err = postgres.NewMigrator(logger, caDB).Goose.Up(ctx)
+	require.NoError(t, err, "with the key registered, the ca migration completes")
+
+	result, err = MigrateWithConfig(ctx, logger, storageConf, false)
+	require.NoError(t, err)
+	require.Equal(t, Result{}, result, "then the tool has nothing left to do")
+}
+
 // lastCAMigrationOf37 is the version of the ca schema that Lamassu 3.7 ships. Its kms schema is the one of 3.8.
 const lastCAMigrationOf37 = int64(20251217120000)
 

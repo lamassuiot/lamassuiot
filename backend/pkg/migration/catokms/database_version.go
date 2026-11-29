@@ -15,18 +15,23 @@ const (
 	caVersionOf38  = int64(20260520120000)
 )
 
+// caKeyReferencesVersion is the ca migration that makes every certificate reference its key in the KMS. It stops while
+// the key of a CA is missing, so once it is applied the keys of the CAs are in the KMS.
+const caKeyReferencesVersion = int64(20261030120000)
+
 // noSchemaVersion is the version of a schema that has no goose version table.
 const noSchemaVersion = int64(-1)
 
 // checkDatabaseVersion decides, from the versions of the kms and ca schemas, whether the tool runs. It upgrades a Lamassu
-// 3.8 database only: the ca schema is at its 3.8 version, and the kms schema at its 3.8 version or later, as an upgrade
-// interrupted after this tool and the kms migration leaves it. Once the ca schema is migrated, the keys of its CAs are
-// in the KMS and the tool does nothing: a Helm hook runs it on every later upgrade too. Any other database is refused.
+// 3.8 database only: the ca schema is at its 3.8 version, or past it but short of the key references, where a ca
+// migration run before this tool stops; the kms schema is at its 3.8 version or later. Once the ca schema has the key
+// references, the keys of its CAs are in the KMS and the tool does nothing: a Helm hook runs it on every later upgrade
+// too. Any other database is refused.
 func checkDatabaseVersion(kms, ca int64) (run bool, err error) {
 	switch {
-	case ca > caVersionOf38 && kms > kmsVersionOf38:
+	case ca >= caKeyReferencesVersion && kms > kmsVersionOf38:
 		return false, nil
-	case ca == caVersionOf38 && kms >= kmsVersionOf38:
+	case ca >= caVersionOf38 && ca < caKeyReferencesVersion && kms >= kmsVersionOf38:
 		return true, nil
 	}
 	return false, fmt.Errorf("the database is not a Lamassu 3.8 one: its ca schema is at version %s and its kms schema at %s, "+
