@@ -578,7 +578,8 @@ jobs:
             ./connectors/authz \
             ./engines/crypto \
             ./engines/fs-storage \
-            ./backend/pkg/jobs)
+            ./backend/pkg/jobs \
+            ./ee)
           if [[ -n "$files" ]]; then
             echo "The following Go files are not formatted:"
             echo "$files"
@@ -587,6 +588,15 @@ jobs:
 
       - name: Run go vet
         run: go vet ./connectors/authz/... ./engines/crypto/... ./engines/fs-storage/... ./backend/pkg/jobs
+
+      # Lamassu Enterprise code under ee/ is linked only with -tags enterprise:
+      # check that both editions build and that the enterprise wiring registers it.
+      - name: Build OSS and enterprise editions
+        run: |
+          go build ./...
+          go build -tags enterprise ./...
+          go vet -tags enterprise ./ee/... ./backend/pkg/storage/builder/... ./connectors/authz/...
+          go test -count=1 ./ee/register/
 
       - name: Check Codecov watchdog scripts
         run: |
