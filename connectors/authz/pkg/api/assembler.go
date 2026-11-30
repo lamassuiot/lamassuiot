@@ -23,6 +23,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
 	authzgorm "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk/gorm"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -223,6 +224,9 @@ func CreateAuthzDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageEngi
 func openRegisteredDB(log *logrus.Entry, cfg cconfig.PluggableStorageEngine, purpose, unsupported string) (*gorm.DB, error) {
 	provider, ok := dbprovider.Lookup(string(cfg.Provider))
 	if !ok {
+		if err := edition.EnterpriseOnlyError("Authz database", string(cfg.Provider)); err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%s %q (supported: %s)", unsupported, cfg.Provider, dbprovider.Supported())
 	}
 	return provider.Open(log, cfg, NewGormLogger(log), purpose)

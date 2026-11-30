@@ -9,6 +9,7 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/dbprovider"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	"github.com/pressly/goose/v3"
 	"github.com/sirupsen/logrus"
 	"gorm.io/gorm"
@@ -72,5 +73,17 @@ func TestOracleMigratorRejectsASchema(t *testing.T) {
 	_, err := p.NewMigrator(nil, "authz")
 	if err == nil || !strings.Contains(err.Error(), "schema must be empty") {
 		t.Fatalf("Oracle migrator with a schema error = %v", err)
+	}
+}
+
+func TestRunMigrationCommandExplainsMissingEnterpriseProvider(t *testing.T) {
+	if _, ok := dbprovider.Lookup("oracle"); ok {
+		t.Skip("this build includes the Oracle Authz database provider")
+	}
+
+	err := RunMigrationCommandForProvider(context.Background(), nil, "", "up", nil, "oracle", logrus.NewEntry(logrus.New()))
+
+	if !errors.Is(err, edition.ErrEnterpriseOnly) {
+		t.Fatalf("RunMigrationCommandForProvider(oracle) error = %v, want ErrEnterpriseOnly", err)
 	}
 }

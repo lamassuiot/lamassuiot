@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"testing"
 
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	"github.com/lamassuiot/lamassuiot/v4/shared/subsystems/pkg/test/subsystems"
 )
 
@@ -87,5 +89,24 @@ func TestBuildAuthzConfigOracleUsesConnectedUserSchema(t *testing.T) {
 		if db.Config["connect_string"] != "localhost:1521/FREEPDB1" {
 			t.Fatalf("%s connect_string = %v", name, db.Config["connect_string"])
 		}
+	}
+}
+
+func TestStorageSubsystemForPostgres(t *testing.T) {
+	storageSubsystem, err := storageSubsystemFor(PostgresStorage)
+	if err != nil || storageSubsystem == nil {
+		t.Fatalf("storageSubsystemFor(postgres) = %v, %v; want the Postgres subsystem", storageSubsystem, err)
+	}
+}
+
+func TestStorageSubsystemForExplainsMissingEnterpriseStorage(t *testing.T) {
+	if _, ok := subsystems.LookupSubsystemBuilder[subsystems.StorageSubsystem](subsystems.Oracle); ok {
+		t.Skip("this build includes the Oracle storage subsystem")
+	}
+
+	_, err := storageSubsystemFor(OracleStorage)
+
+	if !errors.Is(err, edition.ErrEnterpriseOnly) {
+		t.Fatalf("storageSubsystemFor(oracle) error = %v, want ErrEnterpriseOnly", err)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	authzconfig "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/config"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/monolithic/pkg"
 	"github.com/lamassuiot/lamassuiot/v4/monolithic/pkg/eventbus/inmemory"
@@ -143,6 +144,10 @@ func main() {
 	storageOption, err := parseStorageOption(*storageEngine)
 	if err != nil {
 		log.Fatalf("could not parse storage option: %s", err)
+	}
+	storageSubsystem, err := storageSubsystemFor(storageOption)
+	if err != nil {
+		log.Fatalf("could not select storage: %s", err)
 	}
 
 	fmt.Println("===================== FLAGS ======================")
@@ -275,7 +280,6 @@ func main() {
 	fmt.Println("Storage Engine")
 
 	fmt.Printf(">> launching docker: %s ...\n", storageOption)
-	storageSubsystem := subsystems.GetSubsystemBuilder[subsystems.StorageSubsystem](storageOption.subsystem())
 	storageSubsystem.Prepare([]string{"ca", "alerts", "dmsmanager", "devicemanager", "va", "kms", "authz"})
 	backend, err := storageSubsystem.Run(*standardDockerPorts)
 	if err != nil {
@@ -660,6 +664,19 @@ func parseCryptoEngineOptions(options string) (map[CryptoEngineOption]struct{}, 
 		}
 	}
 	return opts, nil
+}
+
+// storageSubsystemFor returns the storage subsystem registered for option,
+// or an error explaining why this build does not include it.
+func storageSubsystemFor(option StorageOption) (subsystems.StorageSubsystem, error) {
+	storageSubsystem, ok := subsystems.LookupSubsystemBuilder[subsystems.StorageSubsystem](option.subsystem())
+	if !ok {
+		if err := edition.EnterpriseOnlyError("storage", string(option)); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("storage subsystem %q is not registered", option)
+	}
+	return storageSubsystem, nil
 }
 
 func parseStorageOption(option string) (StorageOption, error) {

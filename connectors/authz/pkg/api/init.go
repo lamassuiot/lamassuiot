@@ -12,6 +12,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 )
 
@@ -136,6 +137,9 @@ func authzDBSchema(conf authzconfig.AuthzConfig) (string, error) {
 	}
 	provider, ok := dbprovider.Lookup(string(conf.AuthzDB.Provider))
 	if !ok {
+		if err := edition.EnterpriseOnlyError("Authz database", string(conf.AuthzDB.Provider)); err != nil {
+			return "", err
+		}
 		return "", fmt.Errorf("unsupported Authz database provider %q (supported: %s)", conf.AuthzDB.Provider, dbprovider.Supported())
 	}
 	return provider.MigrationSchema(conf.AuthzDB.Config)

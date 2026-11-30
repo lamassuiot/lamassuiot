@@ -21,6 +21,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/assemblers"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -339,9 +340,16 @@ func configuredTestStorageProvider(provider string) (string, error) {
 		return "postgres", nil
 	}
 	if _, ok := subsystems.LookupSubsystemBuilder[subsystems.StorageSubsystem](subsystems.SubsystemProvider(provider)); !ok {
-		return "", fmt.Errorf("test storage provider %q is not registered", provider)
+		return "", unregisteredTestStorageProvider(provider)
 	}
 	return provider, nil
+}
+
+func unregisteredTestStorageProvider(provider string) error {
+	if err := edition.EnterpriseOnlyError("test storage", provider); err != nil {
+		return err
+	}
+	return fmt.Errorf("test storage provider %q is not registered", provider)
 }
 
 // prepareSharedStorageForTest starts the storage subsystem registered for
@@ -355,7 +363,7 @@ func prepareSharedStorageForTest(provider string) (*TestStorageEngineConfig, err
 
 	storageSubsystem, ok := subsystems.LookupSubsystemBuilder[subsystems.StorageSubsystem](subsystems.SubsystemProvider(provider))
 	if !ok {
-		return nil, fmt.Errorf("test storage provider %q is not registered", provider)
+		return nil, unregisteredTestStorageProvider(provider)
 	}
 	if err := storageSubsystem.Prepare(nil); err != nil {
 		return nil, err

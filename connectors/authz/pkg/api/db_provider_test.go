@@ -10,6 +10,7 @@ import (
 	authzconfig "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/dbprovider"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	"github.com/pressly/goose/v3"
 	"github.com/sirupsen/logrus"
 	"gorm.io/gorm"
@@ -92,5 +93,26 @@ func TestAuthzDBSchemaDelegatesToRegisteredProvider(t *testing.T) {
 
 	if err != nil || schema != "fake_alice" {
 		t.Fatalf("authzDBSchema = %q, %v; want the provider's schema", schema, err)
+	}
+}
+
+func TestAuthzExplainsMissingEnterpriseProvider(t *testing.T) {
+	if _, ok := dbprovider.Lookup("oracle"); ok {
+		t.Skip("this build includes the Oracle Authz database provider")
+	}
+	log := logrus.NewEntry(logrus.New())
+	cfg := cconfig.PluggableStorageEngine{Provider: "oracle", Config: map[string]any{}}
+
+	_, err := CreateAuthzDBConnection(log, cfg)
+	if !errors.Is(err, edition.ErrEnterpriseOnly) {
+		t.Errorf("CreateAuthzDBConnection(oracle) error = %v, want ErrEnterpriseOnly", err)
+	}
+	_, err = CreateSchemaDBConnection(log, cfg)
+	if !errors.Is(err, edition.ErrEnterpriseOnly) {
+		t.Errorf("CreateSchemaDBConnection(oracle) error = %v, want ErrEnterpriseOnly", err)
+	}
+	_, err = authzDBSchema(authzconfig.AuthzConfig{AuthzDB: cfg})
+	if !errors.Is(err, edition.ErrEnterpriseOnly) {
+		t.Errorf("authzDBSchema(oracle) error = %v, want ErrEnterpriseOnly", err)
 	}
 }

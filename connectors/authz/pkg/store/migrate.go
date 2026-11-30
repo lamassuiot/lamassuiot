@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/dbprovider"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	"github.com/pressly/goose/v3"
 	"github.com/sirupsen/logrus"
 )
@@ -74,6 +75,9 @@ func RunMigrationCommandForProvider(ctx context.Context, db *sql.DB, schema, com
 	} else {
 		registered, ok := dbprovider.Lookup(provider)
 		if !ok {
+			if err := edition.EnterpriseOnlyError("Authz migration", provider); err != nil {
+				return err
+			}
 			return fmt.Errorf("unsupported Authz migration provider %q (supported: %s)", provider, dbprovider.Supported())
 		}
 		var err error
