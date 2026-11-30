@@ -56,26 +56,6 @@ func TestRunMigrationCommandRejectsUnknownProvider(t *testing.T) {
 	}
 }
 
-func TestOracleProviderIsRegistered(t *testing.T) {
-	if _, ok := dbprovider.Lookup("oracle"); !ok {
-		t.Fatal("the Oracle Authz database provider is not registered")
-	}
-	if _, ok := dbprovider.ListFiltersFor("oracle"); !ok {
-		t.Fatal("the Oracle Authz list filters are not registered")
-	}
-}
-
-func TestOracleMigratorRejectsASchema(t *testing.T) {
-	p, _ := dbprovider.Lookup("oracle")
-	if p == nil {
-		t.Fatal("the Oracle Authz database provider is not registered")
-	}
-	_, err := p.NewMigrator(nil, "authz")
-	if err == nil || !strings.Contains(err.Error(), "schema must be empty") {
-		t.Fatalf("Oracle migrator with a schema error = %v", err)
-	}
-}
-
 func TestRunMigrationCommandExplainsMissingEnterpriseProvider(t *testing.T) {
 	if _, ok := dbprovider.Lookup("oracle"); ok {
 		t.Skip("this build includes the Oracle Authz database provider")

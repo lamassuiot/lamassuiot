@@ -1,4 +1,6 @@
+//go:build enterprise
+
 package api
 
-// Registers the Oracle Authz database provider.
-import _ "github.com/lamassuiot/lamassuiot/v4/ee/connectors/authz/oracle"
+// Enables the Lamassu Enterprise Authz databases, such as Oracle.
+import _ "github.com/lamassuiot/lamassuiot/v4/ee/register"

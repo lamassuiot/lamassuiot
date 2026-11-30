@@ -1,3 +1,5 @@
+//go:build enterprise
+
 package service
 
 // Registers the Oracle Authz database provider and its test database,

@@ -321,6 +321,7 @@ jobs:
         working-directory: backend/pkg/assemblers/tests/${{ matrix.service }}
         run: |
           go tool gotestsum --format github-actions -- \
+            -tags enterprise \
             -count=1 \
             -timeout=900s \
             -coverpkg=github.com/lamassuiot/lamassuiot/v4/backend/... \
@@ -432,8 +433,8 @@ jobs:
         env:
           LAMASSU_TEST_STORAGE_PROVIDER: oracle
         run: |
-          mapfile -t packages < <(go list ./connectors/authz/... ./ee/connectors/authz/...)
-          go tool gotestsum --format github-actions -- -count=1 -p 1 -timeout 900s -coverpkg=./... -coverprofile coverage.txt -covermode=atomic "${packages[@]}"
+          mapfile -t packages < <(go list -tags enterprise ./connectors/authz/... ./ee/connectors/authz/...)
+          go tool gotestsum --format github-actions -- -tags enterprise -count=1 -p 1 -timeout 900s -coverpkg=./... -coverprofile coverage.txt -covermode=atomic "${packages[@]}"
 
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
