@@ -151,9 +151,8 @@ func storedPublicKey(t *testing.T, key *ecdsa.PrivateKey) (string, string) {
 }
 
 // Importing a key whose public key the engine already has a row for, instead of failing on the unique (digest,
-// engine_id) of kms_keys: a row named by the digest gets the private key when the engine does not hold it (a row
-// registered with its public key only, or one whose key the engine lost), and the import is refused when the engine
-// holds it or when the row has another name, before anything is written to the engine.
+// engine_id) of kms_keys: a row named by the digest with the public key only gets the private key, and the import is
+// refused when the row records the private key or has another name, before anything is written to the engine.
 func TestImportKeyOverAnExistingRowOfItsPublicKey(t *testing.T) {
 	ctx := context.Background()
 	newKey := func() *ecdsa.PrivateKey {
@@ -188,20 +187,16 @@ func TestImportKeyOverAnExistingRowOfItsPublicKey(t *testing.T) {
 		require.Equal(t, []string{"kept"}, rows.rows[ski+"@e1"].Aliases, "the row is left as it was")
 	})
 
-	t.Run("a row named by the digest whose key the engine lost gets it back", func(t *testing.T) {
+	t.Run("a row that records the private key is refused, even when the engine lost it", func(t *testing.T) {
 		svc, eng, rows := newImportService(t)
 		key := newKey()
 		pub, digest := storedPublicKey(t, key)
 		rows.rows[digest+"@e1"] = &models.Key{KeyID: digest, EngineID: "e1", Digest: digest, PublicKey: pub, HasPrivateKey: true, Name: "original", Aliases: []string{"kept"}}
 
-		got, err := svc.ImportKey(ctx, services.ImportKeyInput{PrivateKey: key, EngineID: "e1", Name: "again"})
-		require.NoError(t, err)
-		require.Equal(t, digest, got.KeyID)
-		require.True(t, got.HasPrivateKey)
-		require.Equal(t, "original", got.Name, "a row that has a name keeps it")
-		require.Equal(t, []string{"kept"}, got.Aliases)
-		require.Len(t, rows.rows, 1, "no second row")
-		require.Contains(t, eng.keys, digest)
+		_, err := svc.ImportKey(ctx, services.ImportKeyInput{PrivateKey: key, EngineID: "e1", Name: "again"})
+		require.ErrorIs(t, err, errs.ErrKeyAlreadyExists, "the database, not the engine, says whether the KMS holds the key")
+		require.Empty(t, eng.keys, "nothing is written to the engine")
+		require.Equal(t, "original", rows.rows[digest+"@e1"].Name, "the row is left as it was")
 	})
 
 	t.Run("a row with the public key only gets the private key", func(t *testing.T) {
@@ -270,20 +265,7 @@ func TestImportKeyOverAnExistingRowOfItsPublicKey(t *testing.T) {
 		require.Len(t, rows.rows, 1)
 	})
 
-	t.Run("an engine that fails to read a key it holds is not taken for one that lost it", func(t *testing.T) {
-		svc, eng, rows := newImportService(t)
-		key := newKey()
-		pub, digest := storedPublicKey(t, key)
-		eng.keys[digest] = key
-		eng.getErr = errors.New("CKR_SESSION_HANDLE_INVALID")
-		rows.rows[digest+"@e1"] = &models.Key{KeyID: digest, EngineID: "e1", Digest: digest, PublicKey: pub, HasPrivateKey: true, Name: "original"}
-
-		_, err := svc.ImportKey(ctx, services.ImportKeyInput{PrivateKey: key, EngineID: "e1", Name: "again"})
-		require.ErrorIs(t, err, errs.ErrKeyAlreadyExists, "the engine lists the key: it holds it")
-		require.Equal(t, "original", rows.rows[digest+"@e1"].Name, "the row is left as it was")
-	})
-
-	t.Run("an engine that cannot say whether it holds the key stops the import", func(t *testing.T) {
+	t.Run("the engine is not asked whether it holds a key the row records", func(t *testing.T) {
 		svc, eng, rows := newImportService(t)
 		key := newKey()
 		pub, digest := storedPublicKey(t, key)
@@ -292,8 +274,7 @@ func TestImportKeyOverAnExistingRowOfItsPublicKey(t *testing.T) {
 		rows.rows[digest+"@e1"] = &models.Key{KeyID: digest, EngineID: "e1", Digest: digest, PublicKey: pub, HasPrivateKey: true, Name: "original"}
 
 		_, err := svc.ImportKey(ctx, services.ImportKeyInput{PrivateKey: key, EngineID: "e1", Name: "again"})
-		require.Error(t, err)
-		require.NotErrorIs(t, err, errs.ErrKeyAlreadyExists)
+		require.ErrorIs(t, err, errs.ErrKeyAlreadyExists, "an engine that cannot be read does not change the answer")
 		require.Empty(t, eng.keys, "nothing is written to the engine")
 		require.Equal(t, "original", rows.rows[digest+"@e1"].Name, "the row is left as it was")
 	})
@@ -314,18 +295,6 @@ func TestImportKeyKeepsInternalErrorsFromTheCaller(t *testing.T) {
 		svc, _, rows := newImportService(t)
 		rows.selectErr = errors.New(internal)
 		_, err := svc.ImportKey(ctx, services.ImportKeyInput{PrivateKey: newKey(), EngineID: "e1"})
-		require.Error(t, err)
-		require.NotContains(t, err.Error(), "10.0.12.7")
-	})
-
-	t.Run("the engine cannot say whether it holds the key", func(t *testing.T) {
-		svc, eng, rows := newImportService(t)
-		key := newKey()
-		pub, digest := storedPublicKey(t, key)
-		eng.getErr = errors.New(internal)
-		eng.listErr = errors.New(internal)
-		rows.rows[digest+"@e1"] = &models.Key{KeyID: digest, EngineID: "e1", Digest: digest, PublicKey: pub, HasPrivateKey: true}
-		_, err := svc.ImportKey(ctx, services.ImportKeyInput{PrivateKey: key, EngineID: "e1"})
 		require.Error(t, err)
 		require.NotContains(t, err.Error(), "10.0.12.7")
 	})

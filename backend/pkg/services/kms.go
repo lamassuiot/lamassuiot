@@ -568,9 +568,9 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 
 	// The engine stores a public key once: a row of this engine may already carry it. Every engine names an imported
 	// key after its digest, so a row under another name (a key of a CA imported before the KMS, held under its SKI) is
-	// refused before anything is written to the engine. A row named by the digest is the same key when the engine holds
-	// it; otherwise it has the public key only (the key of a deleted CA) or the engine lost its key, and the imported
-	// private key is added to it.
+	// refused before anything is written to the engine. A row named by the digest that records the private key is the
+	// same key and is refused too: the database says whether the KMS holds a key, the engine is not asked. A row with the
+	// public key only (the key of a deleted CA) gets the imported private key.
 	// An import needs only the global create permission, so the caller gets that row, or the name of a row under another
 	// name, without read or update on it. This is accepted: only who holds the private key gets here, and they can already
 	// sign with it outside Lamassu (RFC-008, section 7).
@@ -585,15 +585,8 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		return nil, fmt.Errorf("%w: engine %s stores this public key as key %s", errs.ErrKeyAlreadyExists, engineID, existing.KeyID)
 	}
 	if existing != nil && existing.HasPrivateKey {
-		held, err := engineHolds(ctx, *svc.cryptoEngines[engineID], existing.KeyID)
-		if err != nil {
-			lFunc.Errorf("could not tell whether engine %s holds key %s: %s", engineID, existing.KeyID, err)
-			return nil, errors.New("could not tell whether the crypto engine already holds the key")
-		}
-		if held {
-			lFunc.Infof("engine %s already holds this key as %s", engineID, existing.KeyID)
-			return nil, errs.ErrKeyAlreadyExists
-		}
+		lFunc.Infof("engine %s already holds this key as %s", engineID, existing.KeyID)
+		return nil, errs.ErrKeyAlreadyExists
 	}
 
 	handle, err := backend.Import(ctx, cryptoengines.ImportSpec{ObjectType: kmip.PrivateKey, Private: input.PrivateKey})
@@ -642,20 +635,6 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	}
 
 	return svc.kmsStorage.Insert(ctx, &kmsKey)
-}
-
-// engineHolds reports whether the engine holds a key under that name. Failing to read it is not proof that the key is
-// gone (an HSM session that dropped, a throttled vault): the list of the keys of the engine settles it, and when that
-// fails too the answer is unknown.
-func engineHolds(ctx context.Context, engine cryptoengines.CryptoEngine, keyID string) (bool, error) {
-	if _, err := engine.GetPrivateKeyByID(ctx, keyID); err == nil {
-		return true, nil
-	}
-	ids, err := engine.ListPrivateKeyIDs(ctx)
-	if err != nil {
-		return false, err
-	}
-	return slices.Contains(ids, keyID), nil
 }
 
 // keyOfEngine returns the key of the engine whose public key has that digest, or nil: an engine stores a public key once.

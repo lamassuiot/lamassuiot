@@ -236,9 +236,9 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: >-
-            The crypto engine already holds this key, or the KMS stores its public key in that engine under a name other
-            than its digest. A row of the engine named by the digest whose key the engine does not hold (or that has the
-            public key only) gets the private key instead.
+            The KMS already holds this key in that crypto engine, or stores its public key in that engine under a name
+            other than its digest. A row of the engine named by the digest that has the public key only gets the private
+            key instead.
           content:
             application/json:
               schema:
