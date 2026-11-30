@@ -45,3 +45,27 @@ func TestPostgresSubsystemRun(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, backend)
 }
+
+func TestLookupSubsystemBuilderFindsRegisteredSubsystem(t *testing.T) {
+	mock := &MockPostgresSubsystem{}
+	RegisterSubsystemBuilder("lookup-test", mock)
+
+	got, ok := LookupSubsystemBuilder[Subsystem]("lookup-test")
+
+	require.True(t, ok)
+	assert.Equal(t, mock, got)
+}
+
+func TestLookupSubsystemBuilderReportsMissingSubsystem(t *testing.T) {
+	_, ok := LookupSubsystemBuilder[Subsystem]("never-registered")
+
+	assert.False(t, ok)
+}
+
+func TestLookupSubsystemBuilderReportsSubsystemOfAnotherKind(t *testing.T) {
+	RegisterSubsystemBuilder("not-storage", &MockPostgresSubsystem{})
+
+	_, ok := LookupSubsystemBuilder[StorageSubsystem]("not-storage")
+
+	assert.False(t, ok)
+}

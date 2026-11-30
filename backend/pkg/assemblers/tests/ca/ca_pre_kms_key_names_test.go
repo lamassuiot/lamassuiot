@@ -14,8 +14,6 @@ import (
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
-	"github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle"
-	oracleconfig "github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle/config"
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres"
 	pconfig "github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres/config"
 	"github.com/stretchr/testify/require"
@@ -41,9 +39,9 @@ func registerKeyUnderOtherName(t *testing.T, from, to string) func() {
 	t.Helper()
 	switch serverTest.Storage.Config.Provider {
 	case cconfig.Oracle:
-		cfg, err := cconfig.DecodeStruct[oracleconfig.Config](serverTest.Storage.Config.Config)
+		gormDB, err := serverTest.Storage.OpenGORM(context.Background())
 		require.NoError(t, err)
-		db, err := oracle.OpenDatabase(context.Background(), cfg)
+		db, err := gormDB.DB()
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, db.Close()) })
 		_, err = db.ExecContext(context.Background(), `ALTER TABLE certificates DROP CONSTRAINT lamassu_cert_key_fk`)

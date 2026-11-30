@@ -6,9 +6,11 @@ import (
 	"time"
 
 	coreconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle"
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle/migrations"
 	oracletest "github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle/test"
 	"github.com/lamassuiot/lamassuiot/v4/shared/subsystems/pkg/test/subsystems"
+	"gorm.io/gorm"
 )
 
 func Register() {
@@ -52,5 +54,17 @@ func (*OracleSubsystem) Run(exposeAsStandardPort bool) (*subsystems.SubsystemBac
 		Config:     storageConfig,
 		BeforeEach: suite.BeforeEach,
 		AfterSuite: suite.AfterSuite,
+		OpenGORM: func(ctx context.Context) (*gorm.DB, error) {
+			pool, err := oracle.OpenDatabase(ctx, cfg)
+			if err != nil {
+				return nil, err
+			}
+			db, err := oracle.OpenGORM(pool)
+			if err != nil {
+				_ = pool.Close()
+				return nil, err
+			}
+			return db, nil
+		},
 	}, nil
 }

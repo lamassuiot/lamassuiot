@@ -14,8 +14,6 @@ import (
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
-	"github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle"
-	oracleconfig "github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle/config"
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres"
 	pconfig "github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres/config"
 	"github.com/stretchr/testify/require"
@@ -142,13 +140,11 @@ func vaSchemaDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	switch serverTest.Storage.Config.Provider {
 	case cconfig.Oracle:
-		cfg, err := cconfig.DecodeStruct[oracleconfig.Config](serverTest.Storage.Config.Config)
+		db, err := serverTest.Storage.OpenGORM(context.Background())
 		require.NoError(t, err)
-		pool, err := oracle.OpenDatabase(context.Background(), cfg)
+		pool, err := db.DB()
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = pool.Close() })
-		db, err := oracle.OpenGORM(pool)
-		require.NoError(t, err)
 		return db
 	case cconfig.Postgres, "":
 		cfg, err := cconfig.DecodeStruct[pconfig.PostgresPSEConfig](serverTest.Storage.Config.Config)

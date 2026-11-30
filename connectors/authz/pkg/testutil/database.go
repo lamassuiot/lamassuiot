@@ -2,18 +2,14 @@ package testutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
-	oraclestorage "github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle"
 	"github.com/lamassuiot/lamassuiot/v4/shared/subsystems/pkg/test/dockerrunner"
-	mobycontainer "github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/network"
 	"github.com/ory/dockertest/v4"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -25,23 +21,67 @@ const (
 	defaultUser        = "postgres"
 	defaultPassword    = "test"
 	defaultDBName      = "authz_db"
-	oracleUser         = "AUTHZ_TEST"
-	oraclePassword     = "OracleTest_123"
-	oracleImageTag     = "23.26.3-slim-faststart"
 )
 
 // DatabaseContainer is an isolated database used by Authz integration tests.
-// PostgreSQL remains the default; set LAMASSU_TEST_STORAGE_PROVIDER=oracle to
-// run these tests against Oracle.
+// PostgreSQL is the default; set LAMASSU_TEST_STORAGE_PROVIDER to run these
+// tests against a provider registered with RegisterTestDatabase.
 type DatabaseContainer struct {
 	DB      *gorm.DB
 	cleanup func() error
 	closeDB bool
 }
 
-var oracleTestDatabase struct {
-	sync.Mutex
-	container *DatabaseContainer
+// NewDatabaseContainer wraps a test database opened by a registered provider.
+// cleanup runs once from Cleanup; with closeDB, Cleanup also closes db.
+func NewDatabaseContainer(db *gorm.DB, cleanup func() error, closeDB bool) *DatabaseContainer {
+	return &DatabaseContainer{DB: db, cleanup: cleanup, closeDB: closeDB}
+}
+
+// TestDatabase starts the test databases of a provider other than PostgreSQL.
+type TestDatabase struct {
+	// Run returns a database with the fixture at fixturePath applied, or an
+	// empty one when fixturePath is "".
+	Run func(fixturePath string) (*DatabaseContainer, error)
+	// Cleanup, when set, releases what Run shared across the package's tests.
+	Cleanup func() error
+}
+
+var (
+	testDatabasesMu sync.RWMutex
+	testDatabases   = map[string]TestDatabase{}
+)
+
+// RegisterTestDatabase makes db available under the provider name selected
+// by LAMASSU_TEST_STORAGE_PROVIDER.
+func RegisterTestDatabase(provider string, db TestDatabase) {
+	testDatabasesMu.Lock()
+	defer testDatabasesMu.Unlock()
+	testDatabases[strings.ToLower(strings.TrimSpace(provider))] = db
+}
+
+func lookupTestDatabase(provider string) (TestDatabase, error) {
+	testDatabasesMu.RLock()
+	defer testDatabasesMu.RUnlock()
+	db, ok := testDatabases[provider]
+	if !ok {
+		return TestDatabase{}, fmt.Errorf("unsupported Authz test storage provider %q: register it with RegisterTestDatabase", provider)
+	}
+	return db, nil
+}
+
+// CleanupTestDatabases releases the databases that registered providers
+// shared across the package's tests. Call it from TestMain after m.Run.
+func CleanupTestDatabases() error {
+	testDatabasesMu.RLock()
+	defer testDatabasesMu.RUnlock()
+	var errs []error
+	for _, db := range testDatabases {
+		if db.Cleanup != nil {
+			errs = append(errs, db.Cleanup())
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (c *DatabaseContainer) Cleanup() error {
@@ -65,34 +105,35 @@ func StorageProvider() string {
 }
 
 // RunWithMigration starts the selected database, loads the matching fixture,
-// and returns a GORM connection. The Oracle fixture is the corresponding file
-// with an .oracle.sql suffix.
+// and returns a GORM connection. A provider other than PostgreSQL loads the
+// corresponding file with a .<provider>.sql suffix.
 func RunWithMigration(migrationPath string) (*DatabaseContainer, error) {
 	provider := StorageProvider()
-	switch provider {
-	case "postgres", "postgresql":
+	if provider == "postgres" || provider == "postgresql" {
 		return runPostgresWithMigration(migrationPath)
-	case "oracle":
-		oraclePath := strings.TrimSuffix(migrationPath, ".sql") + ".oracle.sql"
-		if _, err := os.Stat(oraclePath); err != nil {
-			return nil, fmt.Errorf("Oracle test fixture %q is required: %w", oraclePath, err)
-		}
-		return runOracleWithMigration(oraclePath)
-	default:
-		return nil, fmt.Errorf("unsupported Authz test storage provider %q (supported: postgres, oracle)", provider)
 	}
+	db, err := lookupTestDatabase(provider)
+	if err != nil {
+		return nil, err
+	}
+	fixturePath := strings.TrimSuffix(migrationPath, ".sql") + "." + provider + ".sql"
+	if _, err := os.Stat(fixturePath); err != nil {
+		return nil, fmt.Errorf("%s test fixture %q is required: %w", provider, fixturePath, err)
+	}
+	return db.Run(fixturePath)
 }
 
 // RunEmpty starts an empty database for tests that apply Authz migrations.
 func RunEmpty() (*DatabaseContainer, error) {
-	switch StorageProvider() {
-	case "postgres", "postgresql":
+	provider := StorageProvider()
+	if provider == "postgres" || provider == "postgresql" {
 		return runPostgresWithMigration("")
-	case "oracle":
-		return runOracleWithMigration("")
-	default:
-		return nil, fmt.Errorf("unsupported Authz test storage provider %q (supported: postgres, oracle)", StorageProvider())
 	}
+	db, err := lookupTestDatabase(provider)
+	if err != nil {
+		return nil, err
+	}
+	return db.Run("")
 }
 
 func runPostgresWithMigration(migrationPath string) (*DatabaseContainer, error) {
@@ -153,138 +194,4 @@ func runPostgresWithMigration(migrationPath string) (*DatabaseContainer, error) 
 		return nil, fmt.Errorf("connect to PostgreSQL test database: %w", err)
 	}
 	return container, nil
-}
-
-func runOracleWithMigration(migrationPath string) (*DatabaseContainer, error) {
-	oracleTestDatabase.Lock()
-	if oracleTestDatabase.container == nil {
-		container, err := startOracleTestDatabase()
-		if err != nil {
-			oracleTestDatabase.Unlock()
-			return nil, err
-		}
-		oracleTestDatabase.container = container
-	}
-	shared := oracleTestDatabase.container
-	oracleTestDatabase.Unlock()
-
-	if err := resetOracleSchema(shared.DB); err != nil {
-		return nil, fmt.Errorf("reset Oracle Authz test schema: %w", err)
-	}
-	if migrationPath != "" {
-		if err := applyOracleFixture(shared.DB, migrationPath); err != nil {
-			_ = resetOracleSchema(shared.DB)
-			return nil, err
-		}
-	}
-
-	var cleanupOnce sync.Once
-	var cleanupErr error
-	return &DatabaseContainer{
-		DB: shared.DB,
-		cleanup: func() error {
-			cleanupOnce.Do(func() {
-				cleanupErr = resetOracleSchema(shared.DB)
-			})
-			return cleanupErr
-		},
-	}, nil
-}
-
-// CleanupOracleTestDatabase closes the package-scoped Oracle container after
-// all tests using the shared database have completed.
-func CleanupOracleTestDatabase() error {
-	oracleTestDatabase.Lock()
-	defer oracleTestDatabase.Unlock()
-	if oracleTestDatabase.container == nil {
-		return nil
-	}
-	container := oracleTestDatabase.container
-	oracleTestDatabase.container = nil
-	return container.Cleanup()
-}
-
-func startOracleTestDatabase() (*DatabaseContainer, error) {
-	cleanup, resource, pool, err := dockerrunner.RunDocker("gvenzl/oracle-free",
-		dockertest.WithTag(oracleImageTag),
-		dockertest.WithContainerConfig(func(cfg *mobycontainer.Config) {
-			cfg.ExposedPorts = network.PortSet{network.MustParsePort("1521/tcp"): {}}
-		}),
-		dockertest.WithEnv([]string{
-			"ORACLE_PASSWORD=" + oraclePassword,
-			"APP_USER=" + oracleUser,
-			"APP_USER_PASSWORD=" + oraclePassword,
-		}),
-		dockertest.WithLabels(map[string]string{"group": "lamassuiot-tests", "engine": "oracle", "service": "authz"}),
-		dockertest.WithPortBindings(network.PortMap{
-			network.MustParsePort("1521/tcp"): []network.PortBinding{{
-				HostIP: netip.MustParseAddr("0.0.0.0"),
-			}},
-		}),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("start Oracle Authz test database: %w", err)
-	}
-	container := &DatabaseContainer{cleanup: cleanup, closeDB: true}
-	port, err := dockerrunner.WaitForPublishedPort(context.Background(), pool.Client(), resource.ID(), "1521/tcp")
-	if err != nil {
-		_ = container.Cleanup()
-		return nil, fmt.Errorf("publish Oracle Authz test port: %w", err)
-	}
-	connectString := fmt.Sprintf("localhost:%s/FREEPDB1", port)
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
-	err = pool.Retry(ctx, 3*time.Minute, func() error {
-		pool, err := oraclestorage.OpenDatabaseWithOptions(ctx, oraclestorage.ConnectionOptions{
-			ConnectString: connectString,
-			Username:      oracleUser,
-			Password:      oraclePassword,
-			MaxOpenConns:  8,
-		})
-		if err != nil {
-			return err
-		}
-		db, err := oraclestorage.OpenGORM(pool)
-		if err != nil {
-			_ = pool.Close()
-			return err
-		}
-		db.Logger = logger.Default.LogMode(logger.Silent)
-		container.DB = db
-		return nil
-	})
-	if err != nil {
-		_ = container.Cleanup()
-		return nil, fmt.Errorf("connect to Oracle Authz test database: %w", err)
-	}
-	return container, nil
-}
-
-func applyOracleFixture(db *gorm.DB, migrationPath string) error {
-	content, err := os.ReadFile(migrationPath)
-	if err != nil {
-		return fmt.Errorf("read Oracle test fixture: %w", err)
-	}
-	for _, statement := range strings.Split(string(content), ";") {
-		statement = strings.TrimSpace(statement)
-		if statement == "" {
-			continue
-		}
-		if err := db.Exec(statement).Error; err != nil {
-			return fmt.Errorf("apply Oracle test fixture statement %q: %w", statement, err)
-		}
-	}
-	return nil
-}
-
-func resetOracleSchema(db *gorm.DB) error {
-	const dropTables = `BEGIN
-		FOR test_table IN (SELECT table_name FROM user_tables) LOOP
-			EXECUTE IMMEDIATE 'DROP TABLE "' || REPLACE(test_table.table_name, '"', '""') || '" CASCADE CONSTRAINTS PURGE';
-		END LOOP;
-	END;`
-	if err := db.Exec(dropTables).Error; err != nil {
-		return fmt.Errorf("drop Oracle Authz test tables: %w", err)
-	}
-	return nil
 }

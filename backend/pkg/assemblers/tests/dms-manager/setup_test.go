@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 
 	code := m.Run()
 	serverTest.AfterSuite()
-	tests.CleanupOracleForTest()
+	tests.CleanupSharedStorageForTest()
 	os.Exit(code)
 }
 
