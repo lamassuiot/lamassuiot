@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 
+	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"gorm.io/gorm"
 )
 
@@ -45,7 +46,16 @@ func renameKey(ctx context.Context, db *gorm.DB, engineID, oldKeyID, newKeyID st
 				return fmt.Errorf("decode key aliases: %w", err)
 			}
 		}
-		aliases = append(aliases, oldKeyID)
+		// The old name stays as an alias, so that what still refers to the key by it finds it, unless no lookup could
+		// ever reach it: a name shaped like an id or a digest is never read as an alias, and one another key still
+		// carries resolves to that key first.
+		var others int64
+		if err := tx.Table(kmsTableName).Where("key_id = ? AND engine_id <> ?", oldKeyID, engineID).Count(&others).Error; err != nil {
+			return err
+		}
+		if others == 0 && !chelpers.IsKeyUUID(oldKeyID) && !chelpers.IsKeyDigest(oldKeyID) {
+			aliases = append(aliases, oldKeyID)
+		}
 		encoded, err := json.Marshal(aliases)
 		if err != nil {
 			return err

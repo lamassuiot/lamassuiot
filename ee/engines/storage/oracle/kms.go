@@ -5,10 +5,12 @@ package oracle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
+	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	oracleerrors "github.com/oracle/go-oracledb/v26/oracle/errors"
@@ -23,7 +25,7 @@ type kmsStore struct{ db *gorm.DB }
 var _ storage.KMSKeysRepo = (*kmsStore)(nil)
 
 var kmsFilterFields = map[string]struct{}{
-	"key_id": {}, "engine_id": {}, "name": {}, "aliases": {}, "has_private_key": {},
+	"id": {}, "digest": {}, "key_id": {}, "engine_id": {}, "name": {}, "aliases": {}, "has_private_key": {},
 	"algorithm": {}, "size": {}, "public_key": {}, "creation_ts": {}, "tags": {}, "metadata": {},
 }
 
@@ -63,7 +65,7 @@ func (s *kmsStore) countFiltered(ctx context.Context, engineID *string, params *
 }
 
 var kmsSortFields = map[string]struct{}{
-	"key_id": {}, "engine_id": {}, "name": {}, "has_private_key": {}, "algorithm": {}, "size": {}, "creation_ts": {}, "metadata": {},
+	"id": {}, "digest": {}, "key_id": {}, "engine_id": {}, "name": {}, "has_private_key": {}, "algorithm": {}, "size": {}, "creation_ts": {}, "metadata": {},
 }
 
 func (s *kmsStore) SelectAll(ctx context.Context, req storage.StorageListRequest[models.Key]) (string, error) {
@@ -101,17 +103,41 @@ func (s *kmsStore) SelectExistsByAlias(ctx context.Context, alias string) (bool,
 	return true, &key, nil
 }
 
+// Insert stores the key under the digest of its public key, which it derives when the caller has not set it: within
+// an engine a public key is stored once, so a second copy under another name is rejected. The database assigns the
+// id, so the stored row is read back and returned.
 func (s *kmsStore) Insert(ctx context.Context, key *models.Key) (*models.Key, error) {
 	persisted := *key
+	if persisted.Digest == "" {
+		digest, err := chelpers.StoredPublicKeyDigest(persisted.PublicKey)
+		if err != nil {
+			return nil, fmt.Errorf("cannot store key %s: %w", persisted.KeyID, err)
+		}
+		persisted.Digest = digest
+	}
 	if err := s.db.WithContext(ctx).Table(kmsTableName).Create(&persisted).Error; err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			// another import of the same key, or of another key under the same name, got there first
+			return nil, fmt.Errorf("%w: key %s of engine %s", errs.ErrKeyAlreadyExists, persisted.KeyID, persisted.EngineID)
+		}
 		return nil, err
 	}
-	return key, nil
+	exists, stored, err := s.SelectExistsByKeyID(ctx, persisted.KeyID, persisted.EngineID)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, fmt.Errorf("%w: key %s of engine %s was not stored", errs.ErrKeyNotFound, persisted.KeyID, persisted.EngineID)
+	}
+	return stored, nil
 }
 
+// Update writes every column, zero values included, except the id and the digest, fixed when the key is stored, and
+// the key_id and engine_id that name the row.
 func (s *kmsStore) Update(ctx context.Context, key *models.Key) (*models.Key, error) {
 	persisted := *key
-	tx := s.db.WithContext(ctx).Table(kmsTableName).Where("key_id = ? AND engine_id = ?", key.KeyID, key.EngineID).Select("*").Updates(&persisted)
+	tx := s.db.WithContext(ctx).Table(kmsTableName).Where("key_id = ? AND engine_id = ?", key.KeyID, key.EngineID).
+		Select("*").Omit("id", "digest", "key_id", "engine_id").Updates(&persisted)
 	if tx.Error != nil {
 		return nil, tx.Error
 	}

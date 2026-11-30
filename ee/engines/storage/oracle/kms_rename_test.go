@@ -149,7 +149,9 @@ func TestOracleRenameKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	var aliases []string
-	if err := json.Unmarshal([]byte(aliasesJSON), &aliases); err != nil || !reflect.DeepEqual(aliases, []string{"previous", "old"}) {
+	// "old" is not kept as an alias: the key of another engine is still called "old", and a lookup by that name
+	// resolves to it first (RFC-008, docs/internal-specs/rfc-008-kms-key-identity.md).
+	if err := json.Unmarshal([]byte(aliasesJSON), &aliases); err != nil || !reflect.DeepEqual(aliases, []string{"previous"}) {
 		t.Fatalf("aliases %q: %v", aliasesJSON, err)
 	}
 	if err := pool.QueryRowContext(ctx, `SELECT key_id FROM certificates WHERE serial_number = 'one'`).Scan(&keyID); err != nil || keyID != "new" {

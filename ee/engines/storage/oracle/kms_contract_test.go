@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
-	"gorm.io/gorm"
 )
 
 type kmsContractRepository struct {
@@ -24,13 +24,13 @@ func testKMSRepositoryContracts(t *testing.T, ctx context.Context, repos ...kmsC
 	baseTime := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	first := &models.Key{
 		KeyID: "storage-contract-key", EngineID: "storage-contract-a", Name: "Alpha Key",
-		Algorithm: "RSA", Size: 4096, PublicKey: "contract-public-key-a", CreationTS: baseTime,
+		Algorithm: "RSA", Size: 4096, PublicKey: "contract-public-key-a", Digest: fakeDigest("contract-public-key-a"), CreationTS: baseTime,
 		Aliases: []string{"contract-alias-a"}, Tags: []string{"blue", "Prod"},
 		Metadata: map[string]any{"score": 21, "enabled": true, "note": "alpha"},
 	}
 	second := &models.Key{
 		KeyID: "storage-contract-key", EngineID: "storage-contract-b", Name: "beta key",
-		Algorithm: "RSA", Size: 1024, PublicKey: "contract-public-key-b", CreationTS: baseTime.Add(time.Minute),
+		Algorithm: "RSA", Size: 1024, PublicKey: "contract-public-key-b", Digest: fakeDigest("contract-public-key-b"), CreationTS: baseTime.Add(time.Minute),
 		Aliases: []string{"contract-alias-b"}, Tags: []string{"red"},
 		Metadata: map[string]any{"score": 9, "enabled": false, "note": "beta"},
 	}
@@ -89,8 +89,8 @@ func testKMSRepositoryContracts(t *testing.T, ctx context.Context, repos ...kmsC
 			}
 
 			duplicate := *first
-			if _, err := contract.repo.Insert(ctx, &duplicate); !errors.Is(err, gorm.ErrDuplicatedKey) {
-				t.Fatalf("duplicate insert: %v, want gorm.ErrDuplicatedKey", err)
+			if _, err := contract.repo.Insert(ctx, &duplicate); !errors.Is(err, errs.ErrKeyAlreadyExists) {
+				t.Fatalf("duplicate insert: %v, want errs.ErrKeyAlreadyExists", err)
 			}
 			if rows, err := contract.repo.SelectByKeyID(ctx, first.KeyID); err != nil || len(rows) != 2 {
 				t.Fatalf("composite key lookup rows=%d error=%v", len(rows), err)
@@ -130,9 +130,9 @@ func testEmptyStringFilterContract(t *testing.T, ctx context.Context, repos ...k
 	t.Helper()
 	const keyID = "empty-string-contract"
 	keys := []*models.Key{
-		{KeyID: keyID, EngineID: "empty-name", Name: "", Algorithm: "RSA", Size: 2048, PublicKey: "pk-empty",
+		{KeyID: keyID, EngineID: "empty-name", Name: "", Algorithm: "RSA", Size: 2048, PublicKey: "pk-empty", Digest: fakeDigest("pk-empty"),
 			CreationTS: time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC), Aliases: []string{}, Tags: []string{}},
-		{KeyID: keyID, EngineID: "x-name", Name: "x", Algorithm: "RSA", Size: 2048, PublicKey: "pk-x",
+		{KeyID: keyID, EngineID: "x-name", Name: "x", Algorithm: "RSA", Size: 2048, PublicKey: "pk-x", Digest: fakeDigest("pk-x"),
 			CreationTS: time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC), Aliases: []string{}, Tags: []string{}},
 	}
 	filters := []struct {

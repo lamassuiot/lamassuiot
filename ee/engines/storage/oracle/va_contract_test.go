@@ -41,7 +41,7 @@ func testCRLSettingsRepositoryContracts(t *testing.T, ctx context.Context, repos
 			newKey := func(id string) *models.Key {
 				key := &models.Key{
 					KeyID: prefix + id, EngineID: prefix + "engine", Name: id, HasPrivateKey: true, Algorithm: "RSA",
-					Size: 2048, PublicKey: "public-" + id, CreationTS: now, Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{},
+					Size: 2048, PublicKey: "public-" + id, Digest: fakeDigest("public-" + id), CreationTS: now, Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{},
 				}
 				if _, err := repo.kms.Insert(ctx, key); err != nil {
 					t.Fatalf("insert key %s: %v", id, err)

@@ -145,7 +145,9 @@ func migrationColumnTypes() map[string]map[string]struct{} {
 	types := map[string]map[string]struct{}{}
 	for _, m := range migrations.Plan() {
 		for _, stmt := range m.Statements {
-			if !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(stmt)), "CREATE TABLE") {
+			// Columns are declared one per line, by CREATE TABLE or by ALTER TABLE ... ADD ( for a later migration.
+			upper := strings.ToUpper(strings.TrimSpace(stmt))
+			if !strings.HasPrefix(upper, "CREATE TABLE") && !(strings.HasPrefix(upper, "ALTER TABLE") && strings.Contains(upper, " ADD (")) {
 				continue
 			}
 			for _, line := range strings.Split(stmt, "\n")[1:] {

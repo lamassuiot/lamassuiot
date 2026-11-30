@@ -123,7 +123,7 @@ func TestOracleKMSPointOperations(t *testing.T) {
 	testDevices(t, ctx, db)
 	testDeviceGroups(t, ctx, db)
 	store := &kmsStore{db: db}
-	key := &models.Key{KeyID: "id", EngineID: "engine", Name: "key", HasPrivateKey: true, Algorithm: "RSA", Size: 2048, PublicKey: "public key", CreationTS: time.Now().UTC().Truncate(time.Second), Aliases: []string{"quoted'alias", "other"}, Tags: []string{"tag"}, Metadata: map[string]any{"value": "text", "empty": "", "environment": "production", "critical": true, "rotation_days": 30, "region": "us-east", "tags": []any{"production", "api"}, "ports": []any{8080, 9000}}}
+	key := &models.Key{KeyID: "id", EngineID: "engine", Name: "key", HasPrivateKey: true, Algorithm: "RSA", Size: 2048, PublicKey: "public key", Digest: fakeDigest("id"), CreationTS: time.Now().UTC().Truncate(time.Second), Aliases: []string{"quoted'alias", "other"}, Tags: []string{"tag"}, Metadata: map[string]any{"value": "text", "empty": "", "environment": "production", "critical": true, "rotation_days": 30, "region": "us-east", "tags": []any{"production", "api"}, "ports": []any{8080, 9000}}}
 	if _, err := store.Insert(ctx, key); err != nil {
 		t.Fatal(err)
 	}
@@ -205,6 +205,7 @@ func TestOracleKMSPointOperations(t *testing.T) {
 	testJSONPathNumericSort(t, ctx, jsonSortRepos...)
 	testKMSRepositoryContracts(t, ctx, kmsContractRepos...)
 	testEmptyStringFilterContract(t, ctx, kmsContractRepos...)
+	testKMSKeyIdentityContract(t, ctx, kmsContractRepos...)
 	testCAAndCertificateContracts(t, ctx, caContractRepos...)
 	testCRLSettingsRepositoryContracts(t, ctx, vaContractRepos...)
 	var jsonPathKeys []string
@@ -269,7 +270,7 @@ func TestOracleKMSPointOperations(t *testing.T) {
 	}
 	params.NextBookmark = ""
 	unmatched := *key
-	unmatched.KeyID, unmatched.Name = "zz", "excluded"
+	unmatched.KeyID, unmatched.Name, unmatched.Digest = "zz", "excluded", fakeDigest("zz")
 	if _, err := store.Insert(ctx, &unmatched); err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +492,7 @@ func testJSONPathFilterContract(t *testing.T, ctx context.Context, repos ...stor
 		for _, engineID := range []string{"filter-one", "filter-two"} {
 			if _, err := repo.Insert(ctx, &models.Key{
 				KeyID: "json-filter", EngineID: engineID, Name: "json-filter", Algorithm: "RSA", Size: 2048,
-				PublicKey: "public key", CreationTS: time.Now().UTC().Truncate(time.Second),
+				PublicKey: "public key", Digest: fakeDigest("json-filter"), CreationTS: time.Now().UTC().Truncate(time.Second),
 				Aliases: []string{}, Tags: []string{}, Metadata: metadata,
 			}); err != nil {
 				t.Fatalf("insert JSON filter fixture %s: %v", engineID, err)
@@ -614,7 +615,7 @@ func testOracleJSONPathSort(t *testing.T, ctx context.Context, repos ...storage.
 		for _, probe := range probes {
 			if _, err := repo.Insert(ctx, &models.Key{
 				KeyID: "json-sort", EngineID: probe.engineID, Name: "json-sort", Algorithm: "RSA", Size: 2048,
-				PublicKey: "public key", CreationTS: time.Now().UTC().Truncate(time.Second),
+				PublicKey: "public key", Digest: fakeDigest("json-sort"), CreationTS: time.Now().UTC().Truncate(time.Second),
 				Aliases: []string{}, Tags: []string{}, Metadata: probe.metadata,
 			}); err != nil {
 				t.Fatalf("insert JSON sort probe %s: %v", probe.engineID, err)
@@ -670,7 +671,7 @@ func testJSONPathNumericSort(t *testing.T, ctx context.Context, repos ...storage
 		for _, probe := range probes {
 			if _, err := repo.Insert(ctx, &models.Key{
 				KeyID: "json-numeric-sort", EngineID: probe.engineID, Name: "json-numeric-sort", Algorithm: "RSA", Size: 2048,
-				PublicKey: "public key", CreationTS: time.Now().UTC().Truncate(time.Second),
+				PublicKey: "public key", Digest: fakeDigest("json-numeric-sort"), CreationTS: time.Now().UTC().Truncate(time.Second),
 				Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{"value": probe.value},
 			}); err != nil {
 				t.Fatalf("insert JSON numeric sort probe %s: %v", probe.engineID, err)

@@ -33,7 +33,7 @@ func testCAAndCertificateContracts(t *testing.T, ctx context.Context, repos ...c
 	now := time.Now().UTC().Truncate(time.Second)
 	key := &models.Key{
 		KeyID: "oracle-contract-ca-key", EngineID: "oracle-contract-ca-engine", Name: "ca-contract-key", HasPrivateKey: true,
-		Algorithm: "RSA", Size: 2048, PublicKey: "ca-contract-public-key", CreationTS: now,
+		Algorithm: "RSA", Size: 2048, PublicKey: "ca-contract-public-key", Digest: fakeDigest("ca-contract-public-key"), CreationTS: now,
 		Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{"contract": true},
 	}
 	rootSerial, childSerial := "oracle-contract-ca-root-cert", "oracle-contract-ca-child-cert"
