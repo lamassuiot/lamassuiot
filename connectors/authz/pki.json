@@ -71,6 +71,7 @@
     ],
     "schema_name": "ca",
     "filterable": [
+      { "column": "tenant_id",     "type": "string"    },
       { "column": "serial_number", "type": "string"    },
       { "column": "metadata",      "type": "jsonb"     },
       { "column": "creation_ts",   "type": "timestamp" },
@@ -119,6 +120,7 @@
     ],
     "schema_name": "ca",
     "filterable": [
+      { "column": "tenant_id",                  "type": "string"    },
       { "column": "metadata",                  "type": "jsonb"     },
       { "column": "issuer_meta_serial_number", "type": "string"    },
       { "column": "issuer_meta_id",            "type": "string"    },
@@ -170,6 +172,7 @@
     "relations": [],
     "schema_name": "ca",
     "filterable": [
+      { "column": "tenant_id",                                  "type": "string"    },
       { "column": "name",                                    "type": "string"    },
       { "column": "description",                             "type": "string"    },
       { "column": "validity_type",                           "type": "string"    },

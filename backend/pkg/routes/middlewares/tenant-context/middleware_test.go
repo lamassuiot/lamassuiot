@@ -115,6 +115,41 @@ func TestTenantContextMiddleware(t *testing.T) {
 		assert.False(t, called)
 	})
 
+	t.Run("falls back to the default tenant when configured", func(t *testing.T) {
+		router := gin.New()
+		router.Use(TenantContextMiddlewareWithDefault(DefaultTenantID))
+
+		var gotCtx string
+		router.GET("/v1/cas", func(c *gin.Context) {
+			gotCtx, _ = TenantIDFromContext(c.Request.Context())
+			c.Status(http.StatusOK)
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/v1/cas", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, DefaultTenantID, gotCtx)
+	})
+
+	t.Run("does not fall back when a path and header conflict", func(t *testing.T) {
+		router := gin.New()
+		grp := router.Group("/v2/tenants/:tenant_id")
+		grp.Use(TenantContextMiddlewareWithDefault(DefaultTenantID))
+
+		grp.GET("/cas", func(c *gin.Context) {
+			c.Status(http.StatusOK)
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/v2/tenants/tenant-a/cas", nil)
+		req.Header.Set(HeaderTenantID, "tenant-b")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
 	t.Run("rejects invalid tenant_id format with 400", func(t *testing.T) {
 		for _, bad := range []string{"tenant with spaces", "tenant\ninjection", strings.Repeat("a", maxTenantIDLength+1)} {
 			router := gin.New()

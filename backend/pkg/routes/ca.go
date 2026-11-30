@@ -80,7 +80,7 @@ func registerCARoutes(parentRouterGroup *gin.RouterGroup, svc services.CAService
 	}
 
 	v1Group := parentRouterGroup.Group("/v1")
-	v1Group.Use(tenantcontext.TenantContextMiddleware())
+	v1Group.Use(tenantcontext.TenantContextMiddlewareWithDefault(tenantcontext.DefaultTenantID))
 	rv1 := middleware.NewContractRouter(v1Group)
 	registerEndpoints(rv1)
 

@@ -1,6 +1,7 @@
 package models
 
 type IssuanceProfile struct {
+	TenantID    string `json:"-" gorm:"column:tenant_id"`
 	ID          string `json:"id" gorm:"primaryKey"`
 	Name        string `json:"name"`
 	Description string `json:"description"`

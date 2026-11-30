@@ -190,7 +190,7 @@ func TestCAContractDetectsRouteOutsideContract(t *testing.T) {
 func TestCARoutesEnforceTenantIDFromPathOrHeader(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	t.Run("rejects v1 request without X-Tenant-ID before authz", func(t *testing.T) {
+	t.Run("falls back to the default tenant for v1 without X-Tenant-ID", func(t *testing.T) {
 		router := gin.New()
 		router.Use(func(c *gin.Context) {
 			c.Set(core.LamassuContextKeyAuthType, "jwt")
@@ -202,8 +202,9 @@ func TestCARoutesEnforceTenantIDFromPathOrHeader(t *testing.T) {
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/ca/v1/cas/ca-123", nil))
-		assert.Equal(t, http.StatusBadRequest, w.Code)
-		assert.Zero(t, engine.calls)
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Equal(t, 1, engine.calls)
+		assert.Equal(t, tenantcontext.DefaultTenantID, engine.tenantID)
 	})
 
 	t.Run("accepts v2 tenant_id from path and rejects conflicting header", func(t *testing.T) {

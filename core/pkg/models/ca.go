@@ -29,6 +29,7 @@ const (
 )
 
 type Certificate struct {
+	TenantID            string                `json:"-" gorm:"column:tenant_id"`
 	SerialNumber        string                `json:"serial_number" gorm:"primaryKey"`
 	SubjectKeyID        string                `json:"subject_key_id"`
 	AuthorityKeyID      string                `json:"authority_key_id"`
@@ -78,6 +79,7 @@ type IssuerCAMetadata struct {
 }
 
 type CACertificate struct {
+	TenantID                string         `json:"-" gorm:"column:tenant_id"`
 	ID                      string         `json:"id"`
 	Certificate             Certificate    `json:"certificate" gorm:"foreignKey:CertificateSerialNumber;references:SerialNumber"`
 	CertificateSerialNumber string         `json:"serial_number" gorm:"column:serial_number"`
