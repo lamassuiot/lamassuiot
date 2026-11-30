@@ -238,8 +238,20 @@ func (db *PostgresKMSStore) RenameKey(ctx context.Context, engineID, oldKeyID, n
 			return err
 		}
 
+		// The old name stays as an alias, so that what still refers to the key by it finds it, unless no lookup could
+		// ever reach it: a name shaped like an id or a digest is never read as an alias, and one another key still
+		// carries resolves to that key first. The count leaves out this engine, so the update below does not change it.
+		var others int64
+		if err := tx.Table(kmsTableName).Where("key_id = ? AND engine_id <> ?", oldKeyID, engineID).Count(&others).Error; err != nil {
+			return err
+		}
+		keep := "[]"
+		if others == 0 && !chelpers.IsKeyUUID(oldKeyID) && !chelpers.IsKeyDigest(oldKeyID) {
+			keep = jsonStringArray(oldKeyID)
+		}
+
 		res := tx.Exec(`UPDATE kms_keys SET key_id = ?, aliases = COALESCE(aliases, '[]'::jsonb) || ?::jsonb
-			WHERE key_id = ? AND engine_id = ?`, newKeyID, jsonStringArray(oldKeyID), oldKeyID, engineID)
+			WHERE key_id = ? AND engine_id = ?`, newKeyID, keep, oldKeyID, engineID)
 		if res.Error != nil {
 			return res.Error
 		}
@@ -250,24 +262,7 @@ func (db *PostgresKMSStore) RenameKey(ctx context.Context, engineID, oldKeyID, n
 		if err := renameInEngine(); err != nil {
 			return err
 		}
-
-		// The old name stays as an alias, so that what still refers to the key by it finds it, unless no lookup could
-		// ever reach it: a name shaped like an id or a digest is never read as an alias, and one another key still
-		// carries resolves to that key first.
-		var others int64
-		if err := tx.Table(kmsTableName).Where("key_id = ? AND engine_id <> ?", oldKeyID, engineID).Count(&others).Error; err != nil {
-			return err
-		}
-		keep := "[]"
-		if others == 0 && !chelpers.IsKeyUUID(oldKeyID) && !chelpers.IsKeyDigest(oldKeyID) {
-			keep = jsonStringArray(oldKeyID)
-		}
-		res := tx.Exec(`UPDATE kms_keys SET key_id = ?, aliases = COALESCE(aliases, '[]'::jsonb) || ?::jsonb
-			WHERE key_id = ? AND engine_id = ?`, newKeyID, keep, oldKeyID, engineID)
-		if res.Error != nil {
-			return res.Error
-		}
-		renamed = res.RowsAffected == 1
+		renamed = true
 		return nil
 	})
 	return renamed && err == nil, err

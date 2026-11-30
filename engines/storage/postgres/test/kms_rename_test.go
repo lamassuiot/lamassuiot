@@ -44,7 +44,7 @@ func TestKMSStoreRenameKey(t *testing.T) {
 	// renamed.
 	t.Run("a taken new name fails before the engine is renamed", func(t *testing.T) {
 		_, err := kmsStore.Insert(ctx, &models.Key{
-			KeyID: "taken", EngineID: "engine-a", Name: "other", Algorithm: "ECDSA", Size: 256, PublicKey: "pub2", HasPrivateKey: true,
+			KeyID: "taken", EngineID: "engine-a", Name: "other", Algorithm: "ECDSA", Size: 256, PublicKey: "pub2", Digest: fakeDigest("taken"), HasPrivateKey: true,
 			CreationTS: time.Now().UTC().Truncate(time.Second), Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{},
 		})
 		require.NoError(t, err)
