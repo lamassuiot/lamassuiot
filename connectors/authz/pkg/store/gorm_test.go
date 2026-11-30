@@ -93,8 +93,8 @@ func TestGormPrincipalStore_ListWithActiveAuthorizationFilter(t *testing.T) {
 	require.NoError(t, RunMigrationsForProvider(sqlDB, "", testutil.StorageProvider(), log))
 
 	var plugin gorm.Plugin = authzgorm.NewAuthzGormPlugin()
-	if testutil.StorageProvider() == "oracle" {
-		plugin = authzgorm.NewOracleAuthzGormPlugin()
+	if newPlugin, ok := testAuthzPlugins[testutil.StorageProvider()]; ok {
+		plugin = newPlugin()
 	}
 	require.NoError(t, container.DB.Use(plugin))
 
@@ -211,3 +211,7 @@ func TestGormPrincipalStore_ListFiltersEmptyDescription(t *testing.T) {
 		assert.ElementsMatch(t, tc.want, ids, tc.name)
 	}
 }
+
+// testAuthzPlugins builds the Authz GORM plugin of each provider other than
+// PostgreSQL, keyed by LAMASSU_TEST_STORAGE_PROVIDER.
+var testAuthzPlugins = map[string]func() gorm.Plugin{}

@@ -383,7 +383,7 @@ jobs:
       - name: Install Dependencies
         run: go mod download
       - name: Run Oracle storage tests with coverage
-        working-directory: engines/storage/oracle
+        working-directory: ee/engines/storage/oracle
         env:
           LAMASSU_TEST_ORACLE_CONNECT_STRING: localhost:1521/FREEPDB1
           LAMASSU_TEST_ORACLE_USERNAME: lamassu
@@ -432,7 +432,7 @@ jobs:
         env:
           LAMASSU_TEST_STORAGE_PROVIDER: oracle
         run: |
-          mapfile -t packages < <(go list ./connectors/authz/...)
+          mapfile -t packages < <(go list ./connectors/authz/... ./ee/connectors/authz/...)
           go tool gotestsum --format github-actions -- -count=1 -p 1 -timeout 900s -coverpkg=./... -coverprofile coverage.txt -covermode=atomic "${packages[@]}"
 
       - name: Upload coverage reports to Codecov

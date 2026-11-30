@@ -130,7 +130,7 @@ coverage:
 flags:
   storage-oracle:
     paths:
-        - engines/storage/oracle/
+        - ee/engines/storage/oracle/
     carryforward: true
   core:
     paths:
