@@ -8,11 +8,14 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	storagebuilder "github.com/lamassuiot/lamassuiot/v4/backend/pkg/storage/builder"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres"
 	log "github.com/sirupsen/logrus"
@@ -30,10 +33,17 @@ type CALister interface {
 	SelectByType(ctx context.Context, caType models.CertificateType, req storage.StorageListRequest[models.CACertificate]) (string, error)
 }
 
+// KMSKeys is the part of the KMS storage the migration uses; storage.KMSKeysRepo is one.
+type KMSKeys interface {
+	SelectExistsByKeyID(ctx context.Context, keyID, engineID string) (bool, *models.Key, error)
+	SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error)
+	Insert(ctx context.Context, key *models.Key) (*models.Key, error)
+}
+
 // Migrate runs the migration using pre-built storage instances.
 // This is the primary entry point for programmatic callers (e.g. Lambda handlers)
 // that manage their own storage connections.
-func Migrate(ctx context.Context, logger *log.Entry, caStorage CALister, kmsStorage storage.KMSKeysRepo, dryRun bool) (Result, error) {
+func Migrate(ctx context.Context, logger *log.Entry, caStorage CALister, kmsStorage KMSKeys, dryRun bool) (Result, error) {
 	keyMap, err := collectKeys(ctx, logger, caStorage)
 	if err != nil {
 		return Result{}, fmt.Errorf("collect keys: %w", err)
@@ -50,7 +60,10 @@ func Migrate(ctx context.Context, logger *log.Entry, caStorage CALister, kmsStor
 // Lamassu service config.
 //
 // CAs are read from the ca tables, not through the CA repository: the tool runs before the ca
-// migrations, which need the keys it registers, and the repository reads what they create.
+// migrations, which need the keys it registers, and the repository reads what they create. For the
+// same reason it runs on the kms schema of 3.8: the upgrade order is this tool, then the kms, ca and
+// va migrations. It upgrades a 3.8 database only, and does nothing once the ca schema is migrated
+// (see checkDatabaseVersion).
 func MigrateWithConfig(ctx context.Context, logger *log.Entry, storageConf cconfig.PluggableStorageEngine, dryRun bool) (Result, error) {
 	engine, err := storagebuilder.BuildStorageEngine(logger, storageConf)
 	if err != nil {
@@ -64,13 +77,46 @@ func MigrateWithConfig(ctx context.Context, logger *log.Entry, storageConf cconf
 	if err != nil {
 		return Result{}, fmt.Errorf("connect to CA storage: %w", err)
 	}
+	kmsDB, err := postgres.CreatePostgresDBConnection(logger, pg.Config, postgres.KMS_SCHEMA)
+	if err != nil {
+		return Result{}, fmt.Errorf("connect to KMS storage: %w", err)
+	}
+
+	caVersion, err := schemaVersion(ctx, caDB)
+	if err != nil {
+		return Result{}, fmt.Errorf("ca schema: %w", err)
+	}
+	kmsVersion, err := schemaVersion(ctx, kmsDB)
+	if err != nil {
+		return Result{}, fmt.Errorf("kms schema: %w", err)
+	}
+	run, err := checkDatabaseVersion(kmsVersion, caVersion)
+	if err != nil {
+		return Result{}, err
+	}
+	if !run {
+		logger.Infof("the ca schema is already migrated (version %d): the keys of its CAs are in the KMS, nothing to do", caVersion)
+		return Result{}, nil
+	}
+
 	caStorage, err := postgres.NewCATableReader(logger, caDB)
 	if err != nil {
 		return Result{}, fmt.Errorf("get CA storage: %w", err)
 	}
-	kmsStorage, err := engine.GetKMSStorage()
-	if err != nil {
-		return Result{}, fmt.Errorf("get KMS storage: %w", err)
+	// Without the key identity migration (kms_keys.digest), which the KMS repository needs, the tool writes the columns
+	// of the kms schema of 3.8.
+	var kmsStorage KMSKeys
+	if kmsVersion >= kmsKeyIdentityVersion {
+		kmsStorage, err = postgres.NewKMSPostgresRepository(logger, kmsDB)
+		if err != nil {
+			return Result{}, fmt.Errorf("get KMS storage: %w", err)
+		}
+	} else {
+		logger.Infof("the kms schema has no key identity yet: registering the keys in the kms schema of 3.8, whose migration computes their digest")
+		kmsStorage, err = newLegacyKMSKeys(ctx, kmsDB)
+		if err != nil {
+			return Result{}, err
+		}
 	}
 
 	return Migrate(ctx, logger, caStorage, kmsStorage, dryRun)
@@ -83,7 +129,8 @@ func MigrateWithConfig(ctx context.Context, logger *log.Entry, storageConf cconf
 // keyEntry accumulates all data needed to build a models.Key record.
 type keyEntry struct {
 	engineID    string
-	keyID       string // subject_key_id == KMS key_id (SHA-256 hex of PKIX public key)
+	keyID       string // the CA's subject_key_id: crypto engines before the KMS named the keys of imported CAs after it
+	digest      string // SHA-256 hex of the PKIX public key: the name the KMS gives every key it stores
 	algorithm   string
 	size        int
 	publicKey   string // base64(PEM "PUBLIC KEY")
@@ -142,10 +189,12 @@ func collectKeys(ctx context.Context, logger *log.Entry, caStorage CALister) (ma
 			}
 			pubKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubKeyDER})
 			pubKeyB64 := base64.StdEncoding.EncodeToString(pubKeyPEM)
+			digest := chelpers.SPKIDigest(pubKeyDER)
 
 			keyMap[keyID] = &keyEntry{
 				engineID:   cert.EngineID,
 				keyID:      keyID,
+				digest:     digest,
 				algorithm:  algorithm,
 				size:       size,
 				publicKey:  pubKeyB64,
@@ -174,8 +223,13 @@ func collectKeys(ctx context.Context, logger *log.Entry, caStorage CALister) (ma
 
 // runMigration inserts missing keys into KMS storage (or logs what it would do in dry-run mode).
 // It returns the number of inserted (or would-insert in dry-run), skipped, and failed keys.
-func runMigration(ctx context.Context, logger *log.Entry, kmsStorage storage.KMSKeysRepo, keyMap map[string]*keyEntry, dryRun bool) (inserted, skipped, failed int) {
-	for _, entry := range keyMap {
+func runMigration(ctx context.Context, logger *log.Entry, kmsStorage KMSKeys, keyMap map[string]*keyEntry, dryRun bool) (inserted, skipped, failed int) {
+	// Certificates can share a public key under different SKIs, and the KMS stores a public key once per engine. The
+	// SKIs are walked in order, so the one that names the key does not depend on the order of the map.
+	registered := map[string]string{} // engine|digest -> SKI the key is registered under in this run
+
+	for _, ski := range slices.Sorted(maps.Keys(keyMap)) {
+		entry := keyMap[ski]
 		if entry.conflictErr != "" {
 			logger.Errorf("skipping key %s: %s", entry.keyID, entry.conflictErr)
 			failed++
@@ -194,8 +248,31 @@ func runMigration(ctx context.Context, logger *log.Entry, kmsStorage storage.KMS
 			continue
 		}
 
+		// The key may already be stored under another name: a CA imported since the KMS exists has it under the digest of
+		// its public key, while its SKI is the one its issuer wrote, and a certificate that shares the key of another has
+		// another SKI. Registering it again would add a row no crypto engine holds, or break the unique (digest,
+		// engine_id) of the KMS.
+		holder := entry.engineID + "|" + entry.digest
+		if by, ok := registered[holder]; ok {
+			logger.Infof("key %s has the public key of %s, registered earlier in this run — skipping", entry.keyID, by)
+			skipped++
+			continue
+		}
+		copies, err := kmsStorage.SelectByDigest(ctx, entry.digest)
+		if err != nil {
+			logger.Errorf("could not check the public key of %s in KMS storage: %s", entry.keyID, err)
+			failed++
+			continue
+		}
+		if i := slices.IndexFunc(copies, func(k *models.Key) bool { return k.EngineID == entry.engineID }); i >= 0 {
+			logger.Infof("key %s already in KMS storage as %s, with the same public key — skipping", entry.keyID, copies[i].KeyID)
+			skipped++
+			continue
+		}
+
 		key := &models.Key{
 			KeyID:         entry.keyID,
+			Digest:        entry.digest,
 			EngineID:      entry.engineID,
 			Name:          entry.name,
 			Aliases:       []string{},
@@ -211,17 +288,15 @@ func runMigration(ctx context.Context, logger *log.Entry, kmsStorage storage.KMS
 		logger.Infof("key %s — engine=%s alg=%s bits=%d certificates=%d",
 			entry.keyID, entry.engineID, entry.algorithm, entry.size, len(entry.serials))
 
-		if dryRun {
-			inserted++ // count as "would insert"
-			continue
-		}
-
-		if _, err = kmsStorage.Insert(ctx, key); err != nil {
-			logger.Errorf("could not insert key %s: %s", entry.keyID, err)
-			failed++
-			continue
+		if !dryRun { // in a dry run, count as "would insert"
+			if _, err = kmsStorage.Insert(ctx, key); err != nil {
+				logger.Errorf("could not insert key %s: %s", entry.keyID, err)
+				failed++
+				continue
+			}
 		}
 		inserted++
+		registered[holder] = entry.keyID
 	}
 
 	action := "inserted"
