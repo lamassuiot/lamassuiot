@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	authzconfig "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/dbprovider"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/engine"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
@@ -125,19 +126,17 @@ func seedStorage(ctx context.Context, conf authzconfig.AuthzConfig, principalMan
 }
 
 func authzDBSchema(conf authzconfig.AuthzConfig) (string, error) {
-	if strings.EqualFold(string(conf.AuthzDB.Provider), "oracle") {
-		oracleCfg, err := authzconfig.DecodeOracleDBConfig(conf.AuthzDB.Config)
+	switch strings.ToLower(strings.TrimSpace(string(conf.AuthzDB.Provider))) {
+	case "", "postgres", "postgresql":
+		dbCfg, err := cconfig.DecodeStruct[postgresDBConfig](conf.AuthzDB.Config)
 		if err != nil {
-			return "", fmt.Errorf("failed to decode Oracle Authz database config: %w", err)
+			return "", fmt.Errorf("failed to decode authz postgres config: %w", err)
 		}
-		if schema, ok := conf.AuthzDB.Config["schema"].(string); ok && schema != "" && !strings.EqualFold(schema, oracleCfg.Username) {
-			return "", fmt.Errorf("Oracle Authz schema %q must match the configured username %q", schema, oracleCfg.Username)
-		}
-		return "", nil
+		return dbCfg.Schema, nil
 	}
-	dbCfg, err := cconfig.DecodeStruct[postgresDBConfig](conf.AuthzDB.Config)
-	if err != nil {
-		return "", fmt.Errorf("failed to decode authz postgres config: %w", err)
+	provider, ok := dbprovider.Lookup(string(conf.AuthzDB.Provider))
+	if !ok {
+		return "", fmt.Errorf("unsupported Authz database provider %q (supported: %s)", conf.AuthzDB.Provider, dbprovider.Supported())
 	}
-	return dbCfg.Schema, nil
+	return provider.MigrationSchema(conf.AuthzDB.Config)
 }

@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/dbprovider"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage/pagination"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
-	oraclestorage "github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -141,7 +141,13 @@ func authzSafeColumn(name string) (clause.Column, error) {
 // as the empty string, as the Oracle storage engine does for its own columns.
 var authzEmptyStoredAsNull = map[string]struct{}{"description": {}, "granted_by": {}}
 
+// applyAuthzFilter evaluates filter with the list filters registered for the
+// connection's dialect.
 func applyAuthzFilter(db *gorm.DB, filter resources.FilterOption) (*gorm.DB, error) {
+	filters, ok := dbprovider.ListFiltersFor(db.Dialector.Name())
+	if !ok {
+		return db, fmt.Errorf("no Authz list filters are registered for the %q database", db.Dialector.Name())
+	}
 	column, err := authzSafeColumn(filter.Field)
 	if err != nil {
 		return db, err
@@ -170,7 +176,7 @@ func applyAuthzFilter(db *gorm.DB, filter resources.FilterOption) (*gorm.DB, err
 		}
 		return db.Where(clause.Neq{Column: column, Value: value}), nil
 	case resources.DateEqual:
-		date, err := oraclestorage.ParseFilterTime(value)
+		date, err := filters.ParseTime(value)
 		if err != nil {
 			return db, err
 		}
@@ -259,18 +265,18 @@ func applyAuthzFilter(db *gorm.DB, filter resources.FilterOption) (*gorm.DB, err
 		}
 		return db.Where(clause.IN{Column: column, Values: anyValues}), nil
 	case resources.DateBefore, resources.NumberLessThan:
-		return applyAuthzOrderedFilter(db, column, value, filter.FilterOperation, "<")
+		return applyAuthzOrderedFilter(db, filters, column, value, filter.FilterOperation, "<")
 	case resources.DateAfter, resources.NumberGreaterThan:
-		return applyAuthzOrderedFilter(db, column, value, filter.FilterOperation, ">")
+		return applyAuthzOrderedFilter(db, filters, column, value, filter.FilterOperation, ">")
 	case resources.NumberLessOrEqualThan:
-		return applyAuthzOrderedFilter(db, column, value, filter.FilterOperation, "<=")
+		return applyAuthzOrderedFilter(db, filters, column, value, filter.FilterOperation, "<=")
 	case resources.NumberGreaterOrEqualThan:
-		return applyAuthzOrderedFilter(db, column, value, filter.FilterOperation, ">=")
+		return applyAuthzOrderedFilter(db, filters, column, value, filter.FilterOperation, ">=")
 	case resources.StringArrayContains, resources.StringArrayContainsIgnoreCase:
 		ignoreCase := filter.FilterOperation == resources.StringArrayContainsIgnoreCase
-		return db.Where(oraclestorage.JSONStringArrayContains(column, value, ignoreCase)), nil
+		return db.Where(filters.StringArrayContains(column, value, ignoreCase)), nil
 	case resources.JsonPathExpression:
-		expression, err := oraclestorage.CompileJSONPathPredicate(value, column)
+		expression, err := filters.JSONPath(value, column)
 		if err != nil {
 			return db, fmt.Errorf("invalid JSONPath filter for %s: %w", filter.Field, err)
 		}
@@ -282,10 +288,10 @@ func applyAuthzFilter(db *gorm.DB, filter resources.FilterOption) (*gorm.DB, err
 	}
 }
 
-func applyAuthzOrderedFilter(db *gorm.DB, column clause.Column, value string, operation resources.FilterOperation, operator string) (*gorm.DB, error) {
+func applyAuthzOrderedFilter(db *gorm.DB, filters dbprovider.ListFilters, column clause.Column, value string, operation resources.FilterOperation, operator string) (*gorm.DB, error) {
 	var bind any
 	if operation == resources.DateBefore || operation == resources.DateAfter || operation == resources.DateEqual {
-		date, err := oraclestorage.ParseFilterTime(value)
+		date, err := filters.ParseTime(value)
 		if err != nil {
 			return db, err
 		}

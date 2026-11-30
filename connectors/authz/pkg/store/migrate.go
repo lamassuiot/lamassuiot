@@ -11,11 +11,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/dbprovider"
 	"github.com/pressly/goose/v3"
 	"github.com/sirupsen/logrus"
 )
 
-//go:embed migrations/*.sql oracle_migrations/*.sql
+//go:embed migrations/*.sql
 var embedMigrations embed.FS
 
 var schemaNamePattern = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
@@ -49,32 +50,45 @@ func RunMigrationCommand(ctx context.Context, db *sql.DB, schema, command string
 
 // RunMigrationCommandForProvider runs a Goose command using provider-specific
 // migrations and version tracking.
+//
+// PostgreSQL is built in; any other provider must be registered in dbprovider.
 func RunMigrationCommandForProvider(ctx context.Context, db *sql.DB, schema, command string, args []string, provider string, logger *logrus.Entry) error {
 	provider = normalizeProvider(provider)
-	if provider != "postgres" && provider != "oracle" {
-		return fmt.Errorf("unsupported Authz migration provider %q (supported: postgres, oracle)", provider)
-	}
-	if provider != "oracle" {
+	var gooseProvider *goose.Provider
+	var upTo func(limit int64) ([]*goose.MigrationResult, error)
+	if provider == "postgres" {
 		if err := ensureSchema(ctx, db, schema, logger); err != nil {
 			return err
 		}
-	} else if schema != "" {
-		return fmt.Errorf("Oracle Authz migrations run in the connected user's schema; schema must be empty")
-	}
-
-	gooseProvider, err := newProvider(db, provider)
-	if err != nil {
-		return err
+		var err error
+		gooseProvider, err = newPostgresProvider(db)
+		if err != nil {
+			return err
+		}
+		upTo = func(limit int64) ([]*goose.MigrationResult, error) {
+			if limit == math.MaxInt64 {
+				return gooseProvider.Up(ctx)
+			}
+			return gooseProvider.UpTo(ctx, limit)
+		}
+	} else {
+		registered, ok := dbprovider.Lookup(provider)
+		if !ok {
+			return fmt.Errorf("unsupported Authz migration provider %q (supported: %s)", provider, dbprovider.Supported())
+		}
+		var err error
+		gooseProvider, err = registered.NewMigrator(db, schema)
+		if err != nil {
+			return err
+		}
+		upTo = func(limit int64) ([]*goose.MigrationResult, error) {
+			return registered.Up(ctx, db, gooseProvider, limit)
+		}
 	}
 
 	switch command {
 	case "up":
-		var results []*goose.MigrationResult
-		if provider == "oracle" {
-			results, err = upOracle(ctx, db, gooseProvider, math.MaxInt64)
-		} else {
-			results, err = gooseProvider.Up(ctx)
-		}
+		results, err := upTo(math.MaxInt64)
 		logResults(results, logger)
 		return err
 
@@ -83,12 +97,7 @@ func RunMigrationCommandForProvider(ctx context.Context, db *sql.DB, schema, com
 		if err != nil {
 			return err
 		}
-		var results []*goose.MigrationResult
-		if provider == "oracle" {
-			results, err = upOracle(ctx, db, gooseProvider, version)
-		} else {
-			results, err = gooseProvider.UpTo(ctx, version)
-		}
+		results, err := upTo(version)
 		logResults(results, logger)
 		return err
 
@@ -174,22 +183,10 @@ func ensureSchema(ctx context.Context, db *sql.DB, schema string, logger *logrus
 	return nil
 }
 
-func newProvider(db *sql.DB, provider string) (*goose.Provider, error) {
-	migrationDir := "migrations"
-	if provider == "oracle" {
-		migrationDir = "oracle_migrations"
-	}
-	sub, err := fs.Sub(embedMigrations, migrationDir)
+func newPostgresProvider(db *sql.DB) (*goose.Provider, error) {
+	sub, err := fs.Sub(embedMigrations, "migrations")
 	if err != nil {
 		return nil, fmt.Errorf("prepare embedded migrations: %w", err)
-	}
-	if provider == "oracle" {
-		gooseProvider, err := goose.NewProvider(goose.DialectCustom, db, sub,
-			goose.WithStore(newOracleMigrationStore()), goose.WithIsolateDDL(true))
-		if err != nil {
-			return nil, fmt.Errorf("create Oracle goose provider: %w", err)
-		}
-		return gooseProvider, nil
 	}
 	gooseProvider, err := goose.NewProvider(goose.DialectPostgres, db, sub)
 	if err != nil {

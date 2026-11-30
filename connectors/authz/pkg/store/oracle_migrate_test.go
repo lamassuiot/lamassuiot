@@ -54,7 +54,7 @@ func TestOracleMigrationsRefuseToContinueAfterAFailure(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM AUTHZ_SCHEMA_MIGRATIONS WHERE is_applied = 0").Scan(&started))
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM AUTHZ_SCHEMA_MIGRATIONS WHERE version_id > 0").Scan(&total))
 	assert.Zero(t, started)
-	sources, err := embedMigrations.ReadDir("oracle_migrations")
+	sources, err := embedOracleMigrations.ReadDir("oracle_migrations")
 	require.NoError(t, err)
 	assert.Equal(t, len(sources), total, "every migration is recorded as applied")
 

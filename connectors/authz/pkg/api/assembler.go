@@ -13,6 +13,7 @@ import (
 	beventpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
 	authzconfig "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/dbprovider"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/engine"
 	authzmw_audit "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/middlewares/audit"
 	authzmw_eventpub "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/middlewares/eventpub"
@@ -25,7 +26,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
-	oraclestorage "github.com/lamassuiot/lamassuiot/v4/engines/storage/oracle"
 	sdk "github.com/lamassuiot/lamassuiot/v4/sdk"
 	"github.com/sirupsen/logrus"
 	"gorm.io/driver/postgres"
@@ -212,11 +212,20 @@ func CreateAuthzDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageEngi
 	switch strings.ToLower(strings.TrimSpace(string(cfg.Provider))) {
 	case "", "postgres", "postgresql":
 		return CreatePostgresDBConnection(log, cfg)
-	case "oracle":
-		return CreateOracleAuthzDBConnection(log, cfg)
 	default:
-		return nil, fmt.Errorf("unsupported Authz database provider %q (supported: postgres, oracle)", cfg.Provider)
+		return openRegisteredDB(log, cfg, "Authz database", "unsupported Authz database provider")
 	}
+}
+
+// openRegisteredDB opens a database through the provider registered for
+// cfg.Provider, with the Authz GORM logger. unsupported starts the error
+// returned when no provider is registered under that name.
+func openRegisteredDB(log *logrus.Entry, cfg cconfig.PluggableStorageEngine, purpose, unsupported string) (*gorm.DB, error) {
+	provider, ok := dbprovider.Lookup(string(cfg.Provider))
+	if !ok {
+		return nil, fmt.Errorf("%s %q (supported: %s)", unsupported, cfg.Provider, dbprovider.Supported())
+	}
+	return provider.Open(log, cfg, NewGormLogger(log), purpose)
 }
 
 func CreatePostgresDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageEngine) (*gorm.DB, error) {
@@ -259,51 +268,6 @@ func CreatePostgresDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageE
 	return db, nil
 }
 
-// CreateOracleAuthzDBConnection opens the Oracle database that stores Authz
-// principals, grants, and policies. Oracle's connected user owns this schema.
-func CreateOracleAuthzDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageEngine) (*gorm.DB, error) {
-	db, oracleCfg, err := openOracleGORM(log, cfg, "Oracle Authz database")
-	if err != nil {
-		return nil, err
-	}
-	log.Infof("Connected to Oracle Authz database as %s", oracleCfg.Username)
-	return db, nil
-}
-
-// openOracleGORM opens an Oracle connection for Authz with the Oracle Authz
-// GORM plugin and the Authz GORM logger, so every Oracle connection is
-// configured the same way.
-func openOracleGORM(log *logrus.Entry, cfg cconfig.PluggableStorageEngine, purpose string) (*gorm.DB, authzconfig.OracleDBConfig, error) {
-	oracleCfg, err := authzconfig.DecodeOracleDBConfig(cfg.Config)
-	if err != nil {
-		return nil, oracleCfg, fmt.Errorf("failed to decode %s config: %w", purpose, err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	pool, err := oraclestorage.OpenDatabaseWithOptions(ctx, oraclestorage.ConnectionOptions{
-		ConnectString:   oracleCfg.ConnectString,
-		Username:        oracleCfg.Username,
-		Password:        oracleCfg.Password,
-		MaxOpenConns:    oracleCfg.MaxOpenConns,
-		MaxIdleConns:    oracleCfg.MaxIdleConns,
-		ConnMaxLifetime: oracleCfg.ConnMaxLifetime,
-	})
-	if err != nil {
-		return nil, oracleCfg, fmt.Errorf("failed to connect to %s: %w", purpose, err)
-	}
-	db, err := oraclestorage.OpenGORM(pool)
-	if err != nil {
-		_ = pool.Close()
-		return nil, oracleCfg, err
-	}
-	if err := db.Use(authzgorm.NewOracleAuthzGormPlugin()); err != nil {
-		_ = pool.Close()
-		return nil, oracleCfg, fmt.Errorf("failed to register Oracle authz gorm plugin: %w", err)
-	}
-	db.Logger = NewGormLogger(log)
-	return db, oracleCfg, nil
-}
-
 // CreateSchemaDBConnection opens the database Authz uses to resolve entities
 // for one configured schema.
 func CreateSchemaDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageEngine) (*gorm.DB, error) {
@@ -311,14 +275,7 @@ func CreateSchemaDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageEng
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "", "postgres", "postgresql":
 		return CreatePostgresDBConnection(log, cfg)
-	case "oracle":
-		db, oracleCfg, err := openOracleGORM(log, cfg, "Oracle schema")
-		if err != nil {
-			return nil, err
-		}
-		log.Infof("Connected to Oracle schema as %s", oracleCfg.Username)
-		return db, nil
 	default:
-		return nil, fmt.Errorf("unsupported Authz schema database provider %q (supported: postgres, oracle)", cfg.Provider)
+		return openRegisteredDB(log, cfg, "schema", "unsupported Authz schema database provider")
 	}
 }
