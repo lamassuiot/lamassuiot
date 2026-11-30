@@ -110,8 +110,7 @@ func (m *mockCACertStorage) Update(_ context.Context, ca *models.CACertificate) 
 }
 func (m *mockCACertStorage) Delete(_ context.Context, _ string) error { return nil }
 
-// mockKMSStorage implements storage.KMSKeysRepo.
-// SelectExistsByKeyID and Insert are the only methods exercised by runMigration.
+// mockKMSStorage implements KMSKeys.
 type mockKMSStorage struct {
 	existing  map[string]*models.Key // pre-populated; simulate already-migrated keys
 	inserted  []*models.Key          // records inserted during test
@@ -134,19 +133,6 @@ func (m *mockKMSStorage) SelectExistsByKeyID(_ context.Context, keyID, engineID 
 	return ok, k, nil
 }
 
-func (m *mockKMSStorage) SelectByKeyID(_ context.Context, keyID string) ([]*models.Key, error) {
-	var copies []*models.Key
-	for _, k := range m.existing {
-		if k.KeyID == keyID {
-			copies = append(copies, k)
-		}
-	}
-	return copies, nil
-}
-
-func (m *mockKMSStorage) SelectExistsByID(context.Context, string) (bool, *models.Key, error) {
-	return false, nil, nil
-}
 func (m *mockKMSStorage) SelectByDigest(_ context.Context, digest string) ([]*models.Key, error) {
 	var copies []*models.Key
 	for _, k := range m.existing {
@@ -172,33 +158,6 @@ func (m *mockKMSStorage) Insert(_ context.Context, key *models.Key) (*models.Key
 	return key, nil
 }
 
-func (m *mockKMSStorage) Count(_ context.Context) (int, error) { return 0, nil }
-func (m *mockKMSStorage) CountWithFilters(_ context.Context, _ *resources.QueryParameters) (int, error) {
-	return 0, nil
-}
-func (m *mockKMSStorage) CountByEngineWithFilters(_ context.Context, _ string, _ *resources.QueryParameters) (int, error) {
-	return 0, nil
-}
-func (m *mockKMSStorage) SelectAll(_ context.Context, _ storage.StorageListRequest[models.Key]) (string, error) {
-	return "", nil
-}
-func (m *mockKMSStorage) SelectExistsByAlias(_ context.Context, _ string) (bool, *models.Key, error) {
-	return false, nil, nil
-}
-func (m *mockKMSStorage) Update(_ context.Context, key *models.Key) (*models.Key, error) {
-	return key, nil
-}
-func (m *mockKMSStorage) RecordPrivateKey(context.Context, string, string, string) (*models.Key, error) {
-	return nil, nil
-}
-func (m *mockKMSStorage) Delete(_ context.Context, _, _ string) error { return nil }
-func (m *mockKMSStorage) DeleteWith(_ context.Context, _, _ string, fn func() error) error {
-	return fn()
-}
-func (m *mockKMSStorage) RenameKey(context.Context, string, string, string, func() error) (bool, error) {
-	return false, nil
-}
-
 // controlledKMSStorage wraps mockKMSStorage but fails Insert after failAfter successful calls.
 type controlledKMSStorage struct {
 	inner      *mockKMSStorage
@@ -210,12 +169,6 @@ func (c *controlledKMSStorage) SelectExistsByKeyID(ctx context.Context, keyID, e
 	return c.inner.SelectExistsByKeyID(ctx, keyID, engineID)
 }
 
-func (c *controlledKMSStorage) SelectByKeyID(ctx context.Context, keyID string) ([]*models.Key, error) {
-	return c.inner.SelectByKeyID(ctx, keyID)
-}
-func (c *controlledKMSStorage) SelectExistsByID(ctx context.Context, id string) (bool, *models.Key, error) {
-	return c.inner.SelectExistsByID(ctx, id)
-}
 func (c *controlledKMSStorage) SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error) {
 	return c.inner.SelectByDigest(ctx, digest)
 }
@@ -225,32 +178,6 @@ func (c *controlledKMSStorage) Insert(ctx context.Context, key *models.Key) (*mo
 		return nil, errors.New("simulated insert failure")
 	}
 	return c.inner.Insert(ctx, key)
-}
-func (c *controlledKMSStorage) Count(_ context.Context) (int, error) { return 0, nil }
-func (c *controlledKMSStorage) CountWithFilters(_ context.Context, _ *resources.QueryParameters) (int, error) {
-	return 0, nil
-}
-func (c *controlledKMSStorage) CountByEngineWithFilters(_ context.Context, _ string, _ *resources.QueryParameters) (int, error) {
-	return 0, nil
-}
-func (c *controlledKMSStorage) SelectAll(_ context.Context, _ storage.StorageListRequest[models.Key]) (string, error) {
-	return "", nil
-}
-func (c *controlledKMSStorage) SelectExistsByAlias(_ context.Context, _ string) (bool, *models.Key, error) {
-	return false, nil, nil
-}
-func (c *controlledKMSStorage) Update(_ context.Context, key *models.Key) (*models.Key, error) {
-	return key, nil
-}
-func (c *controlledKMSStorage) RecordPrivateKey(context.Context, string, string, string) (*models.Key, error) {
-	return nil, nil
-}
-func (c *controlledKMSStorage) Delete(_ context.Context, _, _ string) error { return nil }
-func (c *controlledKMSStorage) DeleteWith(_ context.Context, _, _ string, fn func() error) error {
-	return fn()
-}
-func (c *controlledKMSStorage) RenameKey(ctx context.Context, engineID, oldKeyID, newKeyID string, fn func() error) (bool, error) {
-	return c.inner.RenameKey(ctx, engineID, oldKeyID, newKeyID, fn)
 }
 
 // legacyBindingsMetadataKey is where earlier versions recorded the certificates that use a key.
@@ -359,6 +286,7 @@ func newKeyEntryFromRSA(t *testing.T, engineID, serial, cn string) *keyEntry {
 	return &keyEntry{
 		engineID:   engineID,
 		keyID:      keyID,
+		digest:     keyID,
 		algorithm:  "RSA",
 		size:       2048,
 		publicKey:  pubKeyB64PEM(t, key.Public()),

@@ -2,8 +2,6 @@ package services
 
 import (
 	"context"
-	"encoding/base64"
-	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
@@ -36,7 +34,7 @@ func NormalizeKeyNames(ctx context.Context, logger *logrus.Entry, kmsStorage sto
 		if !key.HasPrivateKey {
 			continue
 		}
-		digest, err := publicKeyDigest(key.PublicKey)
+		digest, err := chelpers.StoredPublicKeyDigest(key.PublicKey)
 		if err != nil {
 			logger.Warnf("leaving key %s in engine %s as it is: could not read its public key: %s", key.KeyID, key.EngineID, err)
 			continue
@@ -91,18 +89,4 @@ func renameInEngine(ctx context.Context, engine cryptoengines.CryptoEngine, oldN
 		return nil
 	}
 	return engine.RenameKey(ctx, oldName, newName)
-}
-
-// publicKeyDigest returns the SHA-256 of the SubjectPublicKeyInfo of a public key stored by the KMS, the
-// base64 of its PEM encoding.
-func publicKeyDigest(publicKey string) (string, error) {
-	pemKey, err := base64.StdEncoding.DecodeString(publicKey)
-	if err != nil {
-		return "", err
-	}
-	pub, err := chelpers.ParsePublicKey(pemKey)
-	if err != nil {
-		return "", fmt.Errorf("not a PEM public key: %w", err)
-	}
-	return chelpers.PublicKeyDigest(pub)
 }

@@ -19,6 +19,10 @@ const (
 // the key of a CA is missing, so once it is applied the keys of the CAs are in the KMS.
 const caKeyReferencesVersion = int64(20261030120000)
 
+// kmsKeyIdentityVersion is the kms migration that adds the id and the digest of a key (kms_keys.digest), which the KMS
+// repository reads and writes.
+const kmsKeyIdentityVersion = int64(20261124100000)
+
 // noSchemaVersion is the version of a schema that has no goose version table.
 const noSchemaVersion = int64(-1)
 

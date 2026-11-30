@@ -5,18 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"gorm.io/gorm"
 )
 
 // legacyKMSKeys registers keys in a kms schema the key identity migration has not reached yet, such as the one Lamassu
-// 3.8 leaves: kms_keys has neither id nor digest, which the KMS repository reads and writes. It implements the part of
-// storage.KMSKeysRepo that runMigration uses. The digest of every stored public key is computed here, the way the kms
-// migration computes it later, so a key the KMS already stores under another name is found by its public key.
+// 3.8 leaves: kms_keys has neither id nor digest, which the KMS repository reads and writes. The digest of every stored
+// public key is computed here, the way the kms migration computes it later, so a key the KMS already stores under another
+// name is found by its public key.
 type legacyKMSKeys struct {
-	storage.KMSKeysRepo
 	db       *gorm.DB
 	byDigest map[string][]*models.Key
 }
@@ -78,7 +76,5 @@ func (l *legacyKMSKeys) Insert(ctx context.Context, key *models.Key) (*models.Ke
 		string(metadata), string(aliases), string(tags)).Error; err != nil {
 		return nil, err
 	}
-
-	l.byDigest[key.Digest] = append(l.byDigest[key.Digest], &models.Key{KeyID: key.KeyID, EngineID: key.EngineID, Digest: key.Digest})
 	return key, nil
 }

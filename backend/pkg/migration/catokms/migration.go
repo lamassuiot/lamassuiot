@@ -8,8 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"time"
 
 	storagebuilder "github.com/lamassuiot/lamassuiot/v4/backend/pkg/storage/builder"
@@ -19,7 +19,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres"
 	log "github.com/sirupsen/logrus"
-	"gorm.io/gorm"
 )
 
 // Result summarises the outcome of a migration run.
@@ -34,10 +33,17 @@ type CALister interface {
 	SelectByType(ctx context.Context, caType models.CertificateType, req storage.StorageListRequest[models.CACertificate]) (string, error)
 }
 
+// KMSKeys is the part of the KMS storage the migration uses; storage.KMSKeysRepo is one.
+type KMSKeys interface {
+	SelectExistsByKeyID(ctx context.Context, keyID, engineID string) (bool, *models.Key, error)
+	SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error)
+	Insert(ctx context.Context, key *models.Key) (*models.Key, error)
+}
+
 // Migrate runs the migration using pre-built storage instances.
 // This is the primary entry point for programmatic callers (e.g. Lambda handlers)
 // that manage their own storage connections.
-func Migrate(ctx context.Context, logger *log.Entry, caStorage CALister, kmsStorage storage.KMSKeysRepo, dryRun bool) (Result, error) {
+func Migrate(ctx context.Context, logger *log.Entry, caStorage CALister, kmsStorage KMSKeys, dryRun bool) (Result, error) {
 	keyMap, err := collectKeys(ctx, logger, caStorage)
 	if err != nil {
 		return Result{}, fmt.Errorf("collect keys: %w", err)
@@ -97,13 +103,11 @@ func MigrateWithConfig(ctx context.Context, logger *log.Entry, storageConf cconf
 	if err != nil {
 		return Result{}, fmt.Errorf("get CA storage: %w", err)
 	}
-	identity, err := hasKeyIdentity(kmsDB)
-	if err != nil {
-		return Result{}, err
-	}
-	var kmsStorage storage.KMSKeysRepo
-	if identity {
-		kmsStorage, err = engine.GetKMSStorage()
+	// Without the key identity migration (kms_keys.digest), which the KMS repository needs, the tool writes the columns
+	// of the kms schema of 3.8.
+	var kmsStorage KMSKeys
+	if kmsVersion >= kmsKeyIdentityVersion {
+		kmsStorage, err = postgres.NewKMSPostgresRepository(logger, kmsDB)
 		if err != nil {
 			return Result{}, fmt.Errorf("get KMS storage: %w", err)
 		}
@@ -116,17 +120,6 @@ func MigrateWithConfig(ctx context.Context, logger *log.Entry, storageConf cconf
 	}
 
 	return Migrate(ctx, logger, caStorage, kmsStorage, dryRun)
-}
-
-// hasKeyIdentity reports whether the kms schema has the key identity migration (kms_keys.digest), which the KMS
-// repository needs. Without it the tool writes the columns of the kms schema of 3.8.
-func hasKeyIdentity(db *gorm.DB) (bool, error) {
-	var migrated bool
-	if err := db.Raw(`SELECT EXISTS (SELECT 1 FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = 'kms_keys' AND column_name = 'digest')`).Scan(&migrated).Error; err != nil {
-		return false, fmt.Errorf("check the kms schema: %w", err)
-	}
-	return migrated, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -196,11 +189,7 @@ func collectKeys(ctx context.Context, logger *log.Entry, caStorage CALister) (ma
 			}
 			pubKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubKeyDER})
 			pubKeyB64 := base64.StdEncoding.EncodeToString(pubKeyPEM)
-			digest, err := chelpers.PublicKeyDigest(x509Cert.PublicKey)
-			if err != nil {
-				logger.Errorf("could not compute the digest of the public key of CA %s: %s", ca.ID, err)
-				return
-			}
+			digest := chelpers.SPKIDigest(pubKeyDER)
 
 			keyMap[keyID] = &keyEntry{
 				engineID:   cert.EngineID,
@@ -234,17 +223,12 @@ func collectKeys(ctx context.Context, logger *log.Entry, caStorage CALister) (ma
 
 // runMigration inserts missing keys into KMS storage (or logs what it would do in dry-run mode).
 // It returns the number of inserted (or would-insert in dry-run), skipped, and failed keys.
-func runMigration(ctx context.Context, logger *log.Entry, kmsStorage storage.KMSKeysRepo, keyMap map[string]*keyEntry, dryRun bool) (inserted, skipped, failed int) {
+func runMigration(ctx context.Context, logger *log.Entry, kmsStorage KMSKeys, keyMap map[string]*keyEntry, dryRun bool) (inserted, skipped, failed int) {
 	// Certificates can share a public key under different SKIs, and the KMS stores a public key once per engine. The
 	// SKIs are walked in order, so the one that names the key does not depend on the order of the map.
-	skis := make([]string, 0, len(keyMap))
-	for ski := range keyMap {
-		skis = append(skis, ski)
-	}
-	sort.Strings(skis)
 	registered := map[string]string{} // engine|digest -> SKI the key is registered under in this run
 
-	for _, ski := range skis {
+	for _, ski := range slices.Sorted(maps.Keys(keyMap)) {
 		entry := keyMap[ski]
 		if entry.conflictErr != "" {
 			logger.Errorf("skipping key %s: %s", entry.keyID, entry.conflictErr)
@@ -268,24 +252,22 @@ func runMigration(ctx context.Context, logger *log.Entry, kmsStorage storage.KMS
 		// its public key, while its SKI is the one its issuer wrote, and a certificate that shares the key of another has
 		// another SKI. Registering it again would add a row no crypto engine holds, or break the unique (digest,
 		// engine_id) of the KMS.
-		if entry.digest != "" {
-			holder := entry.engineID + "|" + entry.digest
-			if by, ok := registered[holder]; ok {
-				logger.Infof("key %s has the public key of %s, registered earlier in this run — skipping", entry.keyID, by)
-				skipped++
-				continue
-			}
-			copies, err := kmsStorage.SelectByDigest(ctx, entry.digest)
-			if err != nil {
-				logger.Errorf("could not check the public key of %s in KMS storage: %s", entry.keyID, err)
-				failed++
-				continue
-			}
-			if i := slices.IndexFunc(copies, func(k *models.Key) bool { return k.EngineID == entry.engineID }); i >= 0 {
-				logger.Infof("key %s already in KMS storage as %s, with the same public key — skipping", entry.keyID, copies[i].KeyID)
-				skipped++
-				continue
-			}
+		holder := entry.engineID + "|" + entry.digest
+		if by, ok := registered[holder]; ok {
+			logger.Infof("key %s has the public key of %s, registered earlier in this run — skipping", entry.keyID, by)
+			skipped++
+			continue
+		}
+		copies, err := kmsStorage.SelectByDigest(ctx, entry.digest)
+		if err != nil {
+			logger.Errorf("could not check the public key of %s in KMS storage: %s", entry.keyID, err)
+			failed++
+			continue
+		}
+		if i := slices.IndexFunc(copies, func(k *models.Key) bool { return k.EngineID == entry.engineID }); i >= 0 {
+			logger.Infof("key %s already in KMS storage as %s, with the same public key — skipping", entry.keyID, copies[i].KeyID)
+			skipped++
+			continue
 		}
 
 		key := &models.Key{
@@ -306,19 +288,15 @@ func runMigration(ctx context.Context, logger *log.Entry, kmsStorage storage.KMS
 		logger.Infof("key %s — engine=%s alg=%s bits=%d certificates=%d",
 			entry.keyID, entry.engineID, entry.algorithm, entry.size, len(entry.serials))
 
-		if dryRun {
-			inserted++ // count as "would insert"
-			registered[entry.engineID+"|"+entry.digest] = entry.keyID
-			continue
-		}
-
-		if _, err = kmsStorage.Insert(ctx, key); err != nil {
-			logger.Errorf("could not insert key %s: %s", entry.keyID, err)
-			failed++
-			continue
+		if !dryRun { // in a dry run, count as "would insert"
+			if _, err = kmsStorage.Insert(ctx, key); err != nil {
+				logger.Errorf("could not insert key %s: %s", entry.keyID, err)
+				failed++
+				continue
+			}
 		}
 		inserted++
-		registered[entry.engineID+"|"+entry.digest] = entry.keyID
+		registered[holder] = entry.keyID
 	}
 
 	action := "inserted"

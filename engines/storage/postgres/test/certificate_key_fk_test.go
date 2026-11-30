@@ -25,8 +25,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newKMSAndCertStores starts Postgres with the KMS and CA schemas, migrated in the order the CA needs:
-// its certificates reference the keys of the KMS.
 // fakeDigest is the digest of the placeholder public keys these tests store: the storage derives the digest of a
 // real public key itself, and cannot of one that is not.
 func fakeDigest(name string) string {
@@ -34,6 +32,8 @@ func fakeDigest(name string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// newKMSAndCertStores starts Postgres with the KMS and CA schemas, migrated in the order the CA needs:
+// its certificates reference the keys of the KMS.
 func newKMSAndCertStores(t *testing.T) (*PostgresSuite, storage.KMSKeysRepo, storage.CertificatesRepo) {
 	t.Helper()
 	cfg, suite := BeforeSuite([]string{postgres.KMS_SCHEMA, postgres.CA_SCHEMA}, false)

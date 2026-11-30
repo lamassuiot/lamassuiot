@@ -161,13 +161,15 @@ BEGIN
       );
 END $$;
 
-ALTER TABLE kms_keys ALTER COLUMN digest SET NOT NULL;
-ALTER TABLE kms_keys ADD CONSTRAINT kms_keys_digest_format CHECK (digest ~ '^[0-9a-f]{64}$');
-ALTER TABLE kms_keys ADD CONSTRAINT kms_keys_id_format
-    CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
-ALTER TABLE kms_keys ADD CONSTRAINT kms_keys_digest_engine_key UNIQUE (digest, engine_id);
--- the target later references to a key point at
-ALTER TABLE kms_keys ADD CONSTRAINT kms_keys_id_key UNIQUE (id);
+-- One statement, so that the table is checked in a single pass.
+ALTER TABLE kms_keys
+    ALTER COLUMN digest SET NOT NULL,
+    ADD CONSTRAINT kms_keys_digest_format CHECK (digest ~ '^[0-9a-f]{64}$'),
+    ADD CONSTRAINT kms_keys_id_format
+        CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+    ADD CONSTRAINT kms_keys_digest_engine_key UNIQUE (digest, engine_id),
+    -- the target later references to a key point at
+    ADD CONSTRAINT kms_keys_id_key UNIQUE (id);
 
 -- +goose StatementEnd
 
@@ -175,10 +177,12 @@ ALTER TABLE kms_keys ADD CONSTRAINT kms_keys_id_key UNIQUE (id);
 -- +goose StatementBegin
 
 -- The rows removed as duplicates, the references moved to the surviving row and the aliases dropped are not restored.
-ALTER TABLE kms_keys DROP CONSTRAINT kms_keys_id_key;
-ALTER TABLE kms_keys DROP CONSTRAINT kms_keys_digest_engine_key;
-ALTER TABLE kms_keys DROP CONSTRAINT kms_keys_id_format;
-ALTER TABLE kms_keys DROP CONSTRAINT kms_keys_digest_format;
-ALTER TABLE kms_keys DROP COLUMN digest, DROP COLUMN id;
+ALTER TABLE kms_keys
+    DROP CONSTRAINT kms_keys_id_key,
+    DROP CONSTRAINT kms_keys_digest_engine_key,
+    DROP CONSTRAINT kms_keys_id_format,
+    DROP CONSTRAINT kms_keys_digest_format,
+    DROP COLUMN digest,
+    DROP COLUMN id;
 
 -- +goose StatementEnd

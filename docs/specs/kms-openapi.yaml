@@ -306,15 +306,7 @@ paths:
         entity_type: kms_key
         action: read
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: >-
-            Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
-            in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
-            single key and is rejected: use the id or the pkcs11 URI.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/KeyIdentifier'
       responses:
         '200':
           description: Key details
@@ -353,15 +345,7 @@ paths:
         entity_type: kms_key
         action: delete
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: >-
-            Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
-            in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
-            single key and is rejected: use the id or the pkcs11 URI.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/KeyIdentifier'
       responses:
         '200':
           description: Key deleted successfully
@@ -414,15 +398,7 @@ paths:
         entity_type: kms_key
         action: update
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: >-
-            Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
-            in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
-            single key and is rejected: use the id or the pkcs11 URI.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/KeyIdentifier'
       requestBody:
         required: true
         content:
@@ -468,15 +444,7 @@ paths:
         entity_type: kms_key
         action: update
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: >-
-            Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
-            in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
-            single key and is rejected: use the id or the pkcs11 URI.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/KeyIdentifier'
       requestBody:
         required: true
         content:
@@ -522,15 +490,7 @@ paths:
         entity_type: kms_key
         action: update
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: >-
-            Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
-            in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
-            single key and is rejected: use the id or the pkcs11 URI.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/KeyIdentifier'
       requestBody:
         required: true
         content:
@@ -576,15 +536,7 @@ paths:
         entity_type: kms_key
         action: update
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: >-
-            Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
-            in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
-            single key and is rejected: use the id or the pkcs11 URI.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/KeyIdentifier'
       requestBody:
         required: true
         content:
@@ -630,15 +582,7 @@ paths:
         entity_type: kms_key
         action: sign
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: >-
-            Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
-            in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
-            single key and is rejected: use the id or the pkcs11 URI.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/KeyIdentifier'
       requestBody:
         required: true
         content:
@@ -684,15 +628,7 @@ paths:
         entity_type: kms_key
         action: read
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: >-
-            Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
-            in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
-            single key and is rejected: use the id or the pkcs11 URI.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/KeyIdentifier'
       requestBody:
         required: true
         content:
@@ -1079,6 +1015,17 @@ components:
           description: Error message
           example: "Key not found"
 
+  parameters:
+    KeyIdentifier:
+      name: id
+      in: path
+      required: true
+      description: >-
+        Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
+        in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
+        single key and is rejected: use the id or the pkcs11 URI.
+      schema:
+        type: string
   securitySchemes:
     BearerAuth:
       type: http

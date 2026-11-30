@@ -93,22 +93,9 @@ func (db *PostgresKMSStore) SelectByKeyID(ctx context.Context, keyID string) ([]
 }
 
 func (db *PostgresKMSStore) SelectExistsByID(ctx context.Context, id string) (bool, *models.Key, error) {
-	// ids are stored in lowercase: an id in any other case is the same id, and anything that is not a UUID matches nothing
-	if !chelpers.IsKeyUUID(id) {
-		return false, nil, nil
-	}
-
-	var elem models.Key
-	tx := db.querier.Table(kmsTableName).WithContext(ctx).Where("id = ?", strings.ToLower(id)).Limit(1).Find(&elem)
-	if tx.Error != nil {
-		return false, nil, tx.Error
-	}
-
-	if tx.RowsAffected == 0 {
-		return false, nil, nil
-	}
-
-	return true, &elem, nil
+	// ids are stored in lowercase, so an id in any other case is the same id
+	col := "id"
+	return db.querier.SelectExists(ctx, strings.ToLower(id), &col)
 }
 
 func (db *PostgresKMSStore) SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error) {

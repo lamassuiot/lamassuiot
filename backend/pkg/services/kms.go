@@ -398,22 +398,24 @@ func (svc *KMSServiceBackend) GetKeysByPublicKey(ctx context.Context, input serv
 		return nil, errs.ErrValidateBadRequest
 	}
 
-	copies, err := svc.kmsStorage.SelectByDigest(ctx, digest)
-	if err != nil {
-		lFunc.Errorf("something went wrong while looking up digest '%s' in storage engine: %s", digest, err)
-		return nil, err
-	}
 	if input.EngineID == "" {
+		copies, err := svc.kmsStorage.SelectByDigest(ctx, digest)
+		if err != nil {
+			lFunc.Errorf("something went wrong while looking up digest '%s' in storage engine: %s", digest, err)
+			return nil, err
+		}
 		return copies, nil
 	}
 
-	keys := []*models.Key{}
-	for _, k := range copies {
-		if k.EngineID == input.EngineID {
-			keys = append(keys, k)
-		}
+	key, err := svc.keyOfEngine(ctx, digest, input.EngineID)
+	if err != nil {
+		lFunc.Errorf("something went wrong while looking up digest '%s' in engine '%s': %s", digest, input.EngineID, err)
+		return nil, err
 	}
-	return keys, nil
+	if key == nil {
+		return []*models.Key{}, nil
+	}
+	return []*models.Key{key}, nil
 }
 
 func (svc *KMSServiceBackend) GetKeyStats(ctx context.Context, input services.GetKeyStatsInput) (*models.KeyStats, error) {
@@ -621,16 +623,32 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 
 	engineInstance := *engine
 
-	var publicKey crypto.PublicKey
+	var (
+		publicKey crypto.PublicKey
+		algorithm string
+		size      int
+	)
 	switch k := input.PrivateKey.(type) {
 	case *rsa.PrivateKey:
-		publicKey = &k.PublicKey
+		publicKey, algorithm, size = &k.PublicKey, "RSA", k.N.BitLen()
 	case *ecdsa.PrivateKey:
-		publicKey = &k.PublicKey
+		publicKey, algorithm, size = &k.PublicKey, "ECDSA", k.Params().BitSize
 	default:
 		lFunc.Errorf("unsupported private key type")
 		return nil, errors.New("unsupported private key type")
 	}
+
+	if err := svc.checkKeySpecEngineCompliance(algorithm, size, engineInstance); err != nil {
+		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
+		return nil, err
+	}
+
+	pubBytes, err := x509.MarshalPKIXPublicKey(publicKey)
+	if err != nil {
+		lFunc.Errorf("failed to marshal public key: %s", err)
+		return nil, errors.New("failed to marshal public key")
+	}
+	digest := chelpers.SPKIDigest(pubBytes)
 
 	// The engine stores a public key once: a row of this engine may already carry it. Every engine names an imported
 	// key after its digest, so a row under another name (a key of a CA imported before the KMS, held under its SKI) is
@@ -641,7 +659,7 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	// name, without read or update on it. This is accepted: only who holds the private key gets here, and they can already
 	// sign with it outside Lamassu (RFC-008, section 7).
 	// The errors of the storage and of the engine are logged, not returned: their text can carry hosts, URLs or ARNs.
-	existing, err := svc.rowOfPublicKey(ctx, publicKey, engineID)
+	existing, err := svc.keyOfEngine(ctx, digest, engineID)
 	if err != nil {
 		lFunc.Errorf("could not look up the public key of the imported key: %s", err)
 		return nil, errors.New("could not look up the public key of the imported key")
@@ -662,39 +680,12 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		}
 	}
 
-	var (
-		keyID     string
-		signer    crypto.Signer
-		algorithm string
-		size      int
-	)
-
+	var keyID string
 	switch k := input.PrivateKey.(type) {
 	case *rsa.PrivateKey:
-		size = k.N.BitLen()
-		algorithm = "RSA"
-
-		err = svc.checkKeySpecEngineCompliance(algorithm, size, engineInstance)
-		if err != nil {
-			lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
-			return nil, err
-		}
-
-		keyID, signer, err = engineInstance.ImportRSAPrivateKey(ctx, k)
+		keyID, _, err = engineInstance.ImportRSAPrivateKey(ctx, k)
 	case *ecdsa.PrivateKey:
-		size = k.Params().BitSize
-		algorithm = "ECDSA"
-
-		err = svc.checkKeySpecEngineCompliance(algorithm, size, engineInstance)
-		if err != nil {
-			lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
-			return nil, err
-		}
-
-		keyID, signer, err = engineInstance.ImportECDSAPrivateKey(ctx, k)
-	default:
-		lFunc.Errorf("unsupported private key type")
-		return nil, errors.New("unsupported private key type")
+		keyID, _, err = engineInstance.ImportECDSAPrivateKey(ctx, k)
 	}
 	if err != nil {
 		lFunc.Errorf("failed to import private key: %s", err)
@@ -703,12 +694,6 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 
 	if existing != nil {
 		return svc.addPrivateKeyToRow(ctx, lFunc, existing, input.Name)
-	}
-
-	pubBytes, err := x509.MarshalPKIXPublicKey(signer.Public())
-	if err != nil {
-		lFunc.Errorf("failed to marshal public key: %s", err)
-		return nil, errors.New("failed to marshal public key")
 	}
 
 	pemBlockPub := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubBytes})
@@ -728,6 +713,7 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	kmsKey := models.Key{
 		PKCS11URI:     buildPKCS11ID(engineID, keyID, "private"),
 		KeyID:         keyID,
+		Digest:        digest,
 		EngineID:      engineID,
 		Name:          input.Name,
 		Aliases:       []string{},
@@ -757,12 +743,8 @@ func engineHolds(ctx context.Context, engine cryptoengines.CryptoEngine, keyID s
 	return slices.Contains(ids, keyID), nil
 }
 
-// rowOfPublicKey returns the row of the engine that carries the public key, or nil.
-func (svc *KMSServiceBackend) rowOfPublicKey(ctx context.Context, publicKey crypto.PublicKey, engineID string) (*models.Key, error) {
-	digest, err := chelpers.PublicKeyDigest(publicKey)
-	if err != nil {
-		return nil, err
-	}
+// keyOfEngine returns the key of the engine whose public key has that digest, or nil: an engine stores a public key once.
+func (svc *KMSServiceBackend) keyOfEngine(ctx context.Context, digest, engineID string) (*models.Key, error) {
 	copies, err := svc.kmsStorage.SelectByDigest(ctx, digest)
 	if err != nil {
 		return nil, err
@@ -788,7 +770,6 @@ func (svc *KMSServiceBackend) addPrivateKeyToRow(ctx context.Context, lFunc *log
 		lFunc.Errorf("could not record the private key of key %s of engine %s: %s", row.KeyID, row.EngineID, err)
 		return nil, errors.New("could not record the imported private key")
 	}
-	updated.PKCS11URI = buildPKCS11ID(row.EngineID, row.KeyID, "private")
 	lFunc.Infof("key %s of engine %s now holds the imported private key", row.KeyID, row.EngineID)
 	return updated, nil
 }
