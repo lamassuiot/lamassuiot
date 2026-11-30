@@ -266,8 +266,26 @@ jobs:
       - name: Run Golang Tests with coverage
         id: run
         working-directory: backend
+        env:
+          KMIP_CONFORMANCE_REPORT: ${{ runner.temp }}/kmip-conformance
         run: |
           go tool gotestsum --format github-actions -- $(go list ./... | grep -v '/pkg/assemblers/tests') -coverpkg=./... -timeout 300s -coverprofile coverage.txt -covermode=atomic
+
+      - name: KMIP conformance summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/kmip-conformance/report.md" ]; then
+            cat "$RUNNER_TEMP/kmip-conformance/report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload KMIP conformance report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kmip-conformance-report
+          path: ${{ runner.temp }}/kmip-conformance/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
