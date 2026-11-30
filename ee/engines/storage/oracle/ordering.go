@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 package oracle
 
 import "gorm.io/gorm/clause"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 package migrations
 
 // IssuanceProfiles adds certificate issuance profiles to the Oracle baseline.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 // Package config contains the configuration for the Oracle storage engine.
 package config
 

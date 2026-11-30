@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 package migrations
 
 // BinarySortIndexes indexes the keyset columns that the repositories order and

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 package migrations
 
 // Devices creates devices, their event history and hierarchical groups.

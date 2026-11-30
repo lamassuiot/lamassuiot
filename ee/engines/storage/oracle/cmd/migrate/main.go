@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 // Command migrate installs or upgrades the Oracle storage schema.
 package main
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 package migrations
 
 // CertificateFoundation extends KMSFoundation with certificates, CA records

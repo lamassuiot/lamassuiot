@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 // Package migrations applies versioned Oracle DDL with a durable dirty marker.
 package migrations
 

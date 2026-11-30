@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
 -- +goose Up
 ALTER TABLE policies ADD http_rules JSON;
 

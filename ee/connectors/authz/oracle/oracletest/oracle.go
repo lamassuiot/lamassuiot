@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 // Package oracletest runs the Authz integration tests against Oracle. Import
 // it for its side effect from the test packages that use testutil, and set
 // LAMASSU_TEST_STORAGE_PROVIDER=oracle.

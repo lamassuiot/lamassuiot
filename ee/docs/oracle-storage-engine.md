@@ -1,5 +1,9 @@
 # Oracle storage engine (in development)
 
+> Oracle support is a Lamassu Enterprise feature. Only binaries built with
+> `-tags enterprise` (the `lamassu-<service>-ee` images) include it; the others
+> reject `provider: oracle` with an error that names the enterprise build.
+
 The `oracle` provider uses Oracle Database 26ai and the pure-Go Oracle driver.
 It is under development: JSONPath filters and JSON ordering are not yet at
 PostgreSQL parity. JSONPath scalar comparisons include explicit type checks to
@@ -80,7 +84,7 @@ is interrupted, its row stays at `0` and Authz refuses to start with
 version. To recover:
 
 1. Compare the schema with that version's file in
-   `connectors/authz/pkg/store/oracle_migrations/` to see which statements were
+   `ee/connectors/authz/oracle/migrations/` to see which statements were
    applied.
 2. Either undo those changes and delete the row
    (`DELETE FROM AUTHZ_SCHEMA_MIGRATIONS WHERE version_id = <version> AND is_applied = 0`),
@@ -110,7 +114,7 @@ starting services, apply the migrations with credentials supplied through the en
 export LAMASSU_ORACLE_CONNECT_STRING='dbhost:1521/FREEPDB1'
 export LAMASSU_ORACLE_USERNAME='LAMASSU'
 export LAMASSU_ORACLE_PASSWORD='<secret>'
-go run ./engines/storage/oracle/cmd/migrate
+go run ./ee/engines/storage/oracle/cmd/migrate
 ```
 
 The migrator records a checksum and status for each version and serializes

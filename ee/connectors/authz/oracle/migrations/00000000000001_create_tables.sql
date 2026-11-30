@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
 -- +goose Up
 CREATE TABLE principals (
     id          VARCHAR2(255) PRIMARY KEY,

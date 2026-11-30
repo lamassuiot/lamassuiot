@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 // Package dialect implements the Oracle SQL used by the storage engine.
 // Schema changes are managed by versioned migrations, not GORM AutoMigrate.
 package dialect

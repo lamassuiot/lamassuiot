@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 // Package register enables the Lamassu Enterprise features. The binaries
 // import it from files built only with -tags enterprise, so it is the single
 // place to wire in a new enterprise feature.

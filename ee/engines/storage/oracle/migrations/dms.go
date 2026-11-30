@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 package migrations
 
 // DMS creates the device-management-system configuration table.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 package migrations
 
 // KMSFoundation is the first part of the Oracle baseline. It is not a complete

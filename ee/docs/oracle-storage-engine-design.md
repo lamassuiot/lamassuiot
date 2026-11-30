@@ -6,7 +6,7 @@
 ## 1. Objetivo y alcance
 
 Implementar un proveedor `oracle` que cumpla las interfaces existentes de
-[StorageEngine](../core/pkg/engines/storage/engine.go) y preserve el comportamiento
+[StorageEngine](../../core/pkg/engines/storage/engine.go) y preserve el comportamiento
 observable del proveedor PostgreSQL: operaciones, errores, filtros, ordenación,
 paginación, integridad y autorización.
 
@@ -80,7 +80,7 @@ Se observaron además estas limitaciones:
 ### Estructura propuesta
 
 ```text
-engines/storage/oracle/
+ee/engines/storage/oracle/
 ├── engine.go                 # Registro y construcción del engine
 ├── config/config.go          # Configuración Oracle
 ├── connection.go             # Pool, GORM, plugins y observabilidad
@@ -111,7 +111,7 @@ cada dialecto permanecerán separados.
 ### Registro
 
 Añadir `config.Oracle`, registrar el builder mediante el mecanismo existente y
-añadir el registro en [backend/pkg/storage/builder](../backend/pkg/storage/builder).
+añadir el registro en [backend/pkg/storage/builder](../../backend/pkg/storage/builder).
 Los servicios seguirán dependiendo de las interfaces de `core`, no de Oracle.
 
 La selección de PostgreSQL permanecerá sin cambios. Oracle será una
@@ -176,7 +176,7 @@ colisiones de nombres y el SQL generado por autorización antes de confirmarlo.
 Las relaciones actuales atraviesan dominios:
 
 - Certificados referencian claves KMS.
-- La vista [certificates_view](../engines/storage/postgres/migrations/ca/20261104130000_certificates_view.sql)
+- La vista [certificates_view](../../engines/storage/postgres/migrations/ca/20261104130000_certificates_view.sql)
   deriva `has_private_key` mediante KMS.
 - Los ajustes de CRL (`crl_settings`) de VA referencian el certificado firmante
   y, mientras están `ACTIVE`, retienen su clave KMS.
@@ -207,7 +207,7 @@ equivalente. Este es un criterio de paridad, no un detalle cosmético.
 ### Query builder
 
 La implementación Oracle debe conservar el comportamiento de
-[DBQuerier](../engines/storage/postgres/utils.go), pero generar SQL Oracle:
+[DBQuerier](../../engines/storage/postgres/utils.go), pero generar SQL Oracle:
 
 - CRUD con contexto y propagación de errores.
 - `Count` con los mismos filtros y restricciones que los listados.
@@ -237,7 +237,7 @@ expresiones y probar los resultados contra PostgreSQL. Rechazar permanentemente
 un subconjunto que hoy funciona sería una reducción funcional y requeriría una
 decisión explícita.
 
-Para ordenación, [ParseSortJsonPath](../core/pkg/resources/jsonpath.go) ya
+Para ordenación, [ParseSortJsonPath](../../core/pkg/resources/jsonpath.go) ya
 define un subconjunto más limitado. Puede reutilizarse la validación, pero la
 generación debe preservar también índices de arrays, `last`, tipos, fechas y
 orden de nulos.
@@ -253,7 +253,7 @@ Mantener el contrato actual:
   modificar filas durante el procesamiento.
 
 Los bookmarks actuales se construyen en
-[utils.go](../engines/storage/postgres/utils.go). Se propone conservar su
+[utils.go](../../engines/storage/postgres/utils.go). Se propone conservar su
 formato y verificar la compatibilidad con bookmarks PostgreSQL existentes. Eso
 no garantiza resultados idénticos si la base cambia entre páginas o si las
 colaciones difieren: hay que probar ambas condiciones y documentar los límites.
@@ -262,8 +262,8 @@ colaciones difieren: hay que probar ambas condiciones y documentar los límites.
 
 ### Certificados y KMS
 
-[CertificatesRepo](../core/pkg/engines/storage/ca.go) y
-[KMSKeysRepo](../core/pkg/engines/storage/kms.go) exigen, entre otros:
+[CertificatesRepo](../../core/pkg/engines/storage/ca.go) y
+[KMSKeysRepo](../../core/pkg/engines/storage/kms.go) exigen, entre otros:
 
 - Rechazar un certificado que referencia una clave inexistente.
 - Impedir borrar una clave usada por un certificado.
@@ -288,7 +288,7 @@ atomicidad distribuida que no existe.
 
 - Recorrido de ancestros y prevención de ciclos en grupos: traducir las
   consultas recursivas de
-  [device_groups.go](../engines/storage/postgres/device_groups.go), con pruebas
+  [device_groups.go](../../engines/storage/postgres/device_groups.go), con pruebas
   de jerarquías y concurrencia.
 - Preservar el borrado en cascada de eventos de dispositivos.
 - Reproducir la protección del certificado firmante de CRL y la retención de
@@ -300,9 +300,9 @@ atomicidad distribuida que no existe.
 ## 7. Autorización
 
 No basta con registrar el plugin GORM. El
-[plugin de autorización](../connectors/authz/sdk/gorm/plugin.go) inyecta SQL
+[plugin de autorización](../../connectors/authz/sdk/gorm/plugin.go) inyecta SQL
 generado en el contexto, y el
-[assembler de Authz](../connectors/authz/pkg/api/assembler.go) contiene
+[assembler de Authz](../../connectors/authz/pkg/api/assembler.go) contiene
 conexiones específicas PostgreSQL.
 
 Por ello hay dos trabajos diferentes:
@@ -372,7 +372,7 @@ PostgreSQL y Oracle:
 
 ### CI
 
-Añadir un job específico al [workflow de pruebas](../.github/workflows/ci-test.yaml),
+Añadir un job específico al [workflow de pruebas](../../.github/workflows/ci-test.yaml),
 con una imagen FreeOracle fijada por versión y preferiblemente por digest.
 Esperar al healthcheck, ejecutar las pruebas de contrato y limpiar el
 contenedor. Mantener PostgreSQL en CI para detectar regresiones por cualquier

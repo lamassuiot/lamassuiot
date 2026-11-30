@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-Lamassu-Enterprise
+
 package oracle
 
 import (
@@ -140,7 +142,7 @@ func upOracle(ctx context.Context, db *sql.DB, provider *goose.Provider, limit i
 	if version, err := interruptedOracleMigration(ctx, db); err != nil {
 		return nil, fmt.Errorf("check Authz Oracle migrations: %w", err)
 	} else if version != 0 {
-		return nil, fmt.Errorf("%w: version %d is recorded as started in %s; see docs/oracle-storage-engine.md", ErrInterruptedMigration, version, oracleVersionTable)
+		return nil, fmt.Errorf("%w: version %d is recorded as started in %s; see ee/docs/oracle-storage-engine.md", ErrInterruptedMigration, version, oracleVersionTable)
 	}
 	var results []*goose.MigrationResult
 	for {
