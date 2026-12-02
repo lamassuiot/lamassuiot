@@ -9,6 +9,7 @@ const DMSManagerSource = "service/ra"
 const DeviceManagerSource = "service/devmanager"
 const VASource = "service/va"
 const AlertsSource = "service/alerts"
+const TenantManagerSource = "service/tenantmanager"
 
 type UpdateModel[E any] struct {
 	Previous E `json:"previous"`

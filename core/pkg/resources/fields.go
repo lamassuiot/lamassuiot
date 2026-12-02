@@ -96,3 +96,8 @@ var AlertFilterableFields = map[string]FilterFieldType{
 	"seen_at":    DateFilterFieldType,
 	"counter":    NumberFilterFieldType,
 }
+
+var TenantFilterableFields = map[string]FilterFieldType{
+	"name":   StringFilterFieldType,
+	"status": EnumFilterFieldType,
+}
