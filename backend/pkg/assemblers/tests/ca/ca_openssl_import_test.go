@@ -52,14 +52,15 @@ func TestOpenSSLCAImportedWithItsKey(t *testing.T) {
 
 	ca, err := caSDK.ImportCA(ctx, services.ImportCAInput{ProfileID: profile.ID, Key: caKey, CACertificate: (*models.X509Certificate)(caCert)})
 	require.NoError(t, err)
-	require.Equal(t, opensslCAKeyID, ca.Certificate.KeyID)
+	require.Equal(t, opensslCAKeyID, keyDigest(t, ca.Certificate.KeyID))
 	requireKeyInUse(t, &ca.Certificate)
 
 	requireIssues(t, ca.ID, profile.ID, caCert)
 
 	key, err := caSDK.GetCertificateKey(ctx, services.GetCertificateKeyInput{SerialNumber: ca.Certificate.SerialNumber})
 	require.NoError(t, err)
-	require.Equal(t, opensslCAKeyID, key.KeyID)
+	require.Equal(t, opensslCAKeyID, key.Digest)
+	require.Equal(t, ca.Certificate.KeyID, key.ID)
 
 	revokeCA(t, serverTest.CA.Service, ca.ID)
 	require.NoError(t, caSDK.DeleteCA(ctx, services.DeleteCAInput{CAID: ca.ID}))
@@ -79,7 +80,7 @@ func TestOpenSSLCAImportedWithoutItsKeyFindsItInTheKMS(t *testing.T) {
 	ca, err := serverTest.CA.HttpCASDK.ImportCA(ctx, services.ImportCAInput{ProfileID: profile.ID, CACertificate: (*models.X509Certificate)(caCert)})
 	require.NoError(t, err)
 	require.Equal(t, models.CertificateTypeManaged, ca.Certificate.Type)
-	require.Equal(t, opensslCAKeyID, ca.Certificate.KeyID)
+	require.Equal(t, opensslCAKeyID, keyDigest(t, ca.Certificate.KeyID))
 	requireKeyInUse(t, &ca.Certificate)
 
 	requireIssues(t, ca.ID, profile.ID, caCert)

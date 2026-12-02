@@ -501,7 +501,7 @@ func (svc *CAServiceBackend) ImportCA(ctx context.Context, input services.Import
 
 	engineID, keyID := "", ""
 	if key != nil {
-		engineID, keyID = key.EngineID, key.KeyID
+		engineID, keyID = key.EngineID, key.ID
 	}
 
 	// The expiration monitor only looks at certificates that are not expired yet, so one that is already expired is
@@ -565,7 +565,7 @@ func (svc *CAServiceBackend) ImportCA(ctx context.Context, input services.Import
 		// The key holds the certificate's public key, so this import links it; a row that already has one keeps it.
 		if key != nil {
 			if storedCertificate.KeyID == "" {
-				storedCertificate.EngineID, storedCertificate.KeyID = key.EngineID, key.KeyID
+				storedCertificate.EngineID, storedCertificate.KeyID = key.EngineID, key.ID
 			} else if storedCertificate.EngineID != key.EngineID {
 				lFunc.Warnf("certificate %s already uses its key in crypto engine %s; the copy in %s is not used", caCertSN, storedCertificate.EngineID, key.EngineID)
 			}
@@ -792,10 +792,11 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 	var akid string
 	// Check if CA is Root (self-signed) or Subordinate (signed by another CA). Non self-signed/root CAs require a parent CA
 	if input.ParentID == "" {
-		akid = key.KeyID
+		// The SKI of a root CA is the digest of its public key: the engine's reference to the key is opaque (C2).
+		akid = key.Digest
 
 		// Root CA. Root CAs can be generate directly
-		ca, err = engine.CreateRootCA(ctx, signer, key.KeyID, caID, input.Subject, input.CAExpiration, *caIssuanceProfile)
+		ca, err = engine.CreateRootCA(ctx, signer, key.Digest, caID, input.Subject, input.CAExpiration, *caIssuanceProfile)
 		if err != nil {
 			lFunc.Errorf("could not create CA %s certificate: %s", input.Subject.CommonName, err)
 			return nil, err
@@ -881,7 +882,7 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 	if certificate == nil {
 		// Root creation signs directly with the new CA's key.
 		certificate, err = svc.certStorage.Insert(ctx, &models.Certificate{
-			SubjectKeyID:   key.KeyID,
+			SubjectKeyID:   key.Digest,
 			AuthorityKeyID: akid,
 			Certificate:    (*models.X509Certificate)(ca),
 			Extensions:     certificateExtensionsFromX509(ca),
@@ -901,7 +902,7 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 			Metadata:            map[string]any{},
 			Type:                models.CertificateTypeManaged,
 			EngineID:            key.EngineID,
-			KeyID:               key.KeyID,
+			KeyID:               key.ID,
 			IsCA:                true,
 		})
 		if err != nil {
@@ -1485,7 +1486,7 @@ func (svc *CAServiceBackend) deleteCAPrivateKey(ctx context.Context, ca *models.
 	}
 
 	// Only the copy held by this CA's engine, not every engine's copy of the same key.
-	key, err := findCertificateKey(ctx, svc.kmsService, ca.Certificate.Certificate.PublicKey, ca.Certificate.EngineID, ca.Certificate.KeyID)
+	key, err := certificateKey(ctx, svc.kmsService, ca.Certificate.Certificate.PublicKey, ca.Certificate.EngineID, ca.Certificate.KeyID)
 	if err != nil {
 		lFunc.Warnf("could not find the private key of CA %s in crypto engine %s: %s", ca.ID, ca.Certificate.EngineID, err)
 		return
@@ -1645,7 +1646,7 @@ func (svc *CAServiceBackend) ReissueCA(ctx context.Context, input services.Reiss
 		Type:             ca.Certificate.Type,
 		EngineID:         subjectKey.EngineID,
 		// A reissued certificate keeps the CA's key.
-		KeyID: subjectKey.KeyID,
+		KeyID: subjectKey.ID,
 		IsCA:  true,
 	}
 
@@ -1842,7 +1843,7 @@ func (svc *CAServiceBackend) signCertificate(ctx context.Context, input services
 	}
 	if subjectKey != nil {
 		certType = models.CertificateTypeManaged
-		engineID, keyID = subjectKey.EngineID, subjectKey.KeyID
+		engineID, keyID = subjectKey.EngineID, subjectKey.ID
 	}
 
 	cert := models.Certificate{
@@ -1989,16 +1990,17 @@ func (svc *CAServiceBackend) GetCertificateKey(ctx context.Context, input servic
 		return nil, errs.ErrKeyNotFound
 	}
 
-	key, err := findCertificateKey(ctx, svc.kmsService, cert.Certificate.PublicKey, cert.EngineID, cert.KeyID)
+	key, err := certificateKey(ctx, svc.kmsService, cert.Certificate.PublicKey, cert.EngineID, cert.KeyID)
 	if err != nil {
 		lFunc.Infof("could not find the key of certificate %s in crypto engine %s: %s", input.SerialNumber, cert.EngineID, err)
 		return nil, err
 	}
 
 	return &models.CertificateKey{
-		KeyID:     key.KeyID,
+		ID:        key.ID,
+		Digest:    key.Digest,
 		EngineID:  key.EngineID,
-		PKCS11URI: kmsKeyIdentifier(key),
+		PKCS11URI: key.PKCS11URI,
 		Algorithm: key.Algorithm,
 		Size:      key.Size,
 		PublicKey: key.PublicKey,

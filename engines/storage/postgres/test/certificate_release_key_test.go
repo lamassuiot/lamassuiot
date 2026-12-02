@@ -39,11 +39,11 @@ func TestCertificateStoreReleaseKey(t *testing.T) {
 	}
 	_, stored, err := certStore.SelectExistsBySerialNumber(ctx, kept.SerialNumber)
 	require.NoError(t, err)
-	assert.Equal(t, "shared", stored.KeyID)
-	require.ErrorIs(t, kmsStore.Delete(ctx, "shared", "e1"), errs.ErrKeyInUse, "a certificate still references the key")
+	assert.Equal(t, testKeyID("e1", "shared"), stored.KeyID)
+	require.ErrorIs(t, deleteTestKey(kmsStore, "e1", "shared"), errs.ErrKeyInUse, "a certificate still references the key")
 
 	require.NoError(t, certStore.ReleaseKey(ctx, []string{kept.SerialNumber}))
-	require.NoError(t, kmsStore.Delete(ctx, "shared", "e1"))
+	require.NoError(t, deleteTestKey(kmsStore, "e1", "shared"))
 
 	require.NoError(t, certStore.ReleaseKey(ctx, nil), "releasing no certificate does nothing")
 }

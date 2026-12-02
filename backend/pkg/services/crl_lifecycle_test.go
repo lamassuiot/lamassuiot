@@ -70,7 +70,6 @@ func TestFinalizeCRLSettingsIssuesTheFinalCRL(t *testing.T) {
 	require.NotNil(t, finalCRL, "the final CRL issued by the call is returned, so that it can be announced")
 	require.Equal(t, "1", finalCRL.Number.String())
 	require.Equal(t, []int64{1001}, serials(finalCRL))
-	require.Nil(t, got.SignerEngineID)
 	require.Nil(t, got.SignerKeyID)
 	require.Equal(t, ca.Certificate.SerialNumber, got.Options.SignerSerialNumber)
 
@@ -270,7 +269,6 @@ func TestCRLSettingsSignerKey(t *testing.T) {
 		_, err := f.svc.InitCRLSettings(ctx, "ca-a")
 		require.NoError(t, err)
 		row := f.repo.rows["ca-a"]
-		require.Equal(t, "engine", deref(row.SignerEngineID))
 		require.Equal(t, "key", deref(row.SignerKeyID))
 	})
 
@@ -286,7 +284,6 @@ func TestCRLSettingsSignerKey(t *testing.T) {
 		_, err := f.svc.UpdateCRLSettings(ctx, coreservices.UpdateCRLSettingsInput{CAID: "ca-a", Options: opts})
 		require.NoError(t, err)
 		row := f.repo.rows["ca-a"]
-		require.Equal(t, "engine2", deref(row.SignerEngineID))
 		require.Equal(t, "key2", deref(row.SignerKeyID))
 	})
 

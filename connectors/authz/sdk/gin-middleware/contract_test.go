@@ -10,10 +10,23 @@ import (
 
 	"github.com/gin-gonic/gin"
 	authzschemas "github.com/lamassuiot/lamassuiot/v4/connectors/authz"
+	authzengine "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/engine"
 	authzsdk "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// compositeKeySchemas is the PKI registry plus an entity with a composite primary key, which no PKI entity has since
+// KMS keys are addressed by their id alone (C2).
+func compositeKeySchemas(t *testing.T) *authzengine.SchemaRegistry {
+	t.Helper()
+	schemas, err := authzschemas.PKISchemas()
+	require.NoError(t, err)
+	require.NoError(t, schemas.LoadJSON([]byte(`[{"entity_type": "engine_key", "table_name": "engine_keys", "schema_name": "kms",
+		"primary_key": ["key_id", "engine_id"], "atomic_actions": ["read"], "global_actions": ["create"], "relations": [],
+		"filterable": [{"column": "key_id", "type": "string"}, {"column": "engine_id", "type": "string"}]}]`), "pki"))
+	return schemas
+}
 
 func certificateMiddleware(t *testing.T, engine *fakeEngine) *AuthzMiddleware {
 	t.Helper()
@@ -184,9 +197,8 @@ func TestResourcePermissionRejectsInvalidBindingsBeforeServing(t *testing.T) {
 }
 
 func TestResourcePermissionRejectsDuplicateParamBindingsForCompositeKeys(t *testing.T) {
-	schemas, err := authzschemas.PKISchemas()
-	require.NoError(t, err)
-	mw := MustNewAuthzMiddleware(&fakeEngine{}, schemas, "pki", "kms", "kms_key", testLogger())
+	schemas := compositeKeySchemas(t)
+	mw := MustNewAuthzMiddleware(&fakeEngine{}, schemas, "pki", "kms", "engine_key", testLogger())
 	require.Len(t, mw.definition.PrimaryKeys, 2)
 	assert.PanicsWithValue(t,
 		fmt.Sprintf("authz path parameter %q is bound to both primary keys %q and %q", "id", mw.definition.PrimaryKeys[0], mw.definition.PrimaryKeys[1]),
@@ -324,9 +336,8 @@ func TestCustomResourcePermissionChecksCompositeKeysBeforeAuthorization(t *testi
 		t.Run(test.name, func(t *testing.T) {
 			router := testRouterWithAuthzInputs()
 			engine := &recordingCreateEngine{authorized: test.allowed}
-			schemas, err := authzschemas.PKISchemas()
-			require.NoError(t, err)
-			mw := MustNewAuthzMiddleware(engine, schemas, "pki", "kms", "kms_key", testLogger())
+			schemas := compositeKeySchemas(t)
+			mw := MustNewAuthzMiddleware(engine, schemas, "pki", "kms", "engine_key", testLogger())
 			contract := NewContractRouter(router.Group("/api/kms/v1"))
 			called := false
 			permission := mw.ResourceCustom("read", "id", func(c *gin.Context) map[string]string {
@@ -590,7 +601,7 @@ func TestContractBindsResourcesToCatchAllParameters(t *testing.T) {
 	require.NoError(t, err)
 	mw := MustNewAuthzMiddleware(engine, schemas, "pki", "kms", "kms_key", testLogger())
 	contract := NewContractRouter(router.Group("/api/kms/v1"))
-	key := map[string]string{"key_id": "key-1", "engine_id": "engine-2"}
+	key := map[string]string{"id": "key-1"}
 	permission := mw.ResourceCustom("read", "uri", func(c *gin.Context) map[string]string {
 		assert.Equal(t, "/pkcs11/token/key-1", c.Param("uri"))
 		return key

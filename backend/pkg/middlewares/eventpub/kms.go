@@ -50,7 +50,7 @@ func (mw KMSEventPublisher) CreateKey(ctx context.Context, input services.Create
 
 	defer func() {
 		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("kms/%s", output.KeyID))
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("kms/%s", output.ID))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
@@ -64,7 +64,7 @@ func (mw KMSEventPublisher) ImportKey(ctx context.Context, input services.Import
 
 	defer func() {
 		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("kms/%s", output.KeyID))
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("kms/%s", output.ID))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
@@ -34,11 +35,14 @@ func kmipAlgorithm(algorithm string) (kmip.CryptographicAlgorithm, bool) {
 // keyRef is the reference the engine of a stored private key knows it by.
 func keyRef(key *models.Key) cryptoengines.KeyRef {
 	alg, _ := kmipAlgorithm(key.Algorithm)
-	return cryptoengines.KeyRef{KeyID: key.KeyID, ObjectType: kmip.PrivateKey, Algorithm: alg, Length: key.Size}
+	return cryptoengines.KeyRef{ID: key.ID, EngineKeyID: key.EngineKeyID, ObjectType: kmip.PrivateKey, Algorithm: alg, Length: key.Size}
 }
 
-// loadSigner loads the private key of key from its engine.
+// loadSigner loads the private key of key from its engine. A key with the public key only has none.
 func (svc *KMSServiceBackend) loadSigner(ctx context.Context, key *models.Key) (cryptoengines.Signer, error) {
+	if !key.HasPrivateKey {
+		return nil, fmt.Errorf("%w: key %s has no private key", errs.ErrKeyNotFound, key.ID)
+	}
 	backend, ok := svc.backends[key.EngineID]
 	if !ok {
 		return nil, errors.New("engine not found")
@@ -145,7 +149,7 @@ func (svc *KMSServiceBackend) VerifySignature(ctx context.Context, input service
 
 	publicKey, err := parseStoredPublicKey(op.Key.PublicKey)
 	if err != nil {
-		lFunc.Errorf("could not parse the stored public key of key %s: %s", op.Key.KeyID, err)
+		lFunc.Errorf("could not parse the stored public key of key %s: %s", op.Key.ID, err)
 		return nil, errors.New("could not read the public key")
 	}
 

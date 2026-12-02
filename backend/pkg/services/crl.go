@@ -215,8 +215,7 @@ func (svc CRLServiceBackend) InitCRLSettings(ctx context.Context, caID string) (
 			RegenerateOnRevoke: true,
 			SignerSerialNumber: ca.Certificate.SerialNumber,
 		},
-		SignerEngineID: &ca.Certificate.EngineID,
-		SignerKeyID:    &ca.Certificate.KeyID,
+		SignerKeyID: &ca.Certificate.KeyID,
 		LatestCRL: models.LatestCRLMeta{
 			Version:   models.BigInt{Int: big.NewInt(0)},
 			ValidFrom: time.Now(),
@@ -436,7 +435,7 @@ func (svc CRLServiceBackend) UpdateCRLSettings(ctx context.Context, input servic
 	}
 
 	// A signer that is kept is not checked again: an unrelated edit must not fail because of it (#841).
-	signerKey := models.CRLSignerKey{EngineID: deref(settings.SignerEngineID), KeyID: deref(settings.SignerKeyID)}
+	signerKey := models.CRLSignerKey{KeyID: deref(settings.SignerKeyID)}
 	if input.Options.SignerSerialNumber != settings.Options.SignerSerialNumber {
 		_, signer, err := svc.crlIssuer(ctx, input.CAID, input.Options.SignerSerialNumber)
 		if err != nil {
@@ -446,7 +445,7 @@ func (svc CRLServiceBackend) UpdateCRLSettings(ctx context.Context, input servic
 		if signer.KeyID == "" {
 			return nil, errs.ErrValidateBadRequest
 		}
-		signerKey = models.CRLSignerKey{EngineID: signer.EngineID, KeyID: signer.KeyID}
+		signerKey = models.CRLSignerKey{KeyID: signer.KeyID}
 	}
 
 	return svc.vaRepo.UpdateOptions(ctx, input.CAID, input.Options, signerKey)

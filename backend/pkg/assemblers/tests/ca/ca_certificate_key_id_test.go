@@ -66,10 +66,10 @@ func TestCertificatesRecordTheirKMSKey(t *testing.T) {
 	// requireStoredKeyID checks both the API response and what was stored.
 	requireStoredKeyID := func(t *testing.T, want string, got *models.Certificate) {
 		t.Helper()
-		require.Equal(t, want, got.KeyID)
+		require.Equal(t, want, keyDigest(t, got.KeyID))
 		stored, err := caSvc.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{SerialNumber: got.SerialNumber})
 		require.NoError(t, err)
-		require.Equal(t, want, stored.KeyID)
+		require.Equal(t, got.KeyID, stored.KeyID)
 	}
 
 	t.Run("CA created with a generated key", func(t *testing.T) {

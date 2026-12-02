@@ -98,8 +98,7 @@ func TestDeviceExhaustiveRun(t *testing.T) {
 	})
 }
 
-// KMS keys have no single-column primary key: the same key_id can live in
-// several engines, so batches must advance on (key_id, engine_id).
+// Exhaustive runs over the keys visit each key once (the view orders pages by id).
 func TestKMSExhaustiveRun(t *testing.T) {
 	cfg, suite := BeforeSuite([]string{postgres.KMS_SCHEMA}, false)
 	defer suite.AfterSuite()
@@ -115,17 +114,19 @@ func TestKMSExhaustiveRun(t *testing.T) {
 	for _, keyID := range []string{"key-a", "key-b", "key-c"} {
 		for _, engineID := range []string{"engine-1", "engine-2", "engine-3"} {
 			_, err := store.Insert(ctx, &models.Key{
-				KeyID:      keyID,
-				EngineID:   engineID,
-				Name:       keyID + "@" + engineID,
-				Algorithm:  "RSA",
-				Size:       2048,
-				PublicKey:  "pub",
-				Digest:     fakeDigest(keyID),
-				CreationTS: time.Now().UTC().Truncate(time.Second),
-				Aliases:    []string{},
-				Tags:       []string{},
-				Metadata:   map[string]any{},
+				ID:            testKeyID(engineID, keyID),
+				EngineID:      engineID,
+				EngineKeyID:   keyID,
+				Name:          keyID + "@" + engineID,
+				Algorithm:     "RSA",
+				Size:          2048,
+				PublicKey:     "pub",
+				Digest:        fakeDigest(keyID),
+				HasPrivateKey: true,
+				CreationTS:    time.Now().UTC().Truncate(time.Second),
+				Aliases:       []string{},
+				Tags:          []string{},
+				Metadata:      map[string]any{},
 			})
 			require.NoError(t, err)
 			want[keyID+"@"+engineID] = true
@@ -137,7 +138,7 @@ func TestKMSExhaustiveRun(t *testing.T) {
 		ExhaustiveRun: true,
 		QueryParams:   &resources.QueryParameters{PageSize: 2},
 		ApplyFunc: func(k models.Key) {
-			id := k.KeyID + "@" + k.EngineID
+			id := k.EngineKeyID + "@" + k.EngineID
 			assert.False(t, got[id], "key %s visited twice", id)
 			got[id] = true
 		},

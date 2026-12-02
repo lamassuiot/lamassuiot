@@ -49,7 +49,8 @@ func TestKeyIdentifiers(t *testing.T) {
 		}
 		require.NotEqual(t, copies["filesystem-1"].ID, copies["vault-1"].ID, "each copy has its own id")
 		require.True(t, helpers.IsKeyUUID(single.ID))
-		require.Equal(t, single.KeyID, single.Digest, "a key created by the KMS is named by its digest")
+		require.True(t, helpers.IsKeyDigest(single.Digest), "a key created by the KMS has the digest of its public key")
+		require.Equal(t, "pkcs11:token-id=filesystem-1;id="+single.ID+";type=private", single.PKCS11URI, "its PKCS#11 URI carries its id")
 	})
 
 	t.Run("id and digest can be filtered like any other field", func(t *testing.T) {

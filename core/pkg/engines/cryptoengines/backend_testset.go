@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"fmt"
 	"testing"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
@@ -46,22 +47,42 @@ func publicKeyDigest(t *testing.T, pub crypto.PublicKey) string {
 	return hex.EncodeToString(digest[:])
 }
 
+// testObjectID returns a fresh random UUID v4, as the KMS assigns one to every object.
+func testObjectID(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 16)
+	_, err := rand.Read(b)
+	require.NoError(t, err)
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
 func generateSigner(t *testing.T, b Backend, alg kmip.CryptographicAlgorithm, length int) Signer {
 	t.Helper()
-	h, err := b.Generate(context.Background(), GenerateSpec{ObjectType: kmip.PrivateKey, Algorithm: alg, Length: length})
+	h, err := b.Generate(context.Background(), GenerateSpec{ID: testObjectID(t), ObjectType: kmip.PrivateKey, Algorithm: alg, Length: length})
 	require.NoError(t, err)
 	signer, ok := h.(Signer)
 	require.True(t, ok, "a private key handle must be a Signer")
 	return signer
 }
 
-// A generated key without a chosen KeyID is named after the SHA-256 of its public key.
+// A generated key keeps the id the KMS gave it and comes back with the backend's own reference, which loads it.
 func backendTestGenerate(alg kmip.CryptographicAlgorithm, length int) func(t *testing.T, b Backend) {
 	return func(t *testing.T, b Backend) {
-		signer := generateSigner(t, b, alg, length)
-		assert.Equal(t, KeyRef{KeyID: publicKeyDigest(t, signer.Public()), ObjectType: kmip.PrivateKey, Algorithm: alg, Length: length}, signer.Ref())
+		id := testObjectID(t)
+		h, err := b.Generate(context.Background(), GenerateSpec{ID: id, ObjectType: kmip.PrivateKey, Algorithm: alg, Length: length})
+		require.NoError(t, err)
+		signer, ok := h.(Signer)
+		require.True(t, ok, "a private key handle must be a Signer")
+		ref := signer.Ref()
+		assert.Equal(t, id, ref.ID)
+		assert.NotEmpty(t, ref.EngineKeyID)
+		assert.Equal(t, kmip.PrivateKey, ref.ObjectType)
+		assert.Equal(t, alg, ref.Algorithm)
+		assert.Equal(t, length, ref.Length)
 
-		loaded, err := b.Load(context.Background(), signer.Ref())
+		loaded, err := b.Load(context.Background(), KeyRef{ID: id, EngineKeyID: ref.EngineKeyID, ObjectType: kmip.PrivateKey, Algorithm: alg, Length: length})
 		require.NoError(t, err)
 		assert.Equal(t, signer.Public(), loaded.(Signer).Public())
 	}
@@ -71,9 +92,13 @@ func backendTestImportECDSA(t *testing.T, b Backend) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 
-	h, err := b.Import(context.Background(), ImportSpec{ObjectType: kmip.PrivateKey, Private: key})
+	id := testObjectID(t)
+	h, err := b.Import(context.Background(), ImportSpec{ID: id, ObjectType: kmip.PrivateKey, Private: key})
 	require.NoError(t, err)
-	assert.Equal(t, KeyRef{KeyID: publicKeyDigest(t, &key.PublicKey), ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256}, h.Ref())
+	assert.Equal(t, id, h.Ref().ID)
+	assert.NotEmpty(t, h.Ref().EngineKeyID)
+	assert.Equal(t, kmip.ECDSA, h.Ref().Algorithm)
+	assert.Equal(t, 256, h.Ref().Length)
 	assert.True(t, key.PublicKey.Equal(h.(Signer).Public()))
 }
 
@@ -112,7 +137,7 @@ func backendTestDestroy(t *testing.T, b Backend) {
 }
 
 func backendTestLoadUnknown(t *testing.T, b Backend) {
-	_, err := b.Load(context.Background(), KeyRef{KeyID: "0000000000000000000000000000000000000000000000000000000000000000", ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256})
+	_, err := b.Load(context.Background(), KeyRef{ID: testObjectID(t), EngineKeyID: "0000000000000000000000000000000000000000000000000000000000000000", ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256})
 	assert.Error(t, err)
 }
 

@@ -42,10 +42,8 @@ func TestCertificateViewSelect(t *testing.T) {
 	})
 
 	t.Run("ReferencedKeyWithoutPrivateKey", func(t *testing.T) {
-		_, err := kmsStore.Insert(context.Background(), &models.Key{
-			KeyID: "key-pub", EngineID: "engine-a", Name: "key-pub", Algorithm: "ECDSA", Size: 256,
-			PublicKey: "pub-key-pub", Digest: fakeDigest("key-pub"), HasPrivateKey: false, Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{},
-		})
+		insertTestPublicKey(t, kmsStore, "engine-a", "key-pub")
+		var err error
 		require.NoError(t, err)
 		cert := newTestCertificate(t, 102, "engine-a", "key-pub")
 		_, err = certStore.Insert(context.Background(), cert)
@@ -98,10 +96,8 @@ func TestCertificateViewFilterAndCount(t *testing.T) {
 	_, kmsStore, certStore := newKMSAndCertStores(t)
 
 	insertTestKey(t, kmsStore, "engine-a", "key-priv")
-	_, err := kmsStore.Insert(context.Background(), &models.Key{
-		KeyID: "key-pub", EngineID: "engine-a", Name: "key-pub", Algorithm: "ECDSA", Size: 256,
-		PublicKey: "pub-key-pub", Digest: fakeDigest("key-pub"), HasPrivateKey: false, Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{},
-	})
+	insertTestPublicKey(t, kmsStore, "engine-a", "key-pub")
+	var err error
 	require.NoError(t, err)
 
 	privCert := newTestCertificate(t, 301, "engine-a", "key-priv")
@@ -239,7 +235,8 @@ func TestCertificateWriteResponsesMatchView(t *testing.T) {
 	_, kms, certs := newKMSAndCertStores(t)
 	ctx := context.Background()
 	insertTestKey(t, kms, "engine", "private")
-	_, err := kms.Insert(ctx, &models.Key{KeyID: "public", EngineID: "engine", PublicKey: "public", Digest: fakeDigest("public"), HasPrivateKey: false})
+	insertTestPublicKey(t, kms, "engine", "public")
+	var err error
 	require.NoError(t, err)
 	for i, tc := range []struct {
 		name, engine, key string

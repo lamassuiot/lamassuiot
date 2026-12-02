@@ -33,9 +33,9 @@ func TestCertificateSignerResolvesTheCertificateKey(t *testing.T) {
 
 	// A CA certificate whose SKI is not the digest of its key, with the key in filesystem-1.
 	x509Cert, key := selfSignedCAWithForeignSKI(t, "signer-foreign-ski")
-	_, err := serverTest.KMS.Service.ImportKey(ctx, services.ImportKeyInput{PrivateKey: key, EngineID: "filesystem-1", Name: "signer-foreign-ski"})
+	imported, err := serverTest.KMS.Service.ImportKey(ctx, services.ImportKeyInput{PrivateKey: key, EngineID: "filesystem-1", Name: "signer-foreign-ski"})
 	require.NoError(t, err)
-	keyID := kmsKeyIDOf(t, &key.PublicKey)
+	keyID := imported.ID // a certificate references its key by id (C2)
 
 	t.Run("certificate with key_id signs with that key", func(t *testing.T) {
 		digest, signature, err := signWith(t, &models.Certificate{Certificate: (*models.X509Certificate)(x509Cert), EngineID: "filesystem-1", KeyID: keyID})
@@ -49,9 +49,11 @@ func TestCertificateSignerResolvesTheCertificateKey(t *testing.T) {
 		require.True(t, ecdsa.VerifyASN1(&key.PublicKey, digest, signature))
 	})
 
-	t.Run("key_id in an engine that does not hold it is not found", func(t *testing.T) {
-		_, _, err := signWith(t, &models.Certificate{Certificate: (*models.X509Certificate)(x509Cert), EngineID: "vault-1", KeyID: keyID})
-		require.ErrorIs(t, err, errs.ErrKeyNotFound)
+	t.Run("a key id that no longer names a key falls back to the public key", func(t *testing.T) {
+		// as the id of the public half of a pair completed by importing its private key (C2 decision 12)
+		digest, signature, err := signWith(t, &models.Certificate{Certificate: (*models.X509Certificate)(x509Cert), EngineID: "filesystem-1", KeyID: "0190a6c4-7f3e-4b2a-9c1d-3e5f6a7b8c99"})
+		require.NoError(t, err)
+		require.True(t, ecdsa.VerifyASN1(&key.PublicKey, digest, signature))
 	})
 
 	t.Run("key outside the KMS is not found", func(t *testing.T) {

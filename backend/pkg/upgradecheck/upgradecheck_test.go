@@ -39,6 +39,7 @@ func TestExitCode(t *testing.T) {
 	ok := Result{Check: Check{Name: "ok"}}
 	problem := Result{Check: Check{Name: "problem"}, Problems: []string{"p"}}
 	failed := Result{Check: Check{Name: "failed"}, Err: errors.New("boom")}
+	warning := Result{Check: Check{Name: "warning", Warning: true}, Problems: []string{"w"}}
 
 	for _, tc := range []struct {
 		name    string
@@ -50,6 +51,8 @@ func TestExitCode(t *testing.T) {
 		{"a problem", []Result{ok, problem}, 1},
 		{"a check that could not run", []Result{ok, failed}, 2},
 		{"a problem and a check that could not run", []Result{problem, failed}, 2},
+		{"a warning only", []Result{ok, warning}, 0},
+		{"a warning and a problem", []Result{warning, problem}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.want, ExitCode(tc.results))

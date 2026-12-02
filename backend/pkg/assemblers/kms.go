@@ -78,10 +78,7 @@ func AssembleKMSService(conf config.KMSConfig) (*services.KMSService, error) {
 		logEntry.Infof("loaded %s engine with id %s", engine.Service.GetEngineConfig().Type, engineID)
 	}
 
-	if conf.CryptoEngineConfig.MigrateKeysFormat {
-		renamed := lservices.NormalizeKeyNames(context.Background(), lSvc, kmsStorage, engines)
-		lSvc.Infof("renamed %d keys to their digest", renamed)
-	}
+	warnDeprecatedMigrateKeysFormat(lSvc, conf.CryptoEngineConfig)
 
 	svc, err := lservices.NewKMSService(lservices.KMSServiceBuilder{
 		Logger:        lSvc,
@@ -160,19 +157,13 @@ func createCryptoEngines(logger *log.Entry, conf config.KMSConfig) (map[string]*
 	return engines, nil
 }
 
-// NormalizeKMSKeyNames renames, in their engine and in the KMS, the keys whose key_id is not the digest
-// of their public key, as starting the KMS with crypto_engines.migrate_keys_format does.
-func NormalizeKMSKeyNames(ctx context.Context, conf config.KMSConfig) (int, error) {
-	logger := helpers.SetupLogger(conf.Logs.Level, "KMS", "Key Names")
-
-	kmsStorage, err := createKMSStorageInstance(helpers.SetupLogger(conf.Storage.LogLevel, "KMS", "Storage"), conf.Storage)
-	if err != nil {
-		return 0, fmt.Errorf("could not create KMS storage instance: %s", err)
+// warnDeprecatedMigrateKeysFormat logs that crypto_engines.migrate_keys_format does nothing: the KMS identifies a key by
+// the id it assigns and keeps the engine's own reference to it, so no key is renamed to its digest any more (C2). It
+// reports whether the option is set.
+func warnDeprecatedMigrateKeysFormat(logger *log.Entry, conf config.CryptoEngines) bool {
+	if !conf.MigrateKeysFormat {
+		return false
 	}
-	engines, err := createCryptoEngines(helpers.SetupLogger(conf.CryptoEngineConfig.LogLevel, "KMS", "CryptoEngine"), conf)
-	if err != nil {
-		return 0, fmt.Errorf("could not create crypto engines: %s", err)
-	}
-
-	return lservices.NormalizeKeyNames(ctx, logger, kmsStorage, engines), nil
+	logger.Warn("crypto_engines.migrate_keys_format is deprecated and ignored: keys are no longer renamed to their digest. Remove the option from the configuration")
+	return true
 }

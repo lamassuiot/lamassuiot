@@ -43,7 +43,17 @@ func TestRunWithConfigClean(t *testing.T) {
 
 	code, out := runWithConfig(t, kmsConfig(t, f.cfg))
 	require.Equal(t, 0, code, out)
-	require.Contains(t, out, "Covered migrations: va/20261104121000_va_role_signer_certificate, va/20261111120000_crl_settings")
+	require.Contains(t, out, "Covered migrations: kms/20261201100000_managed_objects, va/20261104121000_va_role_signer_certificate, va/20261111120000_crl_settings")
+}
+
+// Warnings are reported but do not fail the check: the upgrade renames the keys and drops the aliases.
+func TestRunWithConfigWarningsDoNotFail(t *testing.T) {
+	f := newFixture(t)
+	f.kmsKey("k-1", "fs", "one", "ECDSA", 256, f.newPublicKey(), "pkcs11:token-id=fs;id=k-1;type=private")
+
+	code, out := runWithConfig(t, kmsConfig(t, f.cfg))
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, `[kms pkcs11 aliases] warning: alias "pkcs11:token-id=fs;id=k-1;type=private"`)
 }
 
 func TestRunWithConfigFresh38WithoutRoles(t *testing.T) {

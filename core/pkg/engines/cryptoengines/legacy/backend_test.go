@@ -116,14 +116,14 @@ func TestWrapCapabilities(t *testing.T) {
 
 func TestGenerateRSA(t *testing.T) {
 	engine := newFakeEngine()
-	h, err := Wrap(engine).Generate(context.Background(), cryptoengines.GenerateSpec{ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048})
+	h, err := Wrap(engine).Generate(context.Background(), cryptoengines.GenerateSpec{ID: testID, ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048})
 	require.NoError(t, err)
 
 	signer, ok := h.(cryptoengines.Signer)
 	require.True(t, ok, "a generated private key handle is a Signer")
 	wantID, err := helpers.PublicKeyDigest(signer.Public())
 	require.NoError(t, err)
-	assert.Equal(t, cryptoengines.KeyRef{KeyID: wantID, ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048}, h.Ref())
+	assert.Equal(t, cryptoengines.KeyRef{ID: testID, EngineKeyID: wantID, ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048}, h.Ref())
 	assert.Equal(t, engine.keys[wantID].Public(), signer.Public())
 	assert.Equal(t, []string{"CreateRSAPrivateKey"}, engine.calls)
 }
@@ -131,7 +131,7 @@ func TestGenerateRSA(t *testing.T) {
 func TestGenerateECDSACurves(t *testing.T) {
 	for length, curve := range map[int]elliptic.Curve{224: elliptic.P224(), 256: elliptic.P256(), 384: elliptic.P384(), 521: elliptic.P521()} {
 		engine := newFakeEngine()
-		h, err := Wrap(engine).Generate(context.Background(), cryptoengines.GenerateSpec{ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: length})
+		h, err := Wrap(engine).Generate(context.Background(), cryptoengines.GenerateSpec{ID: testID, ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: length})
 		require.NoError(t, err, length)
 		assert.Equal(t, []elliptic.Curve{curve}, engine.curves, length)
 		assert.Equal(t, length, h.Ref().Length)
@@ -141,7 +141,7 @@ func TestGenerateECDSACurves(t *testing.T) {
 
 func TestGenerateECDSAInvalidSize(t *testing.T) {
 	engine := newFakeEngine()
-	_, err := Wrap(engine).Generate(context.Background(), cryptoengines.GenerateSpec{ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 300})
+	_, err := Wrap(engine).Generate(context.Background(), cryptoengines.GenerateSpec{ID: testID, ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 300})
 	assert.ErrorIs(t, err, ErrInvalidECDSASize)
 	assert.EqualError(t, err, "invalid ECDSA key size")
 	assert.Empty(t, engine.calls)
@@ -149,10 +149,9 @@ func TestGenerateECDSAInvalidSize(t *testing.T) {
 
 func TestGenerateRejectsWhatLegacyEnginesCannotDo(t *testing.T) {
 	specs := map[string]cryptoengines.GenerateSpec{
-		"a key id chosen by the KMS": {ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048, KeyID: "chosen"},
-		"a symmetric key":            {ObjectType: kmip.SymmetricKey, Algorithm: kmip.AES, Length: 256},
-		"a public key":               {ObjectType: kmip.PublicKey, Algorithm: kmip.RSA, Length: 2048},
-		"an unknown algorithm":       {ObjectType: kmip.PrivateKey, Algorithm: kmip.AES, Length: 256},
+		"a symmetric key":      {ID: testID, ObjectType: kmip.SymmetricKey, Algorithm: kmip.AES, Length: 256},
+		"a public key":         {ID: testID, ObjectType: kmip.PublicKey, Algorithm: kmip.RSA, Length: 2048},
+		"an unknown algorithm": {ID: testID, ObjectType: kmip.PrivateKey, Algorithm: kmip.AES, Length: 256},
 	}
 	for name, spec := range specs {
 		engine := newFakeEngine()
@@ -180,11 +179,11 @@ func TestImportRSAAndECDSA(t *testing.T) {
 	}
 	for _, c := range cases {
 		engine := newFakeEngine()
-		h, err := Wrap(engine).Import(context.Background(), cryptoengines.ImportSpec{ObjectType: kmip.PrivateKey, Private: c.key})
+		h, err := Wrap(engine).Import(context.Background(), cryptoengines.ImportSpec{ID: testID, ObjectType: kmip.PrivateKey, Private: c.key})
 		require.NoError(t, err)
 		wantID, err := helpers.PublicKeyDigest(c.key.Public())
 		require.NoError(t, err)
-		assert.Equal(t, cryptoengines.KeyRef{KeyID: wantID, ObjectType: kmip.PrivateKey, Algorithm: c.alg, Length: c.length}, h.Ref())
+		assert.Equal(t, cryptoengines.KeyRef{ID: testID, EngineKeyID: wantID, ObjectType: kmip.PrivateKey, Algorithm: c.alg, Length: c.length}, h.Ref())
 		assert.Equal(t, []string{c.call}, engine.calls)
 	}
 }
@@ -194,19 +193,19 @@ func TestImportUnsupportedKeyType(t *testing.T) {
 	require.NoError(t, err)
 	engine := newFakeEngine()
 
-	_, err = Wrap(engine).Import(context.Background(), cryptoengines.ImportSpec{ObjectType: kmip.PrivateKey, Private: edKey})
+	_, err = Wrap(engine).Import(context.Background(), cryptoengines.ImportSpec{ID: testID, ObjectType: kmip.PrivateKey, Private: edKey})
 	assert.ErrorIs(t, err, ErrUnsupportedKeyType)
 	assert.EqualError(t, err, "unsupported private key type")
 
-	_, err = Wrap(engine).Import(context.Background(), cryptoengines.ImportSpec{ObjectType: kmip.PrivateKey, KeyID: "chosen", Private: edKey})
-	assert.ErrorIs(t, err, ErrUnsupported)
+	_, err = Wrap(engine).Import(context.Background(), cryptoengines.ImportSpec{ObjectType: kmip.PrivateKey, Private: edKey})
+	assert.ErrorIs(t, err, cryptoengines.ErrIDRequired)
 	assert.Empty(t, engine.calls)
 }
 
 func TestLoadAndSign(t *testing.T) {
 	engine := newFakeEngine()
 	b := Wrap(engine)
-	created, err := b.Generate(context.Background(), cryptoengines.GenerateSpec{ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256})
+	created, err := b.Generate(context.Background(), cryptoengines.GenerateSpec{ID: testID, ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256})
 	require.NoError(t, err)
 
 	h, err := b.Load(context.Background(), created.Ref())
@@ -222,7 +221,7 @@ func TestLoadAndSign(t *testing.T) {
 }
 
 func TestLoadUnknown(t *testing.T) {
-	_, err := Wrap(newFakeEngine()).Load(context.Background(), cryptoengines.KeyRef{KeyID: "missing", ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048})
+	_, err := Wrap(newFakeEngine()).Load(context.Background(), cryptoengines.KeyRef{EngineKeyID: "missing", ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048})
 	assert.EqualError(t, err, "fake: key not found")
 }
 
@@ -232,7 +231,7 @@ func TestLoadUnknown(t *testing.T) {
 func TestLoadAndDestroyOnlyPrivateKeys(t *testing.T) {
 	engine := newFakeEngine()
 	b := Wrap(engine)
-	created, err := b.Generate(context.Background(), cryptoengines.GenerateSpec{ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256})
+	created, err := b.Generate(context.Background(), cryptoengines.GenerateSpec{ID: testID, ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256})
 	require.NoError(t, err)
 	engine.calls = nil
 
@@ -245,13 +244,13 @@ func TestLoadAndDestroyOnlyPrivateKeys(t *testing.T) {
 		assert.ErrorIs(t, b.Destroy(context.Background(), ref), ErrUnsupported, objectType.String())
 	}
 	assert.Empty(t, engine.calls)
-	assert.Contains(t, engine.keys, created.Ref().KeyID, "the private key is still there")
+	assert.Contains(t, engine.keys, created.Ref().EngineKeyID, "the private key is still there")
 }
 
 // An engine returning no signer and no error is an error, not a handle that panics when used.
 func TestLoadNilSigner(t *testing.T) {
 	engine := &nilSignerEngine{newFakeEngine()}
-	_, err := Wrap(engine).Load(context.Background(), cryptoengines.KeyRef{KeyID: "any", ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048})
+	_, err := Wrap(engine).Load(context.Background(), cryptoengines.KeyRef{EngineKeyID: "any", ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048})
 	assert.Error(t, err)
 }
 
@@ -264,10 +263,30 @@ func (e *nilSignerEngine) GetPrivateKeyByID(context.Context, string) (crypto.Sig
 func TestDestroy(t *testing.T) {
 	engine := newFakeEngine()
 	b := Wrap(engine)
-	created, err := b.Generate(context.Background(), cryptoengines.GenerateSpec{ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256})
+	created, err := b.Generate(context.Background(), cryptoengines.GenerateSpec{ID: testID, ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256})
 	require.NoError(t, err)
 
 	require.NoError(t, b.Destroy(context.Background(), created.Ref()))
 	_, err = b.Load(context.Background(), created.Ref())
 	assert.Error(t, err)
+}
+
+const testID = "3f2a9c1e-5b7d-4c1a-9e2f-0a1b2c3d4e5f"
+
+// The KMS assigns the object id before calling the backend (C2): a spec without one is refused before the engine
+// is called.
+func TestGenerateWithoutIDFails(t *testing.T) {
+	engine := newFakeEngine()
+	_, err := Wrap(engine).Generate(context.Background(), cryptoengines.GenerateSpec{ObjectType: kmip.PrivateKey, Algorithm: kmip.RSA, Length: 2048})
+	assert.ErrorIs(t, err, cryptoengines.ErrIDRequired)
+	assert.Empty(t, engine.calls)
+}
+
+func TestImportWithoutIDFails(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	engine := newFakeEngine()
+	_, err = Wrap(engine).Import(context.Background(), cryptoengines.ImportSpec{ObjectType: kmip.PrivateKey, Private: key})
+	assert.ErrorIs(t, err, cryptoengines.ErrIDRequired)
+	assert.Empty(t, engine.calls)
 }

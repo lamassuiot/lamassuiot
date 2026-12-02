@@ -59,7 +59,10 @@ func (b *backend) Capabilities() cryptoengines.Capabilities {
 }
 
 func (b *backend) Generate(ctx context.Context, spec cryptoengines.GenerateSpec) (cryptoengines.KeyHandle, error) {
-	if spec.KeyID != "" || spec.ObjectType != kmip.PrivateKey {
+	if spec.ID == "" {
+		return nil, cryptoengines.ErrIDRequired
+	}
+	if spec.ObjectType != kmip.PrivateKey {
 		return nil, ErrUnsupported
 	}
 
@@ -85,28 +88,31 @@ func (b *backend) Generate(ctx context.Context, spec cryptoengines.GenerateSpec)
 	}
 
 	return &signerHandle{
-		ref:    cryptoengines.KeyRef{KeyID: id, ObjectType: kmip.PrivateKey, Algorithm: spec.Algorithm, Length: spec.Length},
+		ref:    cryptoengines.KeyRef{ID: spec.ID, EngineKeyID: id, ObjectType: kmip.PrivateKey, Algorithm: spec.Algorithm, Length: spec.Length},
 		Signer: signer,
 	}, nil
 }
 
 func (b *backend) Import(ctx context.Context, spec cryptoengines.ImportSpec) (cryptoengines.KeyHandle, error) {
-	if spec.KeyID != "" || spec.ObjectType != kmip.PrivateKey {
+	if spec.ID == "" {
+		return nil, cryptoengines.ErrIDRequired
+	}
+	if spec.ObjectType != kmip.PrivateKey {
 		return nil, ErrUnsupported
 	}
 
 	var (
-		ref    = cryptoengines.KeyRef{ObjectType: kmip.PrivateKey}
+		ref    = cryptoengines.KeyRef{ID: spec.ID, ObjectType: kmip.PrivateKey}
 		signer crypto.Signer
 		err    error
 	)
 	switch k := spec.Private.(type) {
 	case *rsa.PrivateKey:
 		ref.Algorithm, ref.Length = kmip.RSA, k.N.BitLen()
-		ref.KeyID, signer, err = b.ce.ImportRSAPrivateKey(ctx, k)
+		ref.EngineKeyID, signer, err = b.ce.ImportRSAPrivateKey(ctx, k)
 	case *ecdsa.PrivateKey:
 		ref.Algorithm, ref.Length = kmip.ECDSA, k.Params().BitSize
-		ref.KeyID, signer, err = b.ce.ImportECDSAPrivateKey(ctx, k)
+		ref.EngineKeyID, signer, err = b.ce.ImportECDSAPrivateKey(ctx, k)
 	default:
 		return nil, ErrUnsupportedKeyType
 	}
@@ -124,7 +130,7 @@ func (b *backend) Load(ctx context.Context, ref cryptoengines.KeyRef) (cryptoeng
 	if ref.ObjectType != kmip.PrivateKey {
 		return nil, ErrUnsupported
 	}
-	signer, err := b.ce.GetPrivateKeyByID(ctx, ref.KeyID)
+	signer, err := b.ce.GetPrivateKeyByID(ctx, ref.EngineKeyID)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +144,7 @@ func (b *backend) Destroy(ctx context.Context, ref cryptoengines.KeyRef) error {
 	if ref.ObjectType != kmip.PrivateKey {
 		return ErrUnsupported
 	}
-	return b.ce.DeleteKey(ctx, ref.KeyID)
+	return b.ce.DeleteKey(ctx, ref.EngineKeyID)
 }
 
 func algorithmOf(alg x509.PublicKeyAlgorithm) (kmip.CryptographicAlgorithm, bool) {

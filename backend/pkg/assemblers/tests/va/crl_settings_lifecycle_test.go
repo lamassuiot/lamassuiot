@@ -19,22 +19,22 @@ func waitForStatus(t *testing.T, caID string, status models.CRLSettingsStatus) *
 	return waitForCRLSettings(t, caID, func(s *models.CRLSettings) bool { return s.Status == status })
 }
 
-// kmsKeyExists tells whether the KMS still holds the key of a certificate.
+// kmsKeyExists tells whether the KMS still holds the key of a certificate (its managed object, C2).
 func kmsKeyExists(t *testing.T, cert models.Certificate) bool {
 	t.Helper()
 	var n int64
-	require.NoError(t, vaSchemaDB(t).Raw(`SELECT count(*) FROM kms.kms_keys WHERE engine_id = ? AND key_id = ?`, cert.EngineID, cert.KeyID).Scan(&n).Error)
+	require.NoError(t, vaSchemaDB(t).Raw(`SELECT count(*) FROM kms.managed_objects WHERE id = ?`, cert.KeyID).Scan(&n).Error)
 	return n > 0
 }
 
-func signerKeyColumns(t *testing.T, caID string) (engineID, keyID *string) {
+// signerKeyColumn is the key the CRL settings of a CA retain: the id of its managed object (C2).
+func signerKeyColumn(t *testing.T, caID string) *string {
 	t.Helper()
 	row := struct {
-		EngineID *string `gorm:"column:signer_engine_id"`
-		KeyID    *string `gorm:"column:signer_key_id"`
+		KeyID *string `gorm:"column:signer_key_id"`
 	}{}
-	require.NoError(t, vaSchemaDB(t).Raw(`SELECT signer_engine_id, signer_key_id FROM crl_settings WHERE ca_id = ?`, caID).Scan(&row).Error)
-	return row.EngineID, row.KeyID
+	require.NoError(t, vaSchemaDB(t).Raw(`SELECT signer_key_id FROM crl_settings WHERE ca_id = ?`, caID).Scan(&row).Error)
+	return row.KeyID
 }
 
 // The whole lifecycle: revoking the CA issues its final CRL, valid until the CA expires, and stops retaining its key;
@@ -46,17 +46,16 @@ func TestRevokedCAGetsAFinalCRLAndCanThenBeDeleted(t *testing.T) {
 	ca, err := initCAForVA(caSvc)
 	require.NoError(t, err)
 	waitForInitialCRL(t, ca.ID)
-	engineID, keyID := signerKeyColumns(t, ca.ID)
+	keyID := signerKeyColumn(t, ca.ID)
+	require.NotNil(t, keyID)
 	require.Equal(t, ca.Certificate.KeyID, *keyID, "ACTIVE settings retain the key of their signer")
-	require.Equal(t, ca.Certificate.EngineID, *engineID)
 	cert, err := generateCertificate(caSvc)
 	require.NoError(t, err)
 
 	_, err = caSvc.UpdateCAStatus(ctx, services.UpdateCAStatusInput{CAID: ca.ID, Status: models.StatusRevoked, RevocationReason: ocsp.KeyCompromise})
 	require.NoError(t, err)
 	final := waitForStatus(t, ca.ID, models.CRLSettingsFinal)
-	engineID, keyID = signerKeyColumns(t, ca.ID)
-	require.Nil(t, engineID)
+	keyID = signerKeyColumn(t, ca.ID)
 	require.Nil(t, keyID)
 
 	crl, err := serverTest.VA.HttpVASDK.GetCRL(ctx, services.GetCRLResponseInput{ID: ca.ID})
@@ -179,7 +178,7 @@ func TestReconciliationFinalizesTheSettingsOfARevokedCA(t *testing.T) {
 	require.NoError(t, err)
 	final := waitForStatus(t, ca.ID, models.CRLSettingsFinal)
 	// Back to ACTIVE, as if the VA had never seen the revocation.
-	require.NoError(t, vaSchemaDB(t).Exec(`UPDATE crl_settings s SET status = 'ACTIVE', signer_engine_id = c.engine_id,
+	require.NoError(t, vaSchemaDB(t).Exec(`UPDATE crl_settings s SET status = 'ACTIVE',
 		signer_key_id = c.key_id FROM ca.certificates c WHERE c.serial_number = s.signer_serial_number AND s.ca_id = ?`, ca.ID).Error)
 
 	got, err := serverTest.VA.CRLService.ReconcileCRLSettings(ctx, services.ReconcileCRLSettingsInput{CAID: ca.ID})

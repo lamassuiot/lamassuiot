@@ -54,7 +54,7 @@ func TestUpgrade38To40OfACADeletedIn38(t *testing.T) {
 	var certKeyID sql.NullString
 	require.NoError(t, e.db[postgres.CA_SCHEMA].Raw(`SELECT key_id FROM certificates WHERE serial_number = ?`, serial).
 		Row().Scan(&certKeyID))
-	require.Equal(t, a.Digest, certKeyID.String, "the certificate of the deleted CA references the row left")
+	require.Equal(t, rows[a.Digest].ID, certKeyID.String, "the certificate of the deleted CA references the key left")
 
 	// Phase 3: importing the key again into the same engine finds it there: a 409, with no second row or engine file.
 	srv := e.startServices()
@@ -96,20 +96,24 @@ func TestUpgrade38To40OfAPreKMSCADeletedIn38(t *testing.T) {
 	rows := e.kmsRows()
 	require.Len(t, rows, 1, "the ca migration registers the public key of the certificates of B")
 	orphan := rows[b.Digest]
-	require.Equal(t, b.Digest, orphan.KeyID, "the row is named by the digest of the key, not by its SKI")
-	require.NotEqual(t, skiB, orphan.KeyID)
+	require.Empty(t, orphan.KeyID, "no crypto engine holds a key with its public key only")
+	require.Equal(t, orphan.ID, orphan.PublicKeyID, "the key is its public key object")
 	require.False(t, orphan.HasPrivateKey)
+	require.Equal(t, orphan.ID, e.certKeyIDBySerial(serial), "the certificates of B reference that object")
 	require.Empty(t, e.engineFiles())
 
-	// Phase 3: importing the key of B again adds the private key to that row.
+	// Phase 3: importing the key of B again completes the pair (C2 decision 12): the private key object joins the
+	// public one, and the certificates of B, which reference the public object, have a key that signs again.
 	srv := e.startServices()
 	key, err := srv.KMS.HttpKMSSDK.ImportKey(context.Background(), services.ImportKeyInput{PrivateKey: b.Key, EngineID: engineID})
 	require.NoError(t, err)
-	require.Equal(t, b.Digest, key.KeyID)
+	require.Equal(t, b.Digest, key.Digest)
 	require.True(t, key.HasPrivateKey)
+	require.Equal(t, orphan.ID, key.PublicKeyID, "the pair keeps the public key object of the certificates")
 	after := e.kmsRows()
-	require.Len(t, after, 1, "no second row")
-	require.Equal(t, orphan.ID, after[b.Digest].ID, "the row of the certificates is the one that gets the key")
+	require.Len(t, after, 1, "no second key")
+	require.Equal(t, key.ID, after[b.Digest].ID)
 	require.True(t, after[b.Digest].HasPrivateKey)
+	require.Equal(t, orphan.ID, e.certKeyIDBySerial(serial))
 	require.Equal(t, []string{b.Digest}, e.engineFiles())
 }

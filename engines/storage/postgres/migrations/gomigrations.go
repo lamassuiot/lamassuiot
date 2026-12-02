@@ -4,6 +4,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres/migrations/ca"
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres/migrations/devicemanager"
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres/migrations/dmsmanager"
+	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres/migrations/kms"
 )
 
 // the order of the migrations is NOT IMPORTANT. It is only necessary to register them all
@@ -18,6 +19,8 @@ func RegisterGoMigrations(dbname string) {
 		ca.Register20261027100000CertificateKeyID()
 		ca.Register20261027120000BackfillCertificateIssuer()
 		ca.Register20261030120000CertificateKeyForeignKey()
+	case "kms":
+		kms.Register20261201100000ManagedObjects()
 	case "devicemanager":
 		devicemanager.Register20250925120000RemoveSerialHyphens()
 	case "dmsmanager":

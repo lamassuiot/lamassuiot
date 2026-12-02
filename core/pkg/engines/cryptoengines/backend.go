@@ -3,34 +3,40 @@ package cryptoengines
 import (
 	"context"
 	"crypto"
+	"errors"
 	"slices"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 )
 
-// KeyRef points at one key in one backend. KeyID is the KMS identifier of the key (its KMIP Unique
-// Identifier); the backend finds the key's bytes with it.
+// KeyRef points at one key in one backend.
 type KeyRef struct {
-	KeyID      string
-	ObjectType kmip.ObjectType
-	Algorithm  kmip.CryptographicAlgorithm
-	Length     int // RSA modulus bits, EC curve bits, AES key bits
+	// ID is the object's KMIP Unique Identifier (a UUID), assigned by the KMS before it calls the backend.
+	ID string
+	// EngineKeyID is the backend's own reference to the key, returned by Generate and Import and opaque to the KMS,
+	// which stores it and hands it back to Load and Destroy: the engine's digest name for a legacy engine; the
+	// provider's identifier (an ARN, a KID, a CKA_ID, a path) for a native one.
+	EngineKeyID string
+	ObjectType  kmip.ObjectType
+	Algorithm   kmip.CryptographicAlgorithm
+	Length      int // RSA modulus bits, EC curve bits, AES key bits
 }
+
+// ErrIDRequired is returned by Generate and Import when the spec has no ID: the KMS assigns it first.
+var ErrIDRequired = errors.New("the KMS must assign the object id")
 
 // GenerateSpec describes a key to generate.
 type GenerateSpec struct {
+	ID         string          // required: the object's id, assigned by the KMS
 	ObjectType kmip.ObjectType // PrivateKey: the private half of a key pair
 	Algorithm  kmip.CryptographicAlgorithm
 	Length     int
-	// KeyID is the identifier to give the key. Empty: the backend names it and returns the name in the
-	// handle's Ref() (asymmetric keys: the SHA-256 of the public key).
-	KeyID string
 }
 
 // ImportSpec describes a key to import.
 type ImportSpec struct {
+	ID         string // required: the object's id, assigned by the KMS
 	ObjectType kmip.ObjectType
-	KeyID      string            // same rule as GenerateSpec.KeyID
 	Private    crypto.PrivateKey // *rsa.PrivateKey or *ecdsa.PrivateKey
 }
 

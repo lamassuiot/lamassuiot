@@ -42,7 +42,7 @@ func (cli *httpKMSClient) GetKeys(ctx context.Context, input services.GetKeysInp
 
 func (cli *httpKMSClient) GetKey(ctx context.Context, input services.GetKeyInput) (*models.Key, error) {
 	response, err := cli.get[models.Key](ctx, "/v1/keys/"+input.Identifier, nil, map[int][]error{
-		400: {errs.ErrKeyEngineRequired, errs.ErrValidateBadRequest},
+		400: {errs.ErrKeyEngineRequired, errs.ErrKeyAliasAmbiguous, errs.ErrValidateBadRequest},
 		404: {errs.ErrKeyNotFound},
 	})
 	if err != nil {
@@ -90,7 +90,10 @@ func (cli *httpKMSClient) CreateKey(ctx context.Context, input services.CreateKe
 		Name:      input.Name,
 		Tags:      input.Tags,
 		Metadata:  input.Metadata,
-	}, map[int][]error{})
+	}, map[int][]error{
+		400: {errs.ErrValidateBadRequest},
+		409: {errs.ErrKeyNameExists},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +116,7 @@ func (cli *httpKMSClient) ImportKey(ctx context.Context, input services.ImportKe
 		Tags:       input.Tags,
 		Metadata:   input.Metadata,
 	}, map[int][]error{
-		409: {errs.ErrKeyAlreadyExists},
+		409: {errs.ErrKeyAlreadyExists, errs.ErrKeyNameExists},
 	})
 	if err != nil {
 		return nil, err
@@ -137,7 +140,8 @@ func (cli *httpKMSClient) UpdateKeyAliases(ctx context.Context, input services.U
 	response, err := cli.put[*models.Key](ctx, "/v1/keys/"+input.ID+"/alias", resources.UpdateKeyAliasesBody{
 		Patches: input.Patches,
 	}, map[int][]error{
-		400: {errs.ErrKeyAliasReservedFormat, errs.ErrKeyAliasCollidesWithKeyID, errs.ErrKeyEngineRequired, errs.ErrValidateBadRequest},
+		400: {errs.ErrKeyAliasReservedFormat, errs.ErrKeyAliasAmbiguous, errs.ErrKeyEngineRequired, errs.ErrValidateBadRequest},
+		409: {errs.ErrKeyAliasExists},
 	})
 	if err != nil {
 		return nil, err
@@ -149,7 +153,10 @@ func (cli *httpKMSClient) UpdateKeyAliases(ctx context.Context, input services.U
 func (cli *httpKMSClient) UpdateKeyName(ctx context.Context, input services.UpdateKeyNameInput) (*models.Key, error) {
 	response, err := cli.put[*models.Key](ctx, "/v1/keys/"+input.ID+"/name", resources.UpdateKeyNameBody{
 		Name: input.Name,
-	}, map[int][]error{})
+	}, map[int][]error{
+		400: {errs.ErrKeyAliasAmbiguous, errs.ErrKeyEngineRequired, errs.ErrValidateBadRequest},
+		409: {errs.ErrKeyNameExists},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -170,6 +177,7 @@ func (cli *httpKMSClient) UpdateKeyTags(ctx context.Context, input services.Upda
 
 func (cli *httpKMSClient) DeleteKeyByID(ctx context.Context, input services.GetKeyInput) error {
 	err := cli.delete(ctx, "/v1/keys/"+input.Identifier, map[int][]error{
+		400: {errs.ErrKeyAliasAmbiguous, errs.ErrKeyEngineRequired, errs.ErrValidateBadRequest},
 		404: {errs.ErrKeyNotFound},
 		409: {errs.ErrKeyInUse},
 	})

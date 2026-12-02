@@ -30,11 +30,9 @@ type KMSService interface {
 	VerifySignature(ctx context.Context, input VerifySignInput) (*models.MessageValidation, error)
 }
 
-// Identifier can be a PKCS11URI, an Alias, or a KeyID. A key is identified by
-// (KeyID, EngineID) because the same KeyID can be held by several engines at once (e.g. the
-// private key in an offline HSM and the public key in an online engine): the URI carries the
-// engine in token-id and an alias is unique across engines, while a bare KeyID resolves only
-// while a single engine holds it and is rejected once several do.
+// Identifier is the key's id, a PKCS#11 URI (pkcs11:token-id=<engine>;id=<id>;type=<type>, or with the engine name
+// of a key stored before C2 in id=), the digest of its public key or an alias. An id, a URI and a unique alias each
+// name a single key; a digest resolves only while a single engine holds the public key (C2).
 type GetKeyInput struct {
 	Identifier string `validate:"required"`
 }
@@ -60,7 +58,7 @@ type CreateKeyInput struct {
 	Metadata  map[string]any
 }
 
-// Identifier can be either KeyID, Alias, or PKCS11URI
+// Identifier: see GetKeyInput.
 type SignMessageInput struct {
 	Identifier  string                 `validate:"required"`
 	Algorithm   string                 `validate:"required"`
@@ -102,11 +100,6 @@ type UpdateKeyNameInput struct {
 type UpdateKeyTagsInput struct {
 	ID   string   `validate:"required"`
 	Tags []string `validate:"required"`
-}
-
-type UpdateKeyIDInput struct {
-	CurrentID string `validate:"required"`
-	NewID     string `validate:"required"`
 }
 
 type GetKeyStatsInput struct {

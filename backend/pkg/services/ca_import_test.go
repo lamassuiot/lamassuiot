@@ -373,7 +373,7 @@ func TestImportCAKeepsImportedKeyWhenInsertFails(t *testing.T) {
 		t.Run(insertErr.Error(), func(t *testing.T) {
 			svc, repo := newImportCAService(t)
 			kms := svc.kmsService.(*importCAKMS)
-			kms.importedKey = &models.Key{KeyID: "imported", EngineID: "engine", PKCS11URI: "pkcs11:token-id=engine;id=imported;type=private"}
+			kms.importedKey = &models.Key{ID: "imported", EngineID: "engine", PKCS11URI: "pkcs11:token-id=engine;id=imported;type=private"}
 			// ImportCA rejects a key that does not match the certificate before importing it.
 			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 			require.NoError(t, err)

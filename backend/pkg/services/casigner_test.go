@@ -48,7 +48,7 @@ func TestDiscoverCertificateKeyEnginePreference(t *testing.T) {
 	logger.SetOutput(io.Discard)
 
 	copyIn := func(engineID string, hasPrivateKey bool) *models.Key {
-		return &models.Key{KeyID: "same-key", EngineID: engineID, HasPrivateKey: hasPrivateKey}
+		return &models.Key{ID: "same-key-" + engineID, EngineID: engineID, HasPrivateKey: hasPrivateKey}
 	}
 
 	for _, tc := range []struct {

@@ -33,11 +33,11 @@ type CALister interface {
 	SelectByType(ctx context.Context, caType models.CertificateType, req storage.StorageListRequest[models.CACertificate]) (string, error)
 }
 
-// KMSKeys is the part of the KMS storage the migration uses; storage.KMSKeysRepo is one.
+// KMSKeys is where the migration registers the keys: the kms_keys table of the kms schema.
 type KMSKeys interface {
-	SelectExistsByKeyID(ctx context.Context, keyID, engineID string) (bool, *models.Key, error)
-	SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error)
-	Insert(ctx context.Context, key *models.Key) (*models.Key, error)
+	SelectExistsByKeyID(ctx context.Context, keyID, engineID string) (bool, *KMSKey, error)
+	SelectByDigest(ctx context.Context, digest string) ([]*KMSKey, error)
+	Insert(ctx context.Context, key *KMSKey) (*KMSKey, error)
 }
 
 // Migrate runs the migration using pre-built storage instances.
@@ -103,14 +103,11 @@ func MigrateWithConfig(ctx context.Context, logger *log.Entry, storageConf cconf
 	if err != nil {
 		return Result{}, fmt.Errorf("get CA storage: %w", err)
 	}
-	// Without the key identity migration (kms_keys.digest), which the KMS repository needs, the tool writes the columns
-	// of the kms schema of 3.8.
+	// The tool writes kms_keys in the shape the kms schema has: with the id and the digest from the key identity
+	// migration on (C2 keeps the table and converts what is added to it), the columns of 3.8 before.
 	var kmsStorage KMSKeys
 	if kmsVersion >= kmsKeyIdentityVersion {
-		kmsStorage, err = postgres.NewKMSPostgresRepository(logger, kmsDB)
-		if err != nil {
-			return Result{}, fmt.Errorf("get KMS storage: %w", err)
-		}
+		kmsStorage = newV4KMSKeys(kmsDB)
 	} else {
 		logger.Infof("the kms schema has no key identity yet: registering the keys in the kms schema of 3.8, whose migration computes their digest")
 		kmsStorage, err = newLegacyKMSKeys(ctx, kmsDB)
@@ -264,17 +261,17 @@ func runMigration(ctx context.Context, logger *log.Entry, kmsStorage KMSKeys, ke
 			failed++
 			continue
 		}
-		if i := slices.IndexFunc(copies, func(k *models.Key) bool { return k.EngineID == entry.engineID }); i >= 0 {
+		if i := slices.IndexFunc(copies, func(k *KMSKey) bool { return k.EngineID == entry.engineID }); i >= 0 {
 			logger.Infof("key %s already in KMS storage as %s, with the same public key — skipping", entry.keyID, copies[i].KeyID)
 			skipped++
 			continue
 		}
 
-		key := &models.Key{
+		key := &KMSKey{
 			KeyID:         entry.keyID,
 			Digest:        entry.digest,
 			EngineID:      entry.engineID,
-			Name:          entry.name,
+			Name:          fmt.Sprintf("Key For CA CN=%s (imported)", entry.name),
 			Aliases:       []string{},
 			HasPrivateKey: true,
 			Algorithm:     entry.algorithm,

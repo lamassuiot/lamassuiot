@@ -56,9 +56,10 @@ func TestGetCertificateKey(t *testing.T) {
 	requireKeyOf := func(t *testing.T, cert *x509.Certificate, engineID string, got *models.CertificateKey) {
 		t.Helper()
 		require.NotNil(t, got)
-		require.Equal(t, kmsKeyIDOf(t, cert.PublicKey), got.KeyID)
+		require.Equal(t, kmsKeyIDOf(t, cert.PublicKey), got.Digest)
+		require.True(t, chelpers.IsKeyUUID(got.ID), "the key's id: %q", got.ID)
 		require.Equal(t, engineID, got.EngineID)
-		require.Equal(t, "pkcs11:token-id="+engineID+";id="+got.KeyID+";type=private", got.PKCS11URI)
+		require.Equal(t, "pkcs11:token-id="+engineID+";id="+got.ID+";type=private", got.PKCS11URI)
 		require.Equal(t, "ECDSA", got.Algorithm)
 		require.Equal(t, 256, got.Size)
 		pemBytes, err := base64.StdEncoding.DecodeString(got.PublicKey)

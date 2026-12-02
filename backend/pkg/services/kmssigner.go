@@ -30,16 +30,9 @@ func NewKMSCryptoSigner(ctx context.Context, kms models.Key, kmsSDK services.KMS
 	}
 }
 
-// kmsKeyIdentifier addresses a key by (keyID, engineID): the keyID alone stops resolving as soon as
-// another engine holds a copy of the key.
+// kmsKeyIdentifier addresses a key by its id, which names a single key whatever the engines that hold its public key.
 func kmsKeyIdentifier(key *models.Key) string {
-	if key.PKCS11URI != "" {
-		return key.PKCS11URI
-	}
-	if key.EngineID != "" {
-		return buildPKCS11ID(key.EngineID, key.KeyID, "private")
-	}
-	return key.KeyID
+	return key.ID
 }
 
 func (s *kmsCryptoSigner) Public() crypto.PublicKey {

@@ -63,6 +63,9 @@ func (s *PostgresStorageEngine) initialiceCACertStorage() error {
 	if err != nil {
 		return err
 	}
+	if err := requireManagedObjectReferences(psqlCli, CA_SCHEMA, "certificates", "ca/20261201110000_certificate_key_object"); err != nil {
+		return err
+	}
 
 	if s.CA == nil {
 		s.CA, err = NewCAPostgresRepository(s.logger, psqlCli)
@@ -133,6 +136,9 @@ func (s *PostgresStorageEngine) GetCRLSettingsStorage() (storage.CRLSettingsRepo
 		if err != nil {
 			return nil, fmt.Errorf("could not create postgres client: %s", err)
 		}
+		if err := requireManagedObjectReferences(psqlCli, VA_SCHEMA, "crl_settings", "va/20261201120000_crl_settings_signer_object"); err != nil {
+			return nil, err
+		}
 
 		store, err := NewCRLSettingsRepository(s.logger, psqlCli)
 		if err != nil {
@@ -202,6 +208,9 @@ func (s *PostgresStorageEngine) GetKMSStorage() (storage.KMSKeysRepo, error) {
 		psqlCli, err := CreatePostgresDBConnection(s.logger, s.Config, KMS_SCHEMA)
 		if err != nil {
 			return nil, fmt.Errorf("could not create postgres client: %s", err)
+		}
+		if err := requireKMSReferencesConverted(psqlCli); err != nil {
+			return nil, err
 		}
 
 		kmsStore, err := NewKMSPostgresRepository(s.logger, psqlCli)

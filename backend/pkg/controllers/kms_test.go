@@ -19,16 +19,18 @@ func TestKMSHandleErrorMapsWrappedErrors(t *testing.T) {
 		err    error
 		status int
 	}{
-		"key not found":                 {errs.ErrKeyNotFound, http.StatusNotFound},
-		"wrapped key not found":         {fmt.Errorf("failed to delete key: %w", errs.ErrKeyNotFound), http.StatusNotFound},
-		"key in use":                    {errs.ErrKeyInUse, http.StatusConflict},
-		"wrapped key in use":            {fmt.Errorf("failed to delete key: %w", errs.ErrKeyInUse), http.StatusConflict},
-		"engine required":               {errs.ErrKeyEngineRequired, http.StatusBadRequest},
-		"wrapped validation error":      {fmt.Errorf("invalid: %w", errs.ErrValidateBadRequest), http.StatusBadRequest},
-		"alias colliding with a key_id": {errs.ErrKeyAliasCollidesWithKeyID, http.StatusBadRequest},
-		"alias shaped like an id":       {errs.ErrKeyAliasReservedFormat, http.StatusBadRequest},
-		"key already held":              {fmt.Errorf("import: %w", errs.ErrKeyAlreadyExists), http.StatusConflict},
-		"unknown error":                 {fmt.Errorf("boom"), http.StatusInternalServerError},
+		"key not found":            {errs.ErrKeyNotFound, http.StatusNotFound},
+		"wrapped key not found":    {fmt.Errorf("failed to delete key: %w", errs.ErrKeyNotFound), http.StatusNotFound},
+		"key in use":               {errs.ErrKeyInUse, http.StatusConflict},
+		"wrapped key in use":       {fmt.Errorf("failed to delete key: %w", errs.ErrKeyInUse), http.StatusConflict},
+		"engine required":          {errs.ErrKeyEngineRequired, http.StatusBadRequest},
+		"wrapped validation error": {fmt.Errorf("invalid: %w", errs.ErrValidateBadRequest), http.StatusBadRequest},
+		"alias on several keys":    {errs.ErrKeyAliasAmbiguous, http.StatusBadRequest},
+		"name taken":               {fmt.Errorf("%w: payments", errs.ErrKeyNameExists), http.StatusConflict},
+		"alias taken":              {errs.ErrKeyAliasExists, http.StatusConflict},
+		"alias shaped like an id":  {errs.ErrKeyAliasReservedFormat, http.StatusBadRequest},
+		"key already held":         {fmt.Errorf("import: %w", errs.ErrKeyAlreadyExists), http.StatusConflict},
+		"unknown error":            {fmt.Errorf("boom"), http.StatusInternalServerError},
 	} {
 		t.Run(name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()

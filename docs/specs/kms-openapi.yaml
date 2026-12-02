@@ -196,6 +196,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: Another key has this name. A name of the forms Lamassu generates for CAs and certificates gets the suffix of the key id instead.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
           content:
@@ -236,9 +242,9 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: >-
-            The KMS already holds this key in that crypto engine, or stores its public key in that engine under a name
-            other than its digest. A row of the engine named by the digest that has the public key only gets the private
-            key instead.
+            The KMS already holds this key in that crypto engine, or another key has this name. A key whose public
+            key only is stored becomes a pair with the imported private key instead, under the id of the private key
+            object; it keeps its name, aliases, tags and metadata.
           content:
             application/json:
               schema:
@@ -390,7 +396,7 @@ paths:
       description: >-
         Updates the aliases for a key using JSON Patch operations. An alias must not look like an id (a UUID), a
         digest (64 hexadecimal digits) or a pkcs11 URI, since an identifier of those shapes is never read as an alias;
-        it must not be the key_id of any key or an alias already in use.
+        it must not be an alias of another key.
       operationId: updateKeyAliases
       x-authz:
         namespace: pki
@@ -424,6 +430,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: Another key has this alias.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
           content:
@@ -436,7 +448,9 @@ paths:
       tags:
         - Keys
       summary: Update key name
-      description: Updates the name of a key
+      description: >-
+        Updates the name of a key. Names are unique; a name of the forms Lamassu generates for CAs and certificates
+        gets the suffix of the key id.
       operationId: updateKeyName
       x-authz:
         namespace: pki
@@ -466,6 +480,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Key not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Another key has this name.
           content:
             application/json:
               schema:
@@ -669,13 +689,22 @@ components:
       properties:
         pkcs11_uri:
           type: string
-          description: PKCS#11 URI for the key
-          example: "pkcs11:token-id=engine1;id=key123;type=private"
+          description: >-
+            PKCS#11 URI of the key, pkcs11:token-id=<engine>;id=<id>;type=<private|public>. Empty for a key whose
+            public key only is stored and that no crypto engine holds.
+          example: "pkcs11:token-id=engine1;id=0190a6c4-7f3e-7b2a-9c1d-3e5f6a7b8c9d;type=private"
         id:
           type: string
           format: uuid
-          description: Identifier the database assigns to the key. It never changes.
+          description: >-
+            Unique Identifier (KMIP) of the key: of its private key object, or of its public key object when only the
+            public key is stored. The KMS assigns it; it never changes.
           example: "0190a6c4-7f3e-7b2a-9c1d-3e5f6a7b8c9d"
+        public_key_id:
+          type: string
+          format: uuid
+          description: Unique Identifier of the public key object of the key. Equal to id when only the public key is stored.
+          example: "0190a6c4-7f3e-7b2a-9c1d-3e5f6a7b8c9e"
         digest:
           type: string
           pattern: '^[0-9a-f]{64}$'
@@ -683,13 +712,9 @@ components:
             SHA-256 of the DER SubjectPublicKeyInfo of the public key, in hexadecimal. The same public key is
             stored once per crypto engine.
           example: "8787a0128436c18ccf278f6618b566faed694f0884473bc8217f98f7748d3b04"
-        key_id:
-          type: string
-          description: Name of the key in its crypto engine
-          example: "8787a0128436c18ccf278f6618b566faed694f0884473bc8217f98f7748d3b04"
         name:
           type: string
-          description: Human-readable name for the key
+          description: Name of the key, unique across the KMS. Empty when the key has none.
           example: "my-signing-key"
         aliases:
           type: array
@@ -705,6 +730,23 @@ components:
           type: boolean
           description: Indicates if the private key is available
           example: true
+        object_type:
+          type: string
+          description: KMIP Object Type of the object id names.
+          enum:
+            - PrivateKey
+            - PublicKey
+          example: "PrivateKey"
+        state:
+          type: string
+          description: KMIP State of the key.
+          example: "Active"
+        cryptographic_usage_mask:
+          type: integer
+          description: >-
+            KMIP Cryptographic Usage Mask of the key: 12289 (Sign, Certificate Sign, CRL Sign) for a private key, 2
+            (Verify) for a public key only.
+          example: 12289
         algorithm:
           type: string
           description: Cryptographic algorithm
@@ -1021,9 +1063,10 @@ components:
       in: path
       required: true
       description: >-
-        Key identifier: its id (a UUID), the digest of its public key (64 hexadecimal digits), an alias, its name
-        in the crypto engine (key_id) or a pkcs11 URI. A digest or key_id held by several engines does not name a
-        single key and is rejected: use the id or the pkcs11 URI.
+        Key identifier: its id (a UUID), a pkcs11 URI (pkcs11:token-id=<engine>;id=<id>;type=<type>; a URI stored
+        before 4.x with the key's name in its crypto engine in id= still resolves), the digest of its public key (64
+        hexadecimal digits) or an alias. A digest held by several engines does not name a single key and is rejected
+        with 400, as is an alias that several keys have (data stored before aliases were unique): use the id.
       schema:
         type: string
   securitySchemes:

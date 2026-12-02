@@ -29,6 +29,18 @@ func requireKeyInUse(t *testing.T, cert *models.Certificate) {
 	require.ErrorIs(t, err, errs.ErrKeyInUse)
 }
 
+// keyDigest is the digest of the public key of the KMS key with that id, or "" for no id: a certificate references
+// its key by id (C2), and the digest says which key pair it is.
+func keyDigest(t *testing.T, keyID string) string {
+	t.Helper()
+	if keyID == "" {
+		return ""
+	}
+	key, err := serverTest.KMS.Service.GetKey(context.Background(), services.GetKeyInput{Identifier: keyID})
+	require.NoError(t, err)
+	return key.Digest
+}
+
 // storedKeyID is the key the CA has stored for a certificate: empty when it references none.
 func storedKeyID(t *testing.T, serial string) string {
 	t.Helper()
@@ -281,7 +293,8 @@ func TestImportedCAKeyGetsAName(t *testing.T) {
 
 	kmsKey, err := serverTest.KMS.Service.GetKey(ctx, services.GetKeyInput{Identifier: keyURI(&ca.Certificate)})
 	require.NoError(t, err)
-	require.Equal(t, "Key For CA CN=references-named-key (imported)", kmsKey.Name)
+	// a name of the forms the CA generates gets the suffix of the key's id, so that it never collides (C2)
+	require.Equal(t, chelpers.SuffixKeyName("Key For CA CN=references-named-key (imported)", kmsKey.ID), kmsKey.Name)
 }
 
 func TestDeletingACertificateReleasesItsKey(t *testing.T) {

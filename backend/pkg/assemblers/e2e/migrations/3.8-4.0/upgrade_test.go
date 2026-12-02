@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/assemblers"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/migration/catokms"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
@@ -37,14 +36,15 @@ import (
 // They run one after the other, because postgres.NewMigrator resets goose's process-wide registry.
 //
 //  1. 3.8 state, written with SQL: A, B and C with their va_role and the last CRL 3.8 published, and the key files.
-//  2. Upgrade in the production order ca-to-kms-migration -> kms -> ca -> va. Right after it, kms_keys holds exactly
-//     A, B and C, with no ghost, and every row has its engine file and every file its row. B is still named by its
-//     SKI, and certificates and CRL signers reference the rows.
-//  3. The KMS starts with migrate_keys_format. B is renamed to its digest in the engine and in its row, keeps its id,
-//     and keeps its SKI as an alias, and the foreign keys carry the new name to ca and va. The 3.8 CRLs are still
+//  2. Upgrade in the production order ca-to-kms-migration -> kms -> ca -> va. Right after it, the KMS holds exactly
+//     A, B and C as managed objects (C2), with no ghost, and every key has its engine file and every file its key. B
+//     keeps the reference its engine holds it under (its SKI), and certificates and CRL signers reference the managed
+//     objects by id.
+//  3. The services start. crypto_engines.migrate_keys_format only warns: no key is renamed. The 3.8 CRLs are still
 //     served at /crl/<SKI> and /crl/<CA id>.
-//  4. D, E and F are added on v4 and stored under their digest. Keys resolve by id, digest, PKCS#11 URI and alias,
-//     never by an OpenSSL SKI. Running the rename and the tool again changes nothing.
+//  4. D, E and F are added on v4. Keys resolve by id, digest, PKCS#11 URI (with the id, or with the engine reference a
+//     3.8 URI carries) and alias, never by an OpenSSL SKI or a bare engine reference. Running the tool again changes
+//     nothing.
 //  5. Each root signs two levels of subordinate CAs and a leaf. Revocations reach the CRL at the CDP of each revoked
 //     certificate, signed by its issuer. /crl/<SKI> serves the CRL of A, B and C and answers 404 for D, E and F.
 func TestUpgrade38To40(t *testing.T) {
@@ -70,7 +70,7 @@ func TestUpgrade38To40(t *testing.T) {
 
 			// Moment 1: right after the migrations.
 			m1 := e.kmsRows()
-			require.Len(t, m1, 3, "kms_keys rows at moment 1: A, B and C, no ghost")
+			require.Len(t, m1, 3, "keys at moment 1: A, B and C, no ghost")
 			aliasesA := []string{}
 			if v == variantGhost {
 				aliasesA = []string{a.SKI} // the kms migration keeps the name of the removed ghost as an alias
@@ -79,34 +79,22 @@ func TestUpgrade38To40(t *testing.T) {
 			e.requireKey(m1, b, skiB, []string{})
 			e.requireKey(m1, c, c.Digest, []string{})
 			requireDistinctUUIDs(t, m1)
-			require.Equal(t, keyIDs(m1), e.engineFiles(), "every row has its key in the engine and every key its row")
-			require.Equal(t, a.Digest, e.certKeyID("A"))
-			require.Equal(t, skiB, e.certKeyID("B"), "relinked by public key to the name the KMS holds it under")
-			require.Equal(t, c.Digest, e.certKeyID("C"))
-			e.requireCRLSigner("A", a.Digest, a.SKI)
-			e.requireCRLSigner("B", skiB, skiB)
-			e.requireCRLSigner("C", c.Digest, c.Digest)
+			requireUniqueNames(t, m1)
+			require.Equal(t, keyIDs(m1), e.engineFiles(), "every key has its file in the engine and every file its key")
+			require.Equal(t, m1[a.Digest].ID, e.certKeyID("A"), "certificates reference the managed object")
+			require.Equal(t, m1[b.Digest].ID, e.certKeyID("B"), "relinked by public key to the key the KMS holds")
+			require.Equal(t, m1[c.Digest].ID, e.certKeyID("C"))
+			e.requireCRLSigner("A", m1[a.Digest].ID, a.SKI)
+			e.requireCRLSigner("B", m1[b.Digest].ID, skiB)
+			e.requireCRLSigner("C", m1[c.Digest].ID, c.Digest)
 
-			// Phase 3: the services start, and the KMS renames the keys whose name is not their digest
-			// (crypto_engines.migrate_keys_format).
+			// Phase 3: the services start; migrate_keys_format is deprecated and renames nothing.
 			srv := e.startServices()
 
 			// Moment 2.
 			m2 := e.kmsRows()
-			require.Len(t, m2, 3, "kms_keys rows at moment 2")
-			for digest, row := range m1 {
-				require.Equal(t, row.ID, m2[digest].ID, "the id of key %s survives the rename", row.KeyID)
-			}
-			e.requireKey(m2, a, a.Digest, aliasesA)
-			e.requireKey(m2, b, b.Digest, []string{skiB})
-			e.requireKey(m2, c, c.Digest, []string{})
-			require.Equal(t, sortedStrings(a.Digest, b.Digest, c.Digest), e.engineFiles(), "B renamed in the engine")
-			require.Equal(t, a.Digest, e.certKeyID("A"))
-			require.Equal(t, b.Digest, e.certKeyID("B"), "the certificate follows the rename (ON UPDATE CASCADE)")
-			require.Equal(t, c.Digest, e.certKeyID("C"))
-			e.requireCRLSigner("A", a.Digest, a.SKI)
-			e.requireCRLSigner("B", b.Digest, skiB)
-			e.requireCRLSigner("C", c.Digest, c.Digest)
+			require.Equal(t, m1, m2, "starting the services changes no key")
+			require.Equal(t, sortedStrings(a.Digest, skiB, c.Digest), e.engineFiles(), "B keeps its engine reference")
 			// The last CRL 3.8 published is still downloadable, at the URL 3.8 wrote in the CDPs (/crl/<SKI>) and at
 			// the one v4 writes (/crl/<CA id>).
 			for _, fx := range []fixtureCA{a, b, c} {
@@ -122,28 +110,26 @@ func TestUpgrade38To40(t *testing.T) {
 			profile := newProfile(t, srv)
 			dCA, eCA := e.importCA(srv, "D", profile), e.importCA(srv, "E", profile)
 			f := e.createRootF(srv, profile)
-			require.Equal(t, dfx.Digest, dCA.Certificate.KeyID)
-			require.Equal(t, efx.Digest, eCA.Certificate.KeyID)
 			fCert := (*x509.Certificate)(f.Certificate.Certificate)
 			fDigest, err := chelpers.PublicKeyDigest(fCert.PublicKey)
 			require.NoError(t, err)
-			require.Equal(t, fDigest, f.Certificate.KeyID)
 			require.Equal(t, fDigest, hex.EncodeToString(fCert.SubjectKeyId), "the SKI Lamassu writes is the digest of the key")
 
 			m4 := e.kmsRows()
-			require.Len(t, m4, 6, "kms_keys rows after the v4 CAs")
+			require.Len(t, m4, 6, "keys after the v4 CAs")
 			for digest, row := range m2 {
-				require.Equal(t, row, m4[digest], "key %s is untouched", row.KeyID)
+				require.Equal(t, row, m4[digest], "key %s is untouched", row.ID)
 			}
 			e.requireKey(m4, dfx, dfx.Digest, []string{})
 			e.requireKey(m4, efx, efx.Digest, []string{})
 			e.requireKey(m4, fixtureCA{Name: "F", Digest: fDigest}, fDigest, []string{})
-			for _, row := range m4 {
-				require.Equal(t, row.Digest, row.KeyID, "every key is named by its digest")
-			}
+			require.Equal(t, m4[dfx.Digest].ID, dCA.Certificate.KeyID)
+			require.Equal(t, m4[efx.Digest].ID, eCA.Certificate.KeyID)
+			require.Equal(t, m4[fDigest].ID, f.Certificate.KeyID)
 			requireDistinctUUIDs(t, m4)
+			requireUniqueNames(t, m4)
 
-			// Resolution of identifiers (RFC-008 5.2).
+			// Resolution of identifiers (RFC-008 5.2, C2).
 			resolve := func(identifier string) (*models.Key, error) {
 				return srv.KMS.Service.GetKey(ctx, services.GetKeyInput{Identifier: identifier})
 			}
@@ -161,9 +147,10 @@ func TestUpgrade38To40(t *testing.T) {
 			for _, row := range m4 {
 				requireResolves(row.ID, row.Digest)
 				requireResolves(row.Digest, row.Digest)
-				requireResolves(keyURI(row.KeyID), row.Digest)
+				requireResolves(keyURI(row.ID), row.Digest)
+				requireResolves(keyURI(row.KeyID), row.Digest) // the URI a 3.8 client stored
 			}
-			requireResolves(skiB, b.Digest)  // the alias the rename left
+			requireNotFound(skiB)            // an engine reference alone is not an identifier (D14)
 			requireResolves(c.SKI, c.Digest) // a Lamassu SKI is the digest
 			requireResolves(hex.EncodeToString(fCert.SubjectKeyId), fDigest)
 			if v == variantGhost {
@@ -174,10 +161,7 @@ func TestUpgrade38To40(t *testing.T) {
 			requireNotFound(dfx.SKI) // an SKI is not an identifier
 			requireNotFound(skiE)
 
-			// Running the upgrade steps again changes nothing.
-			renamed, err := assemblers.NormalizeKMSKeyNames(ctx, e.kmsConfig())
-			require.NoError(t, err)
-			require.Zero(t, renamed)
+			// Running the tool again changes nothing.
 			require.Equal(t, catokms.Result{}, e.runTool(), "on a migrated database the tool does nothing")
 			require.Equal(t, m4, e.kmsRows())
 
@@ -187,16 +171,16 @@ func TestUpgrade38To40(t *testing.T) {
 				t.Run("battery "+name, func(t *testing.T) { e.issuanceBattery(t, srv, name, profile) })
 			}
 			m5 := e.kmsRows()
-			require.Len(t, m5, 18, "kms_keys rows: 6 roots and 12 subordinate keys")
+			require.Len(t, m5, 18, "keys: 6 roots and 12 subordinate keys")
 			for digest, row := range m4 {
-				require.Equal(t, row, m5[digest], "key %s is untouched by the issuance", row.KeyID)
+				require.Equal(t, row, m5[digest], "key %s is untouched by the issuance", row.ID)
 			}
 			for _, row := range m5 {
-				require.Equal(t, row.Digest, row.KeyID, "every key is named by its digest")
+				if row.Digest != b.Digest {
+					require.Equal(t, row.Digest, row.KeyID, "the crypto engine holds key %s under its digest", row.ID)
+				}
 			}
-			renamed, err = assemblers.NormalizeKMSKeyNames(ctx, e.kmsConfig())
-			require.NoError(t, err)
-			require.Zero(t, renamed)
+			requireUniqueNames(t, m5)
 			require.Equal(t, catokms.Result{}, e.runTool(), "on a migrated database the tool does nothing")
 		})
 	}

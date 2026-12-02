@@ -18,10 +18,9 @@ const (
 	CRLSettingsArchived CRLSettingsStatus = "ARCHIVED"
 )
 
-// CRLSignerKey identifies the KMS key of a CRL signer certificate.
+// CRLSignerKey identifies the KMS key of a CRL signer certificate by its id (C2: the key's managed object id).
 type CRLSignerKey struct {
-	EngineID string
-	KeyID    string
+	KeyID string
 }
 
 // CRLSettings holds how the CRL of a CA is generated and the state of its latest CRL. They are keyed by the ID of the
@@ -33,11 +32,10 @@ type CRLSettings struct {
 	LegacySKI *string            `json:"legacy_ski,omitempty" gorm:"column:legacy_ski"`
 	Options   CRLSettingsOptions `json:"crl_options" gorm:"embedded"`
 	Status    CRLSettingsStatus  `json:"status" gorm:"column:status"`
-	// SignerEngineID and SignerKeyID copy the KMS key of the signer certificate while the settings are ACTIVE, only so
-	// that the database retains it in the KMS (crl_settings_signer_key_fk). They are never set by the API.
-	SignerEngineID *string       `json:"-" gorm:"column:signer_engine_id"`
-	SignerKeyID    *string       `json:"-" gorm:"column:signer_key_id"`
-	LatestCRL      LatestCRLMeta `json:"latest_crl" gorm:"embedded;embeddedPrefix:latest_crl_"`
+	// SignerKeyID copies the KMS key id of the signer certificate while the settings are ACTIVE, only so that the
+	// database retains the key in the KMS (crl_settings_signer_key_fk). It is never set by the API.
+	SignerKeyID *string       `json:"-" gorm:"column:signer_key_id"`
+	LatestCRL   LatestCRLMeta `json:"latest_crl" gorm:"embedded;embeddedPrefix:latest_crl_"`
 }
 
 // CRLSettingsOptions are the editable settings.

@@ -132,7 +132,7 @@ func TestCreateKey(t *testing.T) {
 			before: func(svc services.KMSService) error { return nil },
 			run: func(kmsSDK services.KMSService) (*models.Key, error) {
 				return kmsSDK.CreateKey(context.Background(), services.CreateKeyInput{
-					Name:      "Test RSA Key",
+					Name:      "Test RSA 2048 Key", // key names are unique: OK/DefaultEngine uses "Test RSA Key"
 					Algorithm: "RSA",
 					Size:      2048,
 					EngineID:  "filesystem-1",

@@ -1392,14 +1392,19 @@ components:
     CertificateKey:
       type: object
       properties:
-        key_id:
+        id:
           type: string
+          format: uuid
+          description: Id of the key in the KMS
+        digest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
           description: Hex SHA-256 of the key's SubjectPublicKeyInfo
         engine_id:
           type: string
         pkcs11_uri:
           type: string
-          example: "pkcs11:token-id=filesystem-1;id=315c69...;type=private"
+          example: "pkcs11:token-id=filesystem-1;id=0190a6c4-7f3e-7b2a-9c1d-3e5f6a7b8c9d;type=private"
         algorithm:
           type: string
           example: ECDSA
@@ -1454,7 +1459,9 @@ components:
           type: string
         key_id:
           type: string
-          description: ID of the certificate's key in the KMS, empty when the KMS does not hold it
+          description: >-
+            Id of the certificate's key in the KMS (a UUID), empty when the KMS does not hold it. After the private key
+            of a key with the public key only is imported, it can name the public key object of the pair.
         has_private_key:
           type: boolean
           description: Derived at read time from the KMS; not a stored certificate field

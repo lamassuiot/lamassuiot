@@ -1,0 +1,234 @@
+package services
+
+import (
+	"context"
+	"crypto"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
+	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/require"
+)
+
+// memKMSRepo is an in-memory KMSKeysRepo with the semantics of the managed object tables (C2): rows by id, the public
+// half of a pair not a row, unique names, one copy of a public key per engine.
+type memKMSRepo struct {
+	rows    map[string]*models.Key // REST rows by id
+	legacy  map[string]string      // engine|old key_id -> object id
+	updates int
+
+	selectErr   error // returned by every select when set
+	completeErr error // returned by CompletePair when set
+}
+
+var _ storage.KMSKeysRepo = (*memKMSRepo)(nil)
+
+func newMemKMSRepo() *memKMSRepo {
+	return &memKMSRepo{rows: map[string]*models.Key{}, legacy: map[string]string{}}
+}
+
+func clone(k *models.Key) *models.Key {
+	c := *k
+	c.Aliases = slices.Clone(k.Aliases)
+	c.Tags = slices.Clone(k.Tags)
+	c.SetPKCS11URI()
+	return &c
+}
+
+// add stores a row directly, as a migration would have.
+func (r *memKMSRepo) add(k *models.Key) *models.Key {
+	if k.PublicKeyID == "" {
+		k.PublicKeyID = k.ID
+		if k.HasPrivateKey {
+			k.PublicKeyID = uuid.NewString()
+		}
+	}
+	r.rows[k.ID] = clone(k)
+	return k
+}
+
+func (r *memKMSRepo) sorted() []*models.Key {
+	out := make([]*models.Key, 0, len(r.rows))
+	for _, k := range r.rows {
+		out = append(out, clone(k))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].EngineID+out[i].ID < out[j].EngineID+out[j].ID })
+	return out
+}
+
+func (r *memKMSRepo) filter(keep func(*models.Key) bool) ([]*models.Key, error) {
+	if r.selectErr != nil {
+		return nil, r.selectErr
+	}
+	out := []*models.Key{}
+	for _, k := range r.sorted() {
+		if keep(k) {
+			out = append(out, k)
+		}
+	}
+	return out, nil
+}
+
+func (r *memKMSRepo) one(keep func(*models.Key) bool) (bool, *models.Key, error) {
+	keys, err := r.filter(keep)
+	if err != nil || len(keys) == 0 {
+		return false, nil, err
+	}
+	return true, keys[0], nil
+}
+
+func (r *memKMSRepo) Count(context.Context) (int, error) { return len(r.rows), nil }
+func (r *memKMSRepo) CountWithFilters(context.Context, *resources.QueryParameters) (int, error) {
+	return len(r.rows), nil
+}
+func (r *memKMSRepo) CountByEngineWithFilters(_ context.Context, engineID string, _ *resources.QueryParameters) (int, error) {
+	keys, _ := r.filter(func(k *models.Key) bool { return k.EngineID == engineID })
+	return len(keys), nil
+}
+func (r *memKMSRepo) SelectAll(_ context.Context, req storage.StorageListRequest[models.Key]) (string, error) {
+	for _, k := range r.sorted() {
+		req.ApplyFunc(*k)
+	}
+	return "", nil
+}
+func (r *memKMSRepo) SelectExistsByID(_ context.Context, id string) (bool, *models.Key, error) {
+	return r.one(func(k *models.Key) bool { return k.ID == strings.ToLower(id) })
+}
+func (r *memKMSRepo) SelectByDigest(_ context.Context, digest string) ([]*models.Key, error) {
+	return r.filter(func(k *models.Key) bool { return k.Digest == digest })
+}
+func (r *memKMSRepo) SelectByAlias(_ context.Context, alias string) ([]*models.Key, error) {
+	return r.filter(func(k *models.Key) bool { return slices.Contains(k.Aliases, alias) })
+}
+func (r *memKMSRepo) SelectByLegacyID(_ context.Context, engineID, keyID string) (bool, *models.Key, error) {
+	object, ok := r.legacy[engineID+"|"+keyID]
+	if !ok {
+		return false, nil, nil
+	}
+	return r.one(func(k *models.Key) bool { return k.ID == object || k.PublicKeyID == object })
+}
+func (r *memKMSRepo) SelectByEngineKeyID(_ context.Context, engineID, engineKeyID string) (bool, *models.Key, error) {
+	return r.one(func(k *models.Key) bool { return k.EngineID == engineID && k.EngineKeyID == engineKeyID })
+}
+func (r *memKMSRepo) SelectExistsByName(_ context.Context, name string) (bool, *models.Key, error) {
+	return r.one(func(k *models.Key) bool { return name != "" && k.Name == name })
+}
+
+func (r *memKMSRepo) checkUnique(k *models.Key, except string) error {
+	for id, other := range r.rows {
+		if id == except {
+			continue
+		}
+		if k.Name != "" && other.Name == k.Name {
+			return fmt.Errorf("%w: %s", errs.ErrKeyNameExists, k.Name)
+		}
+		if k.HasPrivateKey && other.HasPrivateKey && k.EngineID == other.EngineID && k.Digest == other.Digest {
+			return errs.ErrKeyAlreadyExists
+		}
+	}
+	return nil
+}
+
+func (r *memKMSRepo) Insert(_ context.Context, key *models.Key) (*models.Key, error) {
+	if key.ID == "" {
+		key.ID = uuid.NewString()
+	}
+	if err := r.checkUnique(key, ""); err != nil {
+		return nil, err
+	}
+	stored := r.add(clone(key))
+	stored.ObjectType, stored.State = "PrivateKey", "Active"
+	if !stored.HasPrivateKey {
+		stored.ObjectType = "PublicKey"
+	}
+	r.rows[stored.ID] = clone(stored)
+	return clone(stored), nil
+}
+
+func (r *memKMSRepo) CompletePair(_ context.Context, publicKeyID string, private *models.Key) (*models.Key, error) {
+	if r.completeErr != nil {
+		return nil, r.completeErr
+	}
+	pub, ok := r.rows[publicKeyID]
+	if !ok || pub.HasPrivateKey {
+		return nil, errs.ErrKeyNotFound
+	}
+	pair := clone(pub)
+	pair.ID, pair.PublicKeyID = private.ID, publicKeyID
+	pair.EngineID, pair.EngineKeyID = private.EngineID, private.EngineKeyID
+	pair.HasPrivateKey, pair.ObjectType = true, "PrivateKey"
+	if pair.Name == "" {
+		pair.Name = private.Name
+	}
+	if err := r.checkUnique(pair, publicKeyID); err != nil {
+		return nil, err
+	}
+	delete(r.rows, publicKeyID)
+	r.rows[pair.ID] = clone(pair)
+	return clone(pair), nil
+}
+
+func (r *memKMSRepo) Update(_ context.Context, key *models.Key) (*models.Key, error) {
+	if _, ok := r.rows[key.ID]; !ok {
+		return nil, errs.ErrKeyNotFound
+	}
+	if err := r.checkUnique(key, key.ID); err != nil {
+		return nil, err
+	}
+	r.updates++
+	r.rows[key.ID] = clone(key)
+	return clone(key), nil
+}
+
+func (r *memKMSRepo) DeleteWith(_ context.Context, id string, fn func() error) error {
+	if _, ok := r.rows[id]; !ok {
+		return errs.ErrKeyNotFound
+	}
+	if err := fn(); err != nil {
+		return err
+	}
+	delete(r.rows, id)
+	return nil
+}
+
+// newTestKMSWith builds a KMS over repo with the given engines; the first one is the default.
+func newTestKMSWith(t *testing.T, repo *memKMSRepo, engines ...namedEngine) services.KMSService {
+	t.Helper()
+	logger := logrus.New()
+	logger.SetOutput(io.Discard)
+	byID := map[string]*Engine{}
+	for i, e := range engines {
+		byID[e.id] = &Engine{Default: i == 0, Service: e.engine}
+	}
+	svc, err := NewKMSService(KMSServiceBuilder{Logger: logrus.NewEntry(logger), CryptoEngines: byID, KMSStorage: repo})
+	require.NoError(t, err)
+	return svc
+}
+
+type namedEngine struct {
+	id     string
+	engine cryptoengines.CryptoEngine
+}
+
+// storedPublicKey returns the public key as the KMS stores it, and its digest.
+func storedPublicKey(t *testing.T, key crypto.Signer) (string, string) {
+	t.Helper()
+	der, err := x509.MarshalPKIXPublicKey(key.Public())
+	require.NoError(t, err)
+	return base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), chelpers.SPKIDigest(der)
+}

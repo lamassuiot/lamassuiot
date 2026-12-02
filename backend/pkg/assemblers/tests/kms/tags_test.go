@@ -299,7 +299,7 @@ func TestUpdateKeyTags(t *testing.T) {
 		{
 			name: "Error/KeyNotFound",
 			before: func(svc services.KMSService) (*models.Key, error) {
-				return &models.Key{KeyID: "nonexistent-key-id"}, nil
+				return &models.Key{ID: "nonexistent-key-id"}, nil
 			},
 			run: func(kmsSDK services.KMSService, key *models.Key) (*models.Key, error) {
 				return kmsSDK.UpdateKeyTags(context.Background(), services.UpdateKeyTagsInput{

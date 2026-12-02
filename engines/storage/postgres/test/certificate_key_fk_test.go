@@ -50,14 +50,50 @@ func newKMSAndCertStores(t *testing.T) (*PostgresSuite, storage.KMSKeysRepo, sto
 	return &suite, kmsStore, certStore
 }
 
-func insertTestKey(t *testing.T, store storage.KMSKeysRepo, engineID, keyID string) {
+// testKeyID is the id a test key named name in engineID gets: deterministic, so tests can reference the key by its
+// engine and name as they did before keys had ids (C2).
+func testKeyID(engineID, name string) string {
+	sum := sha256.Sum256([]byte(engineID + "/" + name))
+	h := hex.EncodeToString(sum[:16])
+	return h[0:8] + "-" + h[8:12] + "-4" + h[13:16] + "-8" + h[17:20] + "-" + h[20:32]
+}
+
+// insertTestKey stores a key pair named name in engineID, under testKeyID(engineID, name), and returns that id.
+func insertTestKey(t *testing.T, store storage.KMSKeysRepo, engineID, name string) string {
 	t.Helper()
+	id := testKeyID(engineID, name)
 	_, err := store.Insert(context.Background(), &models.Key{
-		KeyID: keyID, EngineID: engineID, Name: keyID, Algorithm: "ECDSA", Size: 256, PublicKey: "pub-" + keyID, Digest: fakeDigest(keyID),
-		HasPrivateKey: true, CreationTS: time.Now().UTC().Truncate(time.Second),
-		Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{},
+		ID: id, EngineID: engineID, EngineKeyID: name, Name: engineID + "/" + name, Algorithm: "ECDSA", Size: 256,
+		PublicKey: "pub-" + name, Digest: fakeDigest(name), HasPrivateKey: true,
+		CreationTS: time.Now().UTC().Truncate(time.Second), Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{},
 	})
 	require.NoError(t, err)
+	return id
+}
+
+// insertTestPublicKey stores a public-only key named name, under testKeyID(engineID, name).
+func insertTestPublicKey(t *testing.T, store storage.KMSKeysRepo, engineID, name string) string {
+	t.Helper()
+	id := testKeyID(engineID, name)
+	_, err := store.Insert(context.Background(), &models.Key{
+		ID: id, Name: engineID + "/" + name, Algorithm: "ECDSA", Size: 256, PublicKey: "pub-" + name, Digest: fakeDigest(name),
+		CreationTS: time.Now().UTC().Truncate(time.Second),
+	})
+	require.NoError(t, err)
+	return id
+}
+
+// deleteTestKey deletes the test key named name in engineID.
+func deleteTestKey(store storage.KMSKeysRepo, engineID, name string) error {
+	return store.DeleteWith(context.Background(), testKeyID(engineID, name), func() error { return nil })
+}
+
+// certificateKeyID is the key reference of a test certificate whose key is the test key named name in engineID.
+func certificateKeyID(engineID, name string) string {
+	if name == "" {
+		return ""
+	}
+	return testKeyID(engineID, name)
 }
 
 func newTestCertificate(t *testing.T, serial int, engineID, keyID string) *models.Certificate {
@@ -84,7 +120,7 @@ func newTestCertificate(t *testing.T, serial int, engineID, keyID string) *model
 		Extensions:   models.CertificateExtensions{ExtendedKeyUsage: []models.X509ExtKeyUsage{}},
 		Type:         models.CertificateTypeManaged,
 		EngineID:     engineID,
-		KeyID:        keyID,
+		KeyID:        certificateKeyID(engineID, keyID),
 	}
 }
 
@@ -129,10 +165,10 @@ func TestCertificateKeyForeignKey(t *testing.T) {
 		_, err := certStore.Insert(ctx, cert)
 		require.NoError(t, err)
 
-		require.ErrorIs(t, kmsStore.Delete(ctx, "referenced", "e1"), errs.ErrKeyInUse)
+		require.ErrorIs(t, deleteTestKey(kmsStore, "e1", "referenced"), errs.ErrKeyInUse)
 
 		require.NoError(t, certStore.Delete(ctx, cert.SerialNumber))
-		require.NoError(t, kmsStore.Delete(ctx, "referenced", "e1"))
+		require.NoError(t, deleteTestKey(kmsStore, "e1", "referenced"))
 	})
 
 	t.Run("a certificate with an engine and no key is stored and updatable", func(t *testing.T) {
@@ -170,11 +206,11 @@ func TestKMSStoreDeleteWith(t *testing.T) {
 		require.NoError(t, err)
 
 		engineDeleted := false
-		err = kmsStore.DeleteWith(ctx, "in-use", "e1", func() error { engineDeleted = true; return nil })
+		err = kmsStore.DeleteWith(ctx, testKeyID("e1", "in-use"), func() error { engineDeleted = true; return nil })
 		require.ErrorIs(t, err, errs.ErrKeyInUse)
 		assert.False(t, engineDeleted, "the engine copy of a key in use must not be touched")
 
-		exists, _, err := kmsStore.SelectExistsByKeyID(ctx, "in-use", "e1")
+		exists, _, err := kmsStore.SelectExistsByID(ctx, testKeyID("e1", "in-use"))
 		require.NoError(t, err)
 		assert.True(t, exists)
 	})
@@ -182,10 +218,10 @@ func TestKMSStoreDeleteWith(t *testing.T) {
 	t.Run("a failed engine delete keeps the row", func(t *testing.T) {
 		insertTestKey(t, kmsStore, "e1", "engine-fails")
 
-		err := kmsStore.DeleteWith(ctx, "engine-fails", "e1", func() error { return errors.New("engine unavailable") })
+		err := kmsStore.DeleteWith(ctx, testKeyID("e1", "engine-fails"), func() error { return errors.New("engine unavailable") })
 		require.ErrorContains(t, err, "engine unavailable")
 
-		exists, _, err := kmsStore.SelectExistsByKeyID(ctx, "engine-fails", "e1")
+		exists, _, err := kmsStore.SelectExistsByID(ctx, testKeyID("e1", "engine-fails"))
 		require.NoError(t, err)
 		assert.True(t, exists)
 	})
@@ -194,17 +230,17 @@ func TestKMSStoreDeleteWith(t *testing.T) {
 		insertTestKey(t, kmsStore, "e1", "free")
 
 		engineDeleted := false
-		require.NoError(t, kmsStore.DeleteWith(ctx, "free", "e1", func() error { engineDeleted = true; return nil }))
+		require.NoError(t, kmsStore.DeleteWith(ctx, testKeyID("e1", "free"), func() error { engineDeleted = true; return nil }))
 		assert.True(t, engineDeleted)
 
-		exists, _, err := kmsStore.SelectExistsByKeyID(ctx, "free", "e1")
+		exists, _, err := kmsStore.SelectExistsByID(ctx, testKeyID("e1", "free"))
 		require.NoError(t, err)
 		assert.False(t, exists)
 	})
 
 	t.Run("an unknown key is not found and the engine is not touched", func(t *testing.T) {
 		engineDeleted := false
-		err := kmsStore.DeleteWith(ctx, "ghost", "e1", func() error { engineDeleted = true; return nil })
+		err := kmsStore.DeleteWith(ctx, testKeyID("e1", "ghost"), func() error { engineDeleted = true; return nil })
 		require.ErrorIs(t, err, errs.ErrKeyNotFound)
 		assert.False(t, engineDeleted)
 	})

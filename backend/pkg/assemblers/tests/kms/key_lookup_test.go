@@ -45,7 +45,7 @@ func TestGetKeysByPublicKey(t *testing.T) {
 		_, err := kmsTest.Service.ImportKey(ctx, services.ImportKeyInput{PrivateKey: held, EngineID: engineID, Name: "lookup " + engineID})
 		require.NoError(t, err)
 	}
-	wantKeyID := keyIDOf(t, &held.PublicKey)
+	wantDigest := keyIDOf(t, &held.PublicKey)
 
 	unrelated, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -58,7 +58,7 @@ func TestGetKeysByPublicKey(t *testing.T) {
 				require.NoError(t, err)
 				require.ElementsMatch(t, []string{"filesystem-1", "vault-1"}, engineIDsOf(keys))
 				for _, key := range keys {
-					require.Equal(t, wantKeyID, key.KeyID)
+					require.Equal(t, wantDigest, key.Digest)
 				}
 			})
 
@@ -67,7 +67,7 @@ func TestGetKeysByPublicKey(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, keys, 1)
 				require.Equal(t, "vault-1", keys[0].EngineID)
-				require.Equal(t, wantKeyID, keys[0].KeyID)
+				require.Equal(t, wantDigest, keys[0].Digest)
 			})
 
 			t.Run("with an engine that does not hold the key returns none", func(t *testing.T) {

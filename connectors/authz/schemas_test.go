@@ -3,6 +3,7 @@ package authz
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,10 +68,11 @@ func TestCRLSettingsColumnContract(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"ca_id"}, settings.PrimaryKeys)
 	require.Contains(t, settings.AtomicActions, "delete", "archived settings are purged with the delete action")
-	for _, column := range []string{"ca_id", "status", "legacy_ski", "signer_serial_number", "signer_engine_id", "signer_key_id"} {
+	for _, column := range []string{"ca_id", "status", "legacy_ski", "signer_serial_number", "signer_key_id"} {
 		require.NotNil(t, settings.GetFilterableField(column), column)
 	}
 	require.Nil(t, settings.GetFilterableField("crl_signer_certificate_serial_number"))
+	require.Nil(t, settings.GetFilterableField("signer_engine_id"), "C2 drops the column: the key id names the key")
 
 	// Filters and relation joins are emitted as raw SQL on these columns, so a name the table does not have makes
 	// every request under a policy that uses it fail.
@@ -92,8 +94,22 @@ func TestCRLSettingsColumnContract(t *testing.T) {
 	require.Error(t, err, "the va_role entity is gone")
 }
 
-// crlSettingsMigrationColumns returns the columns of the crl_settings table as the VA migration creates it.
+// crlSettingsMigrationColumns returns the columns of the crl_settings table as the VA migrations leave it: created by
+// 20261111120000, without the column C2 drops.
 func crlSettingsMigrationColumns(t *testing.T) []string {
+	t.Helper()
+	columns := crlSettingsCreatedColumns(t)
+	c2, err := os.ReadFile("../../engines/storage/postgres/migrations/va/20261201120000_crl_settings_signer_object.sql")
+	require.NoError(t, err)
+	up := strings.Split(string(c2), "-- +goose Down")[0]
+	for _, drop := range regexp.MustCompile(`ALTER TABLE crl_settings DROP COLUMN (\w+)`).FindAllStringSubmatch(up, -1) {
+		columns = slices.DeleteFunc(columns, func(c string) bool { return c == drop[1] })
+	}
+	require.NotContains(t, columns, "signer_engine_id")
+	return columns
+}
+
+func crlSettingsCreatedColumns(t *testing.T) []string {
 	t.Helper()
 	sql, err := os.ReadFile("../../engines/storage/postgres/migrations/va/20261111120000_crl_settings.sql")
 	require.NoError(t, err)
@@ -108,5 +124,58 @@ func crlSettingsMigrationColumns(t *testing.T) []string {
 		columns = append(columns, fields[0])
 	}
 	require.Contains(t, columns, "ca_id")
+	return columns
+}
+
+// A KMS key is a row of kms.kms_keys_view, read aliased to its table (managed_objects) like certificates_view, and is
+// addressed by its id alone (C2). engine_key_id is internal: no policy filters on it (D13).
+func TestKMSKeyColumnContract(t *testing.T) {
+	registry, err := PKISchemas()
+	require.NoError(t, err)
+	key, err := registry.GetBySchemaEntity("kms", "kms_key")
+	require.NoError(t, err)
+	require.Equal(t, []string{"id"}, key.PrimaryKeys)
+	require.Equal(t, "managed_objects", key.TableName)
+	require.Equal(t, []string{"kms_keys_view"}, key.ViewTables)
+	require.Empty(t, key.Relations)
+
+	columns := kmsKeysViewColumns(t)
+	filterable := []string{}
+	for _, f := range key.Filterable {
+		require.Contains(t, columns, f.Column, "filterable column")
+		filterable = append(filterable, f.Column)
+	}
+	require.ElementsMatch(t, []string{"id", "public_key_id", "digest", "metadata", "name", "algorithm", "size", "creation_ts",
+		"engine_id", "aliases", "has_private_key", "tags", "object_type", "state", "cryptographic_usage_mask"}, filterable)
+	require.Equal(t, "int", key.GetFilterableField("cryptographic_usage_mask").Type)
+
+	// Relations to a KMS key join on its id.
+	for _, entity := range [][2]string{{"ca", "certificate"}, {"va", "crl_settings"}} {
+		definition, err := registry.GetBySchemaEntity(entity[0], entity[1])
+		require.NoError(t, err)
+		require.True(t, slices.ContainsFunc(definition.Relations, func(r engine.RelationConfig) bool { return r.TargetEntity == "kms_key" }), entity[1])
+	}
+}
+
+// kmsKeysViewColumns returns the columns of kms.kms_keys_view as the C2 migration creates it.
+func kmsKeysViewColumns(t *testing.T) []string {
+	t.Helper()
+	src, err := os.ReadFile("../../engines/storage/postgres/migrations/kms/20261201100000_managed_objects.go")
+	require.NoError(t, err)
+	view := regexp.MustCompile(`(?s)CREATE VIEW kms_keys_view AS\n(.*?)\nFROM managed_objects o`).FindSubmatch(src)
+	require.NotNil(t, view, "CREATE VIEW kms_keys_view not found in the migration")
+	alias := regexp.MustCompile(`AS (\w+),?$`)
+	plain := regexp.MustCompile(`^(?:SELECT )?o\.(\w+),?$`)
+	var columns []string
+	for _, line := range strings.Split(string(view[1]), "\n") {
+		line = strings.TrimSpace(line)
+		if m := alias.FindStringSubmatch(line); m != nil {
+			columns = append(columns, m[1])
+		} else if m := plain.FindStringSubmatch(line); m != nil {
+			columns = append(columns, m[1])
+		}
+	}
+	require.Contains(t, columns, "id")
+	require.Contains(t, columns, "tags")
 	return columns
 }
