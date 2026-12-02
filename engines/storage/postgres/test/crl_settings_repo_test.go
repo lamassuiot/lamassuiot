@@ -23,6 +23,7 @@ type crlSettingsFixture struct {
 	signer  *models.Certificate
 	signer2 *models.Certificate
 	caDB    *gorm.DB
+	kmsDB   *gorm.DB
 }
 
 func newCRLSettingsFixture(t *testing.T) (crlSettingsFixture, func()) {
@@ -46,7 +47,7 @@ func newCRLSettingsFixture(t *testing.T) (crlSettingsFixture, func()) {
 	signer2 := newTestCertificate(t, 102, "e2", "k2")
 	_, err = certs.Insert(context.Background(), signer2)
 	require.NoError(t, err)
-	return crlSettingsFixture{repo: repo, certs: certs, kms: kms, signer: signer, signer2: signer2, caDB: suite.DB[postgres.CA_SCHEMA]}, func() { suite.AfterSuite() }
+	return crlSettingsFixture{repo: repo, certs: certs, kms: kms, signer: signer, signer2: signer2, caDB: suite.DB[postgres.CA_SCHEMA], kmsDB: suite.DB[postgres.KMS_SCHEMA]}, func() { suite.AfterSuite() }
 }
 
 func (f crlSettingsFixture) settings(caID string, legacySKI *string) *models.CRLSettings {
@@ -285,13 +286,13 @@ func TestReleaseKeyRetainedByCRLSettings(t *testing.T) {
 	require.Empty(t, holders(nil))
 
 	require.NoError(t, f.certs.ReleaseKey(ctx, serials))
-	require.ErrorIs(t, deleteTestKey(f.kms, "e1", "k1"), errs.ErrKeyInUse, "the settings still retain the key")
+	require.ErrorIs(t, purgeTestKey(f.kmsDB, "e1", "k1"), errs.ErrKeyInUse, "the settings still retain the key")
 
 	require.NoError(t, f.repo.MarkFinal(ctx, "ca-a", nil))
 	require.Equal(t, []string{"ca-b"}, holders(serials))
 	require.NoError(t, f.repo.MarkFinal(ctx, "ca-b", nil))
 	require.Empty(t, holders(serials))
-	require.NoError(t, deleteTestKey(f.kms, "e1", "k1"))
+	require.NoError(t, purgeTestKey(f.kmsDB, "e1", "k1"))
 }
 
 // CRLSettingsHoldingKey only reads: it neither waits for nor takes the locks of the certificates it checks, so it does not

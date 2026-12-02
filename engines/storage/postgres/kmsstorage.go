@@ -95,8 +95,13 @@ func (db *PostgresKMSStore) SelectExistsByID(ctx context.Context, id string) (bo
 	return db.selectOne(ctx, "id = ?", strings.ToLower(id))
 }
 
+// notDestroyed keeps the keys that still hold their material: a destroyed key is not found by its public key or its
+// engine reference (C3), only by its id, name or alias. A key destroyed after a compromise stays: its material must not
+// come back.
+const notDestroyed = "state <> 'Destroyed'"
+
 func (db *PostgresKMSStore) SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error) {
-	return db.selectMany(ctx, "digest = ?", digest)
+	return db.selectMany(ctx, "digest = ? AND "+notDestroyed, digest)
 }
 
 func (db *PostgresKMSStore) SelectByAlias(ctx context.Context, alias string) ([]*models.Key, error) {
@@ -112,7 +117,7 @@ func (db *PostgresKMSStore) SelectByLegacyID(ctx context.Context, engineID, keyI
 }
 
 func (db *PostgresKMSStore) SelectByEngineKeyID(ctx context.Context, engineID, engineKeyID string) (bool, *models.Key, error) {
-	return db.selectOne(ctx, "engine_id = ? AND engine_key_id = ?", engineID, engineKeyID)
+	return db.selectOne(ctx, "engine_id = ? AND engine_key_id = ? AND "+notDestroyed, engineID, engineKeyID)
 }
 
 func (db *PostgresKMSStore) SelectExistsByName(ctx context.Context, name string) (bool, *models.Key, error) {
@@ -341,20 +346,4 @@ func (db *PostgresKMSStore) Update(ctx context.Context, key *models.Key) (*model
 		return nil, kmsWriteError(err)
 	}
 	return db.reread(ctx, id)
-}
-
-func (db *PostgresKMSStore) DeleteWith(ctx context.Context, id string, fn func() error) error {
-	id = strings.ToLower(id)
-	err := db.writeTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `DELETE FROM managed_objects WHERE id = $1
-			OR id IN (SELECT linked_object_id FROM object_links WHERE object_id = $1 AND link_type = 'PublicKeyLink')`, id)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return fmt.Errorf("%w: %s", errs.ErrKeyNotFound, id)
-		}
-		return fn()
-	})
-	return kmsWriteError(err)
 }

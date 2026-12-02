@@ -11,6 +11,7 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/stretchr/testify/require"
@@ -20,13 +21,27 @@ func keyURI(cert *models.Certificate) string {
 	return "pkcs11:token-id=" + cert.EngineID + ";id=" + cert.KeyID + ";type=private"
 }
 
-// requireKeyInUse checks the certificate references a key of the KMS and that the KMS refuses to delete
-// it for that reason.
+// requireKeyInUse checks the certificate references a key of the KMS and, for an ACTIVE CA certificate, that the KMS
+// refuses to deactivate that key (C3 D2): the database foreign key keeps every referenced key, the lifecycle guard keeps
+// the keys CAs still need.
 func requireKeyInUse(t *testing.T, cert *models.Certificate) {
 	t.Helper()
 	require.NotEmpty(t, cert.KeyID, "certificate %s has no KMS key", cert.SerialNumber)
-	err := serverTest.KMS.Service.DeleteKeyByID(context.Background(), services.GetKeyInput{Identifier: keyURI(cert)})
-	require.ErrorIs(t, err, errs.ErrKeyInUse)
+	_, err := serverTest.KMS.Service.GetKey(context.Background(), services.GetKeyInput{Identifier: keyURI(cert)})
+	require.NoError(t, err)
+	if cert.IsCA && cert.Status == models.StatusActive {
+		_, err = serverTest.KMS.Service.RevokeKey(context.Background(), services.RevokeKeyInput{
+			KeyActionInput: services.KeyActionInput{Identifier: keyURI(cert)}, Reason: kmip.RevocationCessationOfOperation})
+		require.ErrorIs(t, err, errs.ErrKeyInUse)
+	}
+}
+
+// requireKeyRetired checks that the key of a certificate was retired: destroyed in its engine, its row kept (C3).
+func requireKeyRetired(t *testing.T, cert *models.Certificate, msgAndArgs ...any) {
+	t.Helper()
+	key, err := serverTest.KMS.Service.GetKey(context.Background(), services.GetKeyInput{Identifier: keyURI(cert)})
+	require.NoError(t, err, msgAndArgs...)
+	require.Equal(t, "Destroyed", key.State, msgAndArgs...)
 }
 
 // keyDigest is the digest of the public key of the KMS key with that id, or "" for no id: a certificate references
@@ -161,8 +176,7 @@ func TestDeletingAReissuedCADeletesItsKey(t *testing.T) {
 	revokeCA(t, caSvc, ca.ID)
 	require.NoError(t, caSvc.DeleteCA(ctx, services.DeleteCAInput{CAID: ca.ID}))
 
-	_, err := serverTest.KMS.Service.GetKey(ctx, services.GetKeyInput{Identifier: keyURI(&third.Certificate)})
-	require.ErrorIs(t, err, errs.ErrKeyNotFound)
+	requireKeyRetired(t, &third.Certificate)
 	for _, sn := range []string{ca.Certificate.SerialNumber, second.Certificate.SerialNumber, third.Certificate.SerialNumber} {
 		require.Empty(t, storedKeyID(t, sn), "the certificates of a deleted CA stay for its issuer's CRL and OCSP, without the key")
 	}
@@ -210,8 +224,7 @@ func TestDeletingACAKeepsAKeyStillInUse(t *testing.T) {
 
 	revokeCA(t, caSvc, second.ID)
 	require.NoError(t, caSvc.DeleteCA(ctx, services.DeleteCAInput{CAID: second.ID}))
-	_, err = serverTest.KMS.Service.GetKey(ctx, services.GetKeyInput{Identifier: keyURI(&second.Certificate)})
-	require.ErrorIs(t, err, errs.ErrKeyNotFound, "the key of the last CA using it is deleted with it")
+	requireKeyRetired(t, &second.Certificate, "the key of the last CA using it is retired with it")
 }
 
 // The reissue history is certificate metadata a user can edit: pointing it at another CA must not
@@ -279,8 +292,7 @@ func TestDeletingAnImportedCADeletesItsKey(t *testing.T) {
 	revokeCA(t, caSvc, ca.ID)
 	require.NoError(t, caSvc.DeleteCA(ctx, services.DeleteCAInput{CAID: ca.ID}))
 
-	_, err = serverTest.KMS.Service.GetKey(ctx, services.GetKeyInput{Identifier: keyURI(&ca.Certificate)})
-	require.ErrorIs(t, err, errs.ErrKeyNotFound)
+	requireKeyRetired(t, &ca.Certificate)
 }
 
 func TestImportedCAKeyGetsAName(t *testing.T) {
@@ -315,6 +327,10 @@ func TestDeletingACertificateReleasesItsKey(t *testing.T) {
 	require.NoError(t, caSvc.DeleteCA(ctx, services.DeleteCAInput{CAID: issuer.ID}))
 	require.NoError(t, caSvc.DeleteCertificate(ctx, services.DeleteCertificateInput{SerialNumber: leaf.SerialNumber}))
 
-	require.NoError(t, serverTest.KMS.Service.DeleteKeyByID(ctx, services.GetKeyInput{Identifier: keyURI(leaf)}),
-		"with its only certificate gone, nothing references the key")
+	target := services.KeyActionInput{Identifier: keyURI(leaf)}
+	_, err = serverTest.KMS.Service.RevokeKey(ctx, services.RevokeKeyInput{KeyActionInput: target, Reason: kmip.RevocationCessationOfOperation})
+	require.NoError(t, err, "with its only certificate gone, the key can be retired")
+	destroyed, err := serverTest.KMS.Service.DestroyKey(ctx, target)
+	require.NoError(t, err)
+	require.Equal(t, "Destroyed", destroyed.State)
 }

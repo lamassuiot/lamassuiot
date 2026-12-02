@@ -20,6 +20,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -786,7 +787,7 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 		}
 	}
 
-	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService)
+	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService, kmip.UsageCertificateSign)
 	engine := x509engines.NewX509Engine(lFunc, svc.vaServerDomains, svc.kmsService)
 
 	var akid string
@@ -1477,9 +1478,10 @@ func (svc *CAServiceBackend) checkCAKeyCanBeReleased(ctx context.Context, ca *mo
 		errs.ErrCAFinalCRLPending, ca.ID)
 }
 
-// deleteCAPrivateKey deletes the private key associated with a CA from its crypto engine. keySerials are the
-// caKeySerials of the CA.
-func (svc *CAServiceBackend) deleteCAPrivateKey(ctx context.Context, ca *models.CACertificate, keySerials []string, lFunc *logrus.Entry) {
+// retireCAKey retires the key of a deleted CA (C3 D9): it is deactivated, unless it is already Deactivated or
+// Compromised, then destroyed in its crypto engine; the KMS keeps its metadata. keySerials are the caKeySerials of the
+// CA.
+func (svc *CAServiceBackend) retireCAKey(ctx context.Context, ca *models.CACertificate, keySerials []string, lFunc *logrus.Entry) {
 	if ca.Certificate.EngineID == "" {
 		lFunc.Debugf("no engine ID specified for CA %s, skipping private key deletion", ca.ID)
 		return
@@ -1498,16 +1500,31 @@ func (svc *CAServiceBackend) deleteCAPrivateKey(ctx context.Context, ca *models.
 		return
 	}
 
-	// The KMS refuses to delete a key a certificate still references, such as a cross-signed CA's.
-	err = svc.kmsService.DeleteKeyByID(ctx, services.GetKeyInput{Identifier: kmsKeyIdentifier(key)})
+	// The KMS refuses to retire a key a CA certificate or ACTIVE CRL settings still use, such as a cross-signed CA's.
+	err = retireKey(ctx, svc.kmsService, key)
 	switch {
 	case errors.Is(err, errs.ErrKeyInUse):
 		lFunc.Infof("the key of CA %s is still in use, keeping it in crypto engine %s", ca.ID, ca.Certificate.EngineID)
 	case err != nil:
-		lFunc.Warnf("could not delete private key for CA %s from crypto engine %s: %s", ca.ID, ca.Certificate.EngineID, err)
+		lFunc.Warnf("could not retire the private key of CA %s in crypto engine %s: %s", ca.ID, ca.Certificate.EngineID, err)
 	default:
-		lFunc.Debugf("successfully deleted private key for CA %s from crypto engine %s", ca.ID, ca.Certificate.EngineID)
+		lFunc.Debugf("retired the private key of CA %s in crypto engine %s", ca.ID, ca.Certificate.EngineID)
 	}
+}
+
+// retireKey destroys a key, deactivating it first unless it is already Pre-Active, Deactivated or Compromised (states
+// Destroy accepts).
+func retireKey(ctx context.Context, kms services.KMSService, key *models.Key) error {
+	target := services.KeyActionInput{Identifier: kmsKeyIdentifier(key)}
+	switch key.State {
+	case kmip.StatePreActive.String(), kmip.StateDeactivated.String(), kmip.StateCompromised.String():
+	default:
+		if _, err := kms.RevokeKey(ctx, services.RevokeKeyInput{KeyActionInput: target, Reason: kmip.RevocationCessationOfOperation}); err != nil {
+			return err
+		}
+	}
+	_, err := kms.DestroyKey(ctx, target)
+	return err
 }
 
 // Returned Error Codes:
@@ -1555,7 +1572,7 @@ func (svc *CAServiceBackend) ReissueCA(ctx context.Context, input services.Reiss
 	if err != nil {
 		return nil, err
 	}
-	signer := NewKMSCryptoSigner(ctx, *subjectKey, svc.kmsService)
+	signer := NewKMSCryptoSigner(ctx, *subjectKey, svc.kmsService, kmip.UsageCertificateSign)
 
 	// Calculate validity duration from current certificate
 	currentCert := (*x509.Certificate)(ca.Certificate.Certificate)
@@ -1724,7 +1741,7 @@ func (svc *CAServiceBackend) DeleteCA(ctx context.Context, input services.Delete
 	}
 
 	// Finally, delete the private key from the crypto engine
-	svc.deleteCAPrivateKey(ctx, ca, keySerials, lFunc)
+	svc.retireCAKey(ctx, ca, keySerials, lFunc)
 
 	return nil
 }
@@ -1785,7 +1802,7 @@ func (svc *CAServiceBackend) signCertificate(ctx context.Context, input services
 	caCert := (*x509.Certificate)(ca.Certificate.Certificate)
 	csr := (*x509.CertificateRequest)(input.CertRequest)
 
-	caCertSigner := NewCertificateSigner(ctx, &ca.Certificate, svc.kmsService)
+	caCertSigner := NewCertificateSigner(ctx, &ca.Certificate, svc.kmsService, kmip.UsageCertificateSign)
 
 	var profile *models.IssuanceProfile
 
@@ -2347,7 +2364,7 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 		}
 	}
 
-	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService)
+	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService, kmip.UsageSign)
 
 	// Build CSR from Subject
 	subject := chelpers.SubjectToPkixName(input.Subject)

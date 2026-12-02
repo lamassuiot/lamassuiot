@@ -18,7 +18,7 @@ import (
 // Releasing the certificates of a deleted CA lets the KMS delete the key they no longer use, and only
 // the ones given: the certificates of another CA that shares the key keep referencing it.
 func TestCertificateStoreReleaseKey(t *testing.T) {
-	_, kmsStore, certStore := newKMSAndCertStores(t)
+	suite, kmsStore, certStore := newKMSAndCertStores(t)
 	ctx := context.Background()
 
 	insertTestKey(t, kmsStore, "e1", "shared")
@@ -40,10 +40,10 @@ func TestCertificateStoreReleaseKey(t *testing.T) {
 	_, stored, err := certStore.SelectExistsBySerialNumber(ctx, kept.SerialNumber)
 	require.NoError(t, err)
 	assert.Equal(t, testKeyID("e1", "shared"), stored.KeyID)
-	require.ErrorIs(t, deleteTestKey(kmsStore, "e1", "shared"), errs.ErrKeyInUse, "a certificate still references the key")
+	require.ErrorIs(t, purgeTestKey(suite.DB[postgres.KMS_SCHEMA], "e1", "shared"), errs.ErrKeyInUse, "a certificate still references the key")
 
 	require.NoError(t, certStore.ReleaseKey(ctx, []string{kept.SerialNumber}))
-	require.NoError(t, deleteTestKey(kmsStore, "e1", "shared"))
+	require.NoError(t, purgeTestKey(suite.DB[postgres.KMS_SCHEMA], "e1", "shared"))
 
 	require.NoError(t, certStore.ReleaseKey(ctx, nil), "releasing no certificate does nothing")
 }

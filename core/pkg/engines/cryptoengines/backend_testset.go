@@ -128,6 +128,9 @@ func backendTestLoadAndSignECDSA(t *testing.T, b Backend) {
 	assert.True(t, ecdsa.VerifyASN1(created.Public().(*ecdsa.PublicKey), digest[:], sig))
 }
 
+// backendTestDestroy is the rule KMIP Destroy relies on (C3): after Destroy the material is rendered inaccessible, so the
+// key no longer loads. Engines that soft-delete (vault-kv2, the cloud secret stores, azure-kv) pass it while the material
+// is still recoverable from the provider; making it unrecoverable is the native track (N).
 func backendTestDestroy(t *testing.T, b Backend) {
 	created := generateSigner(t, b, kmip.ECDSA, 256)
 	require.NoError(t, b.Destroy(context.Background(), created.Ref()))

@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -64,8 +63,7 @@ func TestOpenSSLCAImportedWithItsKey(t *testing.T) {
 
 	revokeCA(t, serverTest.CA.Service, ca.ID)
 	require.NoError(t, caSDK.DeleteCA(ctx, services.DeleteCAInput{CAID: ca.ID}))
-	_, err = serverTest.KMS.Service.GetKey(ctx, services.GetKeyInput{Identifier: keyURI(&ca.Certificate)})
-	require.ErrorIs(t, err, errs.ErrKeyNotFound, "the key of a deleted CA no other certificate uses is deleted")
+	requireKeyRetired(t, &ca.Certificate, "the key of a deleted CA no other certificate uses is retired")
 }
 
 func TestOpenSSLCAImportedWithoutItsKeyFindsItInTheKMS(t *testing.T) {

@@ -386,3 +386,23 @@ func TestManagedObjectsAliasRepeatedOnOneKey(t *testing.T) {
 	require.NoError(t, upToManagedObjects(t, logger, con))
 	assert.JSONEq(t, `["same", "same"]`, viewRowOf(t, con, id).Aliases)
 }
+
+// A private key object links to one public key object and a public key object to one private key object: two imports
+// completing the same public key at once, or any other writer, cannot leave a key with two halves.
+func TestObjectLinksOnePerKind(t *testing.T) {
+	logger, con, cleanup := kmsAtKeyIdentity(t)
+	defer cleanup()
+
+	pub1, digest1 := kmsKeyFixture(t)
+	id1 := insertV4Key(t, con, v4Key{KeyID: digest1, EngineID: "e1", Name: "one", PublicKey: pub1, Digest: digest1, HasPrivateKey: true})
+	pub2, digest2 := kmsKeyFixture(t)
+	id2 := insertV4Key(t, con, v4Key{KeyID: digest2, EngineID: "e1", Name: "two", PublicKey: pub2, Digest: digest2, HasPrivateKey: true})
+	require.NoError(t, upToManagedObjects(t, logger, con))
+	publicOfOne := viewRowOf(t, con, id1).PublicKeyID
+
+	err := con.Exec(`INSERT INTO object_links (object_id, link_type, linked_object_id) VALUES (?, 'PrivateKeyLink', ?)`, publicOfOne, id2).Error
+	assert.ErrorContains(t, err, "object_links_one_private_idx", "a public key object has one private key object")
+
+	err = con.Exec(`INSERT INTO object_links (object_id, link_type, linked_object_id) VALUES (?, 'PublicKeyLink', ?)`, id2, publicOfOne).Error
+	assert.ErrorContains(t, err, "object_links_one_public_idx", "a private key object has one public key object")
+}

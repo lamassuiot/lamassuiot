@@ -28,7 +28,9 @@ func (r *kmsHttpRoutes) handleError(ctx *gin.Context, err error) {
 		ctx.JSON(404, gin.H{"err": err.Error()})
 	case errors.Is(err, errs.ErrKeyEngineRequired), errors.Is(err, errs.ErrKeyAliasAmbiguous), errors.Is(err, errs.ErrKeyAliasReservedFormat), errors.Is(err, errs.ErrValidateBadRequest):
 		ctx.JSON(400, gin.H{"err": err.Error()})
-	case errors.Is(err, errs.ErrKeyInUse), errors.Is(err, errs.ErrKeyAlreadyExists), errors.Is(err, errs.ErrKeyNameExists), errors.Is(err, errs.ErrKeyAliasExists):
+	case errors.Is(err, errs.ErrKeyInUse), errors.Is(err, errs.ErrKeyAlreadyExists), errors.Is(err, errs.ErrKeyNameExists), errors.Is(err, errs.ErrKeyAliasExists),
+		errors.Is(err, errs.ErrKeyWrongState), errors.Is(err, errs.ErrKeyDestroyed), errors.Is(err, errs.ErrKeyUsageNotAllowed),
+		errors.Is(err, errs.ErrKeyUsageLimitExceeded), errors.Is(err, errs.ErrKeyStateChanged):
 		ctx.JSON(409, gin.H{"err": err.Error()})
 	default:
 		ctx.JSON(500, gin.H{"err": err.Error()})
@@ -322,30 +324,6 @@ func (r *kmsHttpRoutes) UpdateKeyTags(ctx *gin.Context) {
 	ctx.JSON(200, key)
 }
 
-func (r *kmsHttpRoutes) DeleteKeyByID(ctx *gin.Context) {
-	type uriParams struct {
-		ID string `uri:"id" binding:"required"`
-	}
-
-	var params uriParams
-	if err := ctx.ShouldBindUri(&params); err != nil {
-		ctx.JSON(400, gin.H{"err": err.Error()})
-		return
-	}
-
-	err := r.svc.DeleteKeyByID(ctx.Request.Context(), services.GetKeyInput{
-		Identifier: params.ID,
-	})
-
-	if err != nil {
-		r.handleError(ctx, err)
-
-		return
-	}
-
-	ctx.JSON(200, gin.H{"status": "deleted"})
-}
-
 func (r *kmsHttpRoutes) SignMessage(ctx *gin.Context) {
 	type uriParams struct {
 		ID string `uri:"id" binding:"required"`
@@ -362,12 +340,18 @@ func (r *kmsHttpRoutes) SignMessage(ctx *gin.Context) {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
 	}
+	usage, err := signingUsage(requestBody.Usage)
+	if err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
 
 	signature, err := r.svc.SignMessage(ctx.Request.Context(), services.SignMessageInput{
 		Identifier:  params.ID,
 		Algorithm:   requestBody.Algorithm,
 		Message:     requestBody.Message,
 		MessageType: requestBody.MessageType,
+		Usage:       usage,
 	})
 	if err != nil {
 		r.handleError(ctx, err)

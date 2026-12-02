@@ -7,8 +7,8 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip/ttlv"
 )
 
-// Capabilities is what a target declares it supports. From C3 on, the in-process target builds it from the
-// dispatcher registry and the engines' Capabilities().
+// Capabilities is what a target declares it supports. The in-process target takes its operations from the dispatcher
+// registry; the object types and algorithms come from the engine it runs on.
 type Capabilities struct {
 	Operations        []kmip.Operation
 	ObjectTypes       []kmip.ObjectType

@@ -19,12 +19,22 @@ func waitForStatus(t *testing.T, caID string, status models.CRLSettingsStatus) *
 	return waitForCRLSettings(t, caID, func(s *models.CRLSettings) bool { return s.Status == status })
 }
 
-// kmsKeyExists tells whether the KMS still holds the key of a certificate (its managed object, C2).
+// kmsKeyExists tells whether the KMS still holds the material of a certificate's key: its managed object exists and is
+// not destroyed. Retiring a key destroys the material and keeps the object (C3).
 func kmsKeyExists(t *testing.T, cert models.Certificate) bool {
 	t.Helper()
 	var n int64
-	require.NoError(t, vaSchemaDB(t).Raw(`SELECT count(*) FROM kms.managed_objects WHERE id = ?`, cert.KeyID).Scan(&n).Error)
+	require.NoError(t, vaSchemaDB(t).Raw(`SELECT count(*) FROM kms.managed_objects WHERE id = ?
+		AND state NOT IN ('Destroyed', 'DestroyedCompromised')`, cert.KeyID).Scan(&n).Error)
 	return n > 0
+}
+
+// kmsKeyState is the lifecycle state of a certificate's key.
+func kmsKeyState(t *testing.T, cert models.Certificate) string {
+	t.Helper()
+	var state string
+	require.NoError(t, vaSchemaDB(t).Raw(`SELECT state FROM kms.managed_objects WHERE id = ?`, cert.KeyID).Scan(&state).Error)
+	return state
 }
 
 // signerKeyColumn is the key the CRL settings of a CA retain: the id of its managed object (C2).
@@ -65,7 +75,8 @@ func TestRevokedCAGetsAFinalCRLAndCanThenBeDeleted(t *testing.T) {
 	require.Contains(t, revokedSerials(crl), cert.SerialNumber, "the certificates revoked with the CA are in its final CRL")
 
 	require.NoError(t, caSvc.DeleteCA(ctx, services.DeleteCAInput{CAID: ca.ID}))
-	require.False(t, kmsKeyExists(t, ca.Certificate), "the key is deleted once the final CRL is issued")
+	require.False(t, kmsKeyExists(t, ca.Certificate), "the key is retired once the final CRL is issued")
+	require.Equal(t, "Destroyed", kmsKeyState(t, ca.Certificate), "its metadata stays")
 	waitForStatus(t, ca.ID, models.CRLSettingsArchived)
 	archived, err := serverTest.VA.HttpVASDK.GetCRL(ctx, services.GetCRLResponseInput{ID: ca.ID})
 	require.NoError(t, err)

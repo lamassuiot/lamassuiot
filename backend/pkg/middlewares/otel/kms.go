@@ -98,13 +98,6 @@ func (mw KMSOTelTracer) UpdateKeyTags(ctx context.Context, input services.Update
 	return mw.next.UpdateKeyTags(ctx, input)
 }
 
-func (mw KMSOTelTracer) DeleteKeyByID(ctx context.Context, input services.GetKeyInput) (err error) {
-	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
-	defer span.End()
-
-	return mw.next.DeleteKeyByID(ctx, input)
-}
-
 func (mw KMSOTelTracer) SignMessage(ctx context.Context, input services.SignMessageInput) (output *models.MessageSignature, err error) {
 	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
 	defer span.End()
@@ -124,4 +117,46 @@ func (mw KMSOTelTracer) ImportKey(ctx context.Context, input services.ImportKeyI
 	defer span.End()
 
 	return mw.next.ImportKey(ctx, input)
+}
+
+func (mw KMSOTelTracer) ActivateKey(ctx context.Context, input services.KeyActionInput) (output *models.Key, err error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.ActivateKey(ctx, input)
+}
+
+func (mw KMSOTelTracer) RevokeKey(ctx context.Context, input services.RevokeKeyInput) (output *models.Key, err error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.RevokeKey(ctx, input)
+}
+
+func (mw KMSOTelTracer) DestroyKey(ctx context.Context, input services.KeyActionInput) (output *models.Key, err error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.DestroyKey(ctx, input)
+}
+
+func (mw KMSOTelTracer) RestrictKey(ctx context.Context, input services.RestrictKeyInput) (output *models.Key, err error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.RestrictKey(ctx, input)
+}
+
+func (mw KMSOTelTracer) CheckKey(ctx context.Context, input services.CheckKeyInput) (output *services.CheckKeyOutput, err error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.CheckKey(ctx, input)
+}
+
+func (mw KMSOTelTracer) GetKeyAttributes(ctx context.Context, input services.GetKeyAttributesInput) (output *services.KeyAttributes, err error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.GetKeyAttributes(ctx, input)
 }

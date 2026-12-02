@@ -425,6 +425,11 @@ func TestKMSMigrations(t *testing.T) {
 	if t.Failed() {
 		t.Fatalf("failed while running migration v20261201100000_managed_objects")
 	}
+
+	migrationTest_KMS_20261208100000_lifecycle(t, logger, con)
+	if t.Failed() {
+		t.Fatalf("failed while running migration v20261208100000_lifecycle")
+	}
 }
 
 // TestKMSKeyIdentityMigrationWithAKMSOnlyUser covers deployments that migrate each schema with its own user: the kms

@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/stretchr/testify/require"
@@ -40,9 +43,6 @@ func TestKMSSDKMapsC2Errors(t *testing.T) {
 			_, err := c.GetKey(context.Background(), services.GetKeyInput{Identifier: "twice"})
 			return err
 		}},
-		"delete through an alias on several keys": {http.StatusBadRequest, errs.ErrKeyAliasAmbiguous, errs.ErrKeyAliasAmbiguous, func(c services.KMSService) error {
-			return c.DeleteKeyByID(context.Background(), services.GetKeyInput{Identifier: "twice"})
-		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,4 +55,85 @@ func TestKMSSDKMapsC2Errors(t *testing.T) {
 			require.Equal(t, tc.err.Error(), err.Error())
 		})
 	}
+}
+
+// The lifecycle endpoints of C3: the SDK calls the right path with the right body and maps the 409 errors.
+func TestKMSSDKLifecycle(t *testing.T) {
+	for name, tc := range map[string]struct {
+		path, body string
+		call       func(services.KMSService) error
+	}{
+		"activate": {"POST /v1/keys/k/activate", "", func(c services.KMSService) error {
+			_, err := c.ActivateKey(context.Background(), services.KeyActionInput{Identifier: "k"})
+			return err
+		}},
+		"deactivate": {"POST /v1/keys/k/deactivate", `{"reason":"Superseded","message":"m"}`, func(c services.KMSService) error {
+			_, err := c.RevokeKey(context.Background(), services.RevokeKeyInput{KeyActionInput: services.KeyActionInput{Identifier: "k"},
+				Reason: kmip.RevocationSuperseded, Message: "m"})
+			return err
+		}},
+		"revoke": {"POST /v1/keys/k/revoke", `{"reason":"KeyCompromise","compromise_occurrence_date":"2026-06-01T00:00:00Z"}`, func(c services.KMSService) error {
+			when := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+			_, err := c.RevokeKey(context.Background(), services.RevokeKeyInput{KeyActionInput: services.KeyActionInput{Identifier: "k"},
+				Reason: kmip.RevocationKeyCompromise, CompromiseOccurrenceDate: &when})
+			return err
+		}},
+		"destroy": {"POST /v1/keys/k/destroy", "", func(c services.KMSService) error {
+			_, err := c.DestroyKey(context.Background(), services.KeyActionInput{Identifier: "k"})
+			return err
+		}},
+		"restrict": {"POST /v1/keys/k/restrict", `{"keep":["CRLSign"]}`, func(c services.KMSService) error {
+			_, err := c.RestrictKey(context.Background(), services.RestrictKeyInput{KeyActionInput: services.KeyActionInput{Identifier: "k"},
+				Keep: kmip.UsageCRLSign})
+			return err
+		}},
+		"attributes": {"GET /v1/keys/k/attributes?name=State&name=Name", "", func(c services.KMSService) error {
+			_, err := c.GetKeyAttributes(context.Background(), services.GetKeyAttributesInput{KeyActionInput: services.KeyActionInput{Identifier: "k"},
+				Names: []string{"State", "Name"}})
+			return err
+		}},
+		"sign for a CRL": {"POST /v1/keys/k/sign", `{"algorithm":"ECDSA_SHA_256","message":"bQ==","message_type":"raw","usage":"CRLSign"}`, func(c services.KMSService) error {
+			_, err := c.SignMessage(context.Background(), services.SignMessageInput{Identifier: "k", Algorithm: "ECDSA_SHA_256",
+				Message: []byte("m"), MessageType: models.Raw, Usage: kmip.UsageCRLSign})
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got, body string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.Method + " " + r.URL.RequestURI()
+				b, _ := io.ReadAll(r.Body)
+				body = string(b)
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer server.Close()
+			require.NoError(t, tc.call(NewHttpKMSClient(server.Client(), server.URL)))
+			require.Equal(t, tc.path, got)
+			if tc.body != "" {
+				require.JSONEq(t, tc.body, body)
+			}
+		})
+	}
+}
+
+func TestKMSSDKLifecycleErrors(t *testing.T) {
+	for _, want := range []error{errs.ErrKeyWrongState, errs.ErrKeyInUse, errs.ErrKeyDestroyed, errs.ErrKeyStateChanged} {
+		t.Run(want.Error(), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]string{"err": fmt.Errorf("%w: detail", want).Error()})
+			}))
+			defer server.Close()
+			_, err := NewHttpKMSClient(server.Client(), server.URL).DestroyKey(context.Background(), services.KeyActionInput{Identifier: "k"})
+			require.ErrorIs(t, err, want)
+		})
+	}
+}
+
+func TestKMSSDKAddressesKeysNotObjects(t *testing.T) {
+	c := NewHttpKMSClient(http.DefaultClient, "http://127.0.0.1:1")
+	_, err := c.ActivateKey(context.Background(), services.KeyActionInput{ObjectID: "o"})
+	require.ErrorIs(t, err, errs.ErrValidateBadRequest)
+	_, err = c.CheckKey(context.Background(), services.CheckKeyInput{KeyActionInput: services.KeyActionInput{Identifier: "k"}})
+	require.Error(t, err, "Check is a KMIP operation only")
 }

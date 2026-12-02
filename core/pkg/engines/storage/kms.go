@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 )
@@ -18,7 +19,8 @@ type KMSKeysRepo interface {
 	// SelectExistsByID looks a key up by the id of its row (in any case). The public half of a pair is not a row.
 	SelectExistsByID(ctx context.Context, id string) (bool, *models.Key, error)
 	// SelectByDigest returns every key whose public key has the digest: the same public key can be held by several
-	// engines.
+	// engines. Destroyed keys no longer hold their material and are left out (C3), as in SelectByEngineKeyID; keys destroyed
+	// after a compromise stay, so that their material is never imported again.
 	SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error)
 	// SelectByAlias returns every key with the alias.
 	SelectByAlias(ctx context.Context, alias string) ([]*models.Key, error)
@@ -39,7 +41,29 @@ type KMSKeysRepo interface {
 	CompletePair(ctx context.Context, publicKeyID string, private *models.Key) (*models.Key, error)
 	// Update writes the name, aliases, tags and metadata of the key's row.
 	Update(ctx context.Context, key *models.Key) (*models.Key, error)
-	// DeleteWith deletes both objects of the key and runs fn in the same transaction, after the delete: fn does not run
-	// for a key a certificate or CRL settings reference (errs.ErrKeyInUse), and an fn error keeps the key.
-	DeleteWith(ctx context.Context, id string, fn func() error) error
+	// SelectObject reads one managed object by its id (in any case), the public half of a pair included.
+	SelectObject(ctx context.Context, id string) (bool, *models.ManagedObject, error)
+	// SelectExistsByObjectID returns the row an object belongs to: the pair's row for either of its halves.
+	SelectExistsByObjectID(ctx context.Context, id string) (bool, *models.Key, error)
+	// UpdateState writes each change's state, lifecycle dates and revocation reason, with a compare-and-set on From
+	// (errs.ErrKeyStateChanged when the stored state is no longer From), and intersects the stored usage mask with the
+	// change's, so that a mask is never widened. With RefuseInUse it first fails with errs.ErrKeyInUse while a CA still
+	// needs the key (kms.key_in_use over the changed objects and their linked ones). fn, when not nil, runs last in the
+	// same transaction; any error rolls everything back.
+	UpdateState(ctx context.Context, changes []StateChange, opts UpdateStateOptions, fn func() error) error
+	// ConsumeUsage locks the object's row, passes the object to consume and writes the usage limits it returns.
+	ConsumeUsage(ctx context.Context, id string, consume func(*models.ManagedObject) (*kmip.UsageLimits, error)) error
+}
+
+// StateChange is the new lifecycle values of one object (state, dates, revocation reason, usage mask) and the state it
+// was read in.
+type StateChange struct {
+	Object *models.ManagedObject
+	From   string
+}
+
+// UpdateStateOptions tune UpdateState.
+type UpdateStateOptions struct {
+	// RefuseInUse refuses the change while a CA still needs the key.
+	RefuseInUse bool
 }

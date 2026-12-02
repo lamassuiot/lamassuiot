@@ -39,8 +39,8 @@ type Item struct {
 	Header          Header
 }
 
-// Handler serves one batch item. A returned *kmip.ResultError is answered with its reason and message; any other
-// error is answered General Failure without its text.
+// Handler serves one batch item. A returned *kmip.ResultError is answered with its reason and message, and with the
+// payload when the handler returns one too; any other error is answered General Failure without its text or payload.
 type Handler func(ctx context.Context, item Item) (payload *ttlv.Node, err error)
 
 // Authorizer decides whether the caller may run one batch item. A non-nil error is answered Permission Denied, or
@@ -172,7 +172,9 @@ func (d *Dispatcher) run(ctx context.Context, it Item) result {
 	if err != nil {
 		var re *kmip.ResultError
 		if errors.As(err, &re) {
-			return failed(re.Reason, re.Message)
+			r := failed(re.Reason, re.Message)
+			r.payload = payload // Check answers the denied values with its failure (§6.1.7)
+			return r
 		}
 		return failed(kmip.ReasonGeneralFailure, "internal error")
 	}

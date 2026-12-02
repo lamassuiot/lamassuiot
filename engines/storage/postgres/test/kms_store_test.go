@@ -2,7 +2,6 @@ package postgrestest
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -166,40 +165,6 @@ func TestKMSStoreManagedObjects(t *testing.T) {
 		var has bool
 		require.NoError(t, suite.DB["ca"].Raw(`SELECT has_private_key FROM certificates_view WHERE serial_number = ?`, cert.SerialNumber).Scan(&has).Error)
 		assert.True(t, has, "the certificate's key has a private key again")
-	})
-
-	t.Run("delete removes both halves, runs fn in the transaction and refuses a key in use", func(t *testing.T) {
-		in := newPairKey("e1", "doomed")
-		in.Aliases = nil
-		stored, err := kms.Insert(ctx, in)
-		require.NoError(t, err)
-
-		boom := errors.New("engine refused")
-		err = kms.DeleteWith(ctx, stored.ID, func() error { return boom })
-		assert.ErrorIs(t, err, boom)
-		found, _, err := kms.SelectExistsByID(ctx, stored.ID)
-		require.NoError(t, err)
-		assert.True(t, found, "an fn error keeps the key")
-
-		ran := false
-		require.NoError(t, kms.DeleteWith(ctx, stored.ID, func() error { ran = true; return nil }))
-		assert.True(t, ran)
-		var objects int64
-		require.NoError(t, suite.DB["kms"].Raw(`SELECT count(*) FROM managed_objects WHERE id IN (?, ?)`, stored.ID, stored.PublicKeyID).Scan(&objects).Error)
-		assert.Zero(t, objects)
-
-		assert.ErrorIs(t, kms.DeleteWith(ctx, stored.ID, func() error { return nil }), errs.ErrKeyNotFound)
-
-		used := newPairKey("e1", "used")
-		used.Aliases = nil
-		usedKey, err := kms.Insert(ctx, used)
-		require.NoError(t, err)
-		_, err = certs.Insert(ctx, certificateOfKey(t, 901, "e1", usedKey.ID))
-		require.NoError(t, err)
-		called := false
-		err = kms.DeleteWith(ctx, usedKey.ID, func() error { called = true; return nil })
-		assert.ErrorIs(t, err, errs.ErrKeyInUse)
-		assert.False(t, called)
 	})
 }
 

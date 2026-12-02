@@ -71,7 +71,13 @@ func registerKMSRoutes(parentRouterGroup *gin.RouterGroup, svc services.KMSServi
 	rv1.PUT("/keys/:id/name", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.UpdateKeyName)
 	rv1.PUT("/keys/:id/tags", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.UpdateKeyTags)
 	rv1.PUT("/keys/:id/metadata", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.UpdateKeyMetadata)
-	rv1.DELETE("/keys/:id", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DeleteKeyByID)
+	// Lifecycle (C3, D4): removing a key is deactivate, then destroy; the metadata stays.
+	rv1.POST("/keys/:id/activate", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.ActivateKey)
+	rv1.POST("/keys/:id/restrict", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.RestrictKey)
+	rv1.POST("/keys/:id/deactivate", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DeactivateKey)
+	rv1.POST("/keys/:id/revoke", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.RevokeKey)
+	rv1.POST("/keys/:id/destroy", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DestroyKey)
+	rv1.GET("/keys/:id/attributes", kmsAuthzMw.ResourceCustom("read", "id", keyIDExtractor), routes.GetKeyAttributes)
 	rv1.POST("/keys/:id/sign", kmsAuthzMw.ResourceCustom("sign", "id", keyIDExtractor), routes.SignMessage)
 	rv1.POST("/keys/:id/verify", kmsAuthzMw.ResourceCustom("read", "id", keyIDExtractor), routes.VerifySignature)
 	return rv1

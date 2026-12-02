@@ -368,6 +368,10 @@ CREATE TABLE object_links (
 	linked_object_id text NOT NULL REFERENCES managed_objects (id) ON DELETE CASCADE,
 	PRIMARY KEY (object_id, link_type, linked_object_id)
 );
+-- A key pair is one private and one public object: each has at most one link of each kind, so concurrent writers
+-- (two imports completing the same public key) cannot give a key two halves.
+CREATE UNIQUE INDEX object_links_one_private_idx ON object_links (object_id) WHERE link_type = 'PrivateKeyLink';
+CREATE UNIQUE INDEX object_links_one_public_idx ON object_links (object_id) WHERE link_type = 'PublicKeyLink';
 
 -- One entry per converted kms_keys row. It outlives the object: a deleted key keeps its entry, without object, so that
 -- kms.convert_pending_keys() never converts the frozen row again and the next release can tell converted rows apart.

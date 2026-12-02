@@ -19,6 +19,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/revocation"
@@ -310,7 +311,7 @@ func (svc CRLServiceBackend) calculateCRL(ctx context.Context, settings *models.
 		return nil, err
 	}
 
-	crlSigner := NewCertificateSigner(ctx, signerCert, svc.kmsService)
+	crlSigner := NewCertificateSigner(ctx, signerCert, svc.kmsService, kmip.UsageCRLSign)
 	caCert := (*x509.Certificate)(signerCert.Certificate)
 
 	extensions := []pkix.Extension{}

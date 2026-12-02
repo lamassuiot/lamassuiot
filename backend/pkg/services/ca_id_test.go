@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	coreservices "github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/stretchr/testify/require"
@@ -67,7 +68,8 @@ func (*caIDProfileService) GetIssuanceProfileByID(context.Context, coreservices.
 
 type caIDKMS struct {
 	importCAKMS
-	key *ecdsa.PrivateKey
+	key    *ecdsa.PrivateKey
+	usages []kmip.UsageMask // purpose of every signature
 }
 
 func (kms *caIDKMS) CreateKey(context.Context, coreservices.CreateKeyInput) (*models.Key, error) {
@@ -78,6 +80,7 @@ func (kms *caIDKMS) CreateKey(context.Context, coreservices.CreateKeyInput) (*mo
 	return &models.Key{ID: idOne, EngineID: "e1", Digest: chelpers.SPKIDigest(der), HasPrivateKey: true, Algorithm: "ECDSA", PublicKey: base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}, nil
 }
 func (kms *caIDKMS) SignMessage(_ context.Context, input coreservices.SignMessageInput) (*models.MessageSignature, error) {
+	kms.usages = append(kms.usages, input.Usage)
 	signature, err := ecdsa.SignASN1(rand.Reader, kms.key, input.Message)
 	return &models.MessageSignature{Signature: models.Signature(signature)}, err
 }

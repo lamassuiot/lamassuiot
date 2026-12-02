@@ -587,6 +587,11 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	}
 	var publicOnly *models.Key
 	for _, k := range copies {
+		// Compromise is for good: compromised material is not imported again, even once its key is destroyed (C3).
+		if k.State == kmip.StateCompromised.String() || k.State == kmip.StateDestroyedCompromised.String() {
+			lFunc.Infof("the imported key is compromised as key %s", k.ID)
+			return nil, fmt.Errorf("%w: this key material is compromised (key %s)", errs.ErrKeyWrongState, k.ID)
+		}
 		if k.HasPrivateKey && k.EngineID == engineID {
 			lFunc.Infof("engine %s already holds this key as %s", engineID, k.ID)
 			return nil, fmt.Errorf("%w: engine %s already holds this key as %s", errs.ErrKeyAlreadyExists, engineID, k.ID)
@@ -594,6 +599,12 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		if !k.HasPrivateKey && publicOnly == nil {
 			publicOnly = k
 		}
+	}
+
+	// A pair completes a public-only key that is still usable: a Deactivated one would otherwise come back Active.
+	if publicOnly != nil && publicOnly.State != kmip.StateActive.String() && publicOnly.State != kmip.StatePreActive.String() {
+		lFunc.Infof("key %s is %s: not completing it with the imported private key", publicOnly.ID, publicOnly.State)
+		return nil, fmt.Errorf("%w: key %s holding this public key is %s", errs.ErrKeyWrongState, publicOnly.ID, publicOnly.State)
 	}
 
 	id := uuid.NewString()
@@ -669,6 +680,10 @@ func (svc *KMSServiceBackend) completePair(ctx context.Context, lFunc *logrus.En
 	if errors.Is(err, errs.ErrKeyNameExists) {
 		lFunc.Infof("the name of the imported key is used by another key: %s", err)
 		return nil, errs.ErrKeyNameExists
+	}
+	if errors.Is(err, errs.ErrKeyAlreadyExists) {
+		lFunc.Infof("another import completed key %s meanwhile: %s", publicOnly.ID, err)
+		return nil, errs.ErrKeyAlreadyExists
 	}
 	if err != nil {
 		lFunc.Errorf("could not record the private key of key %s: %s", publicOnly.ID, err)
@@ -881,53 +896,4 @@ func (svc *KMSServiceBackend) UpdateKeyTags(ctx context.Context, input services.
 	}
 
 	return updatedKey, nil
-}
-
-func (svc *KMSServiceBackend) DeleteKeyByID(ctx context.Context, input services.GetKeyInput) error {
-	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
-
-	err := kmsValidator.Struct(input)
-	if err != nil {
-		lFunc.Errorf("DeleteKeyByID struct validation error: %s", err)
-		return errs.ErrValidateBadRequest
-	}
-
-	key, err := svc.GetKey(ctx, services.GetKeyInput{
-		Identifier: input.Identifier,
-	})
-	if err != nil {
-		lFunc.Errorf("something went wrong while checking if key '%s' exists in storage engine: %s", input.Identifier, err)
-		return err
-	}
-
-	// A key with the public key only has nothing in an engine. The engine copy of a pair is only deleted once the row
-	// is: a key a certificate references keeps both.
-	destroy := func() error { return nil }
-	if key.HasPrivateKey {
-		backend, ok := svc.backends[key.EngineID]
-		if !ok {
-			return fmt.Errorf("engine with id %s not found", key.EngineID)
-		}
-		ref := keyRef(key)
-		if _, err := backend.Load(ctx, ref); err != nil {
-			lFunc.Errorf("could not get key from engine: %s", err)
-			return fmt.Errorf("key not found")
-		}
-		destroy = func() error { return backend.Destroy(ctx, ref) }
-	}
-
-	lFunc.Debugf("deleting key %s (engine %s)", key.ID, key.EngineID)
-	err = svc.kmsStorage.DeleteWith(ctx, key.ID, destroy)
-	if errors.Is(err, errs.ErrKeyInUse) {
-		lFunc.Infof("key %s (engine %s) is in use, not deleting it", key.ID, key.EngineID)
-		return errs.ErrKeyInUse
-	}
-	if err != nil {
-		lFunc.Errorf("delete key error: %s", err)
-		return fmt.Errorf("failed to delete key: %w", err)
-	}
-
-	lFunc.Infof("key %s deleted successfully", key.ID)
-
-	return nil
 }

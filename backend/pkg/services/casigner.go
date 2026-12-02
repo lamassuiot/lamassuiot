@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/sirupsen/logrus"
@@ -21,9 +22,11 @@ type certSignerImpl struct {
 	engineID string
 	keyID    string
 	ctx      context.Context
+	usage    kmip.UsageMask
 }
 
-func NewCertificateSigner(ctx context.Context, cert *models.Certificate, kmsSDK services.KMSService) crypto.Signer {
+// NewCertificateSigner signs with the key of cert for usage (see NewKMSCryptoSigner).
+func NewCertificateSigner(ctx context.Context, cert *models.Certificate, kmsSDK services.KMSService, usage kmip.UsageMask) crypto.Signer {
 	x509Cert := (*x509.Certificate)(cert.Certificate)
 
 	return &certSignerImpl{
@@ -32,6 +35,7 @@ func NewCertificateSigner(ctx context.Context, cert *models.Certificate, kmsSDK 
 		cert:     x509Cert,
 		engineID: cert.EngineID,
 		keyID:    cert.KeyID,
+		usage:    usage,
 	}
 }
 
@@ -45,7 +49,7 @@ func (s *certSignerImpl) Sign(rand io.Reader, digest []byte, opts crypto.SignerO
 		return nil, err
 	}
 
-	kmsSigner := NewKMSCryptoSigner(s.ctx, *key, s.sdk)
+	kmsSigner := NewKMSCryptoSigner(s.ctx, *key, s.sdk, s.usage)
 	return kmsSigner.Sign(rand, digest, opts)
 }
 

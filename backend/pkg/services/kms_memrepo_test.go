@@ -18,6 +18,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -34,12 +35,19 @@ type memKMSRepo struct {
 
 	selectErr   error // returned by every select when set
 	completeErr error // returned by CompletePair when set
+
+	objectErr    error                            // returned by SelectObject when set
+	updateErr    error                            // returned by UpdateState when set
+	objects      map[string]*models.ManagedObject // managed objects by id, derived from the rows on first use
+	inUse        map[string]string                // object id -> holder, as kms.key_in_use would answer
+	consumeCalls int
 }
 
 var _ storage.KMSKeysRepo = (*memKMSRepo)(nil)
 
 func newMemKMSRepo() *memKMSRepo {
-	return &memKMSRepo{rows: map[string]*models.Key{}, legacy: map[string]string{}}
+	return &memKMSRepo{rows: map[string]*models.Key{}, legacy: map[string]string{}, objects: map[string]*models.ManagedObject{},
+		inUse: map[string]string{}}
 }
 
 func clone(k *models.Key) *models.Key {
@@ -50,8 +58,11 @@ func clone(k *models.Key) *models.Key {
 	return &c
 }
 
-// add stores a row directly, as a migration would have.
+// add stores a row directly, as a migration would have: Active unless the row says otherwise.
 func (r *memKMSRepo) add(k *models.Key) *models.Key {
+	if k.State == "" {
+		k.State = "Active"
+	}
 	if k.PublicKeyID == "" {
 		k.PublicKeyID = k.ID
 		if k.HasPrivateKey {
@@ -109,8 +120,11 @@ func (r *memKMSRepo) SelectAll(_ context.Context, req storage.StorageListRequest
 func (r *memKMSRepo) SelectExistsByID(_ context.Context, id string) (bool, *models.Key, error) {
 	return r.one(func(k *models.Key) bool { return k.ID == strings.ToLower(id) })
 }
+func destroyed(k *models.Key) bool { return k.State == "Destroyed" } // compromised material stays (C3)
+
+// SelectByDigest and SelectByEngineKeyID leave out destroyed keys, which no longer hold their material (C3).
 func (r *memKMSRepo) SelectByDigest(_ context.Context, digest string) ([]*models.Key, error) {
-	return r.filter(func(k *models.Key) bool { return k.Digest == digest })
+	return r.filter(func(k *models.Key) bool { return k.Digest == digest && !destroyed(k) })
 }
 func (r *memKMSRepo) SelectByAlias(_ context.Context, alias string) ([]*models.Key, error) {
 	return r.filter(func(k *models.Key) bool { return slices.Contains(k.Aliases, alias) })
@@ -123,7 +137,9 @@ func (r *memKMSRepo) SelectByLegacyID(_ context.Context, engineID, keyID string)
 	return r.one(func(k *models.Key) bool { return k.ID == object || k.PublicKeyID == object })
 }
 func (r *memKMSRepo) SelectByEngineKeyID(_ context.Context, engineID, engineKeyID string) (bool, *models.Key, error) {
-	return r.one(func(k *models.Key) bool { return k.EngineID == engineID && k.EngineKeyID == engineKeyID })
+	return r.one(func(k *models.Key) bool {
+		return k.EngineID == engineID && k.EngineKeyID == engineKeyID && !destroyed(k)
+	})
 }
 func (r *memKMSRepo) SelectExistsByName(_ context.Context, name string) (bool, *models.Key, error) {
 	return r.one(func(k *models.Key) bool { return name != "" && k.Name == name })
@@ -137,7 +153,7 @@ func (r *memKMSRepo) checkUnique(k *models.Key, except string) error {
 		if k.Name != "" && other.Name == k.Name {
 			return fmt.Errorf("%w: %s", errs.ErrKeyNameExists, k.Name)
 		}
-		if k.HasPrivateKey && other.HasPrivateKey && k.EngineID == other.EngineID && k.Digest == other.Digest {
+		if k.HasPrivateKey && other.HasPrivateKey && k.EngineID == other.EngineID && k.Digest == other.Digest && !destroyed(other) {
 			return errs.ErrKeyAlreadyExists
 		}
 	}
@@ -195,14 +211,116 @@ func (r *memKMSRepo) Update(_ context.Context, key *models.Key) (*models.Key, er
 	return clone(key), nil
 }
 
-func (r *memKMSRepo) DeleteWith(_ context.Context, id string, fn func() error) error {
-	if _, ok := r.rows[id]; !ok {
+// object returns the managed object id names, deriving it from its row the first time: the private object of a pair (or
+// the public-only object) has the row's id, state and engine; the public half of a pair has PublicKeyID.
+func (r *memKMSRepo) object(id string) *models.ManagedObject {
+	id = strings.ToLower(id)
+	if o, ok := r.objects[id]; ok {
+		return o
+	}
+	for _, k := range r.rows {
+		state := k.State
+		if state == "" {
+			state = "Active"
+		}
+		created := k.CreationTS
+		switch {
+		case k.ID == id && k.HasPrivateKey:
+			r.objects[id] = &models.ManagedObject{ID: id, ObjectType: "PrivateKey", EngineID: k.EngineID, EngineKeyID: k.EngineKeyID,
+				State: state, Algorithm: k.Algorithm, Length: k.Size, UsageMask: 12289, Name: k.Name, Digest: k.Digest,
+				InitialDate: &created, Links: []kmip.Link{{Type: kmip.LinkPublicKey, LinkedObjectID: k.PublicKeyID}},
+				AlternativeNames: slices.Clone(k.Aliases), ObjectGroups: slices.Clone(k.Tags)}
+		case k.PublicKeyID == id:
+			o := &models.ManagedObject{ID: id, ObjectType: "PublicKey", State: state, Algorithm: k.Algorithm, Length: k.Size,
+				UsageMask: 2, Digest: k.Digest, InitialDate: &created}
+			if k.HasPrivateKey {
+				o.Links = []kmip.Link{{Type: kmip.LinkPrivateKey, LinkedObjectID: k.ID}}
+			} else {
+				o.Name, o.AlternativeNames, o.ObjectGroups = k.Name, slices.Clone(k.Aliases), slices.Clone(k.Tags)
+			}
+			r.objects[id] = o
+		default:
+			continue
+		}
+		return r.objects[id]
+	}
+	return nil
+}
+
+func (r *memKMSRepo) SelectObject(_ context.Context, id string) (bool, *models.ManagedObject, error) {
+	if r.selectErr != nil {
+		return false, nil, r.selectErr
+	}
+	if r.objectErr != nil {
+		return false, nil, r.objectErr
+	}
+	o := r.object(id)
+	if o == nil {
+		return false, nil, nil
+	}
+	c := *o
+	return true, &c, nil
+}
+
+func (r *memKMSRepo) SelectExistsByObjectID(_ context.Context, id string) (bool, *models.Key, error) {
+	return r.one(func(k *models.Key) bool { return k.ID == strings.ToLower(id) || k.PublicKeyID == strings.ToLower(id) })
+}
+
+func (r *memKMSRepo) UpdateState(_ context.Context, changes []storage.StateChange, opts storage.UpdateStateOptions, fn func() error) error {
+	if r.updateErr != nil {
+		return r.updateErr
+	}
+	if opts.RefuseInUse {
+		for _, c := range changes {
+			ids := []string{c.Object.ID}
+			for _, l := range r.object(c.Object.ID).Links {
+				ids = append(ids, l.LinkedObjectID)
+			}
+			for _, id := range ids {
+				if holder, ok := r.inUse[id]; ok {
+					return fmt.Errorf("%w: %s still uses it", errs.ErrKeyInUse, holder)
+				}
+			}
+		}
+	}
+	next := map[string]*models.ManagedObject{}
+	for _, c := range changes {
+		stored := r.object(c.Object.ID)
+		if stored == nil || stored.State != c.From {
+			return fmt.Errorf("%w: %s", errs.ErrKeyStateChanged, c.Object.ID)
+		}
+		o := *stored
+		o.State, o.RevocationReason, o.UsageMask = c.Object.State, c.Object.RevocationReason, stored.UsageMask&c.Object.UsageMask
+		o.ActivationDate, o.DeactivationDate, o.DestroyDate = c.Object.ActivationDate, c.Object.DeactivationDate, c.Object.DestroyDate
+		o.CompromiseOccurrenceDate, o.CompromiseDate, o.LastChangeDate = c.Object.CompromiseOccurrenceDate, c.Object.CompromiseDate, c.Object.LastChangeDate
+		next[o.ID] = &o
+	}
+	if fn != nil {
+		if err := fn(); err != nil {
+			return err
+		}
+	}
+	for id, o := range next {
+		r.objects[id] = o
+		if row, ok := r.rows[id]; ok {
+			row.State, row.CryptographicUsageMask = o.State, o.UsageMask
+		}
+	}
+	return nil
+}
+
+func (r *memKMSRepo) ConsumeUsage(_ context.Context, id string, consume func(*models.ManagedObject) (*kmip.UsageLimits, error)) error {
+	r.consumeCalls++
+	o := r.object(id)
+	if o == nil {
 		return errs.ErrKeyNotFound
 	}
-	if err := fn(); err != nil {
+	c := *o
+	limits, err := consume(&c)
+	if err != nil {
 		return err
 	}
-	delete(r.rows, id)
+	o.UsageLimits = limits
 	return nil
 }
 

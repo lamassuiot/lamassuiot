@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
@@ -102,6 +103,17 @@ func TestImportKeyKeepsInternalErrorsFromTheCaller(t *testing.T) {
 		_, err := svc.ImportKey(ctx, services.ImportKeyInput{PrivateKey: key, EngineID: "e1"})
 		require.Error(t, err)
 		require.NotContains(t, err.Error(), "10.0.12.7")
+	})
+
+	t.Run("a pair another import completed meanwhile is reported as already held", func(t *testing.T) {
+		svc, repo := newTestKMS(t, "e1", newSpyBackendEngine())
+		key := newECKey(t)
+		pub, digest := storedPublicKey(t, key)
+		repo.add(&models.Key{ID: idOne, Digest: digest, PublicKey: pub, Algorithm: "ECDSA", Size: 256})
+		repo.completeErr = fmt.Errorf("%w: object_links_one_private_idx", errs.ErrKeyAlreadyExists)
+		_, err := svc.ImportKey(ctx, services.ImportKeyInput{PrivateKey: key, EngineID: "e1"})
+		require.ErrorIs(t, err, errs.ErrKeyAlreadyExists)
+		require.NotContains(t, err.Error(), "object_links", "the storage detail stays in the log")
 	})
 
 	t.Run("a row deleted during the import is still reported as not found", func(t *testing.T) {

@@ -7,15 +7,26 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/assemblers/tests"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/kmip/dispatch"
+	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/kmip/ops"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
+	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// inProcessTarget is the target of CT: the dispatcher with an empty registry, every item allowed. From C3 on, the
-// factory builds the KMS core and registers its handlers.
-func inProcessTarget(*testing.T) Target {
-	return NewInProcess(dispatch.New(dispatch.WithAuthorizer(dispatch.AllowAll)), Capabilities{})
+// inProcessTarget is the dispatcher over the KMS core, every item allowed (test-only): Postgres and the filesystem
+// engine in Docker, the C3 handlers registered. The capabilities are the object types and algorithms that engine holds.
+func inProcessTarget(t *testing.T) Target {
+	server, err := tests.TestServiceBuilder{}.WithDatabase(postgres.KMS_SCHEMA, postgres.CA_SCHEMA).Build(t)
+	require.NoError(t, err)
+	d := dispatch.New(dispatch.WithAuthorizer(dispatch.AllowAll))
+	ops.Register(d, server.KMS.Service)
+	return NewInProcess(d, Capabilities{
+		ObjectTypes: []kmip.ObjectType{kmip.PrivateKey, kmip.PublicKey},
+		Algorithms:  []kmip.CryptographicAlgorithm{kmip.RSA, kmip.ECDSA},
+	})
 }
 
 // TestOASISConformance replays every OASIS 2.1 vector against the in-process target. The manifest is strict: a pass
@@ -29,6 +40,7 @@ func TestOASISConformance(t *testing.T) {
 		byID[v.ID] = v
 	}
 
+	target := inProcessTarget(t)
 	var mu sync.Mutex
 	results := make([]Result, 0, len(entries))
 	t.Run("vectors", func(t *testing.T) {
@@ -37,7 +49,7 @@ func TestOASISConformance(t *testing.T) {
 				t.Parallel()
 				v, ok := byID[e.ID]
 				require.True(t, ok)
-				r := Run(context.Background(), v, e.Lenient, inProcessTarget(t), time.Now)
+				r := Run(context.Background(), v, e.Lenient, target, time.Now)
 				mu.Lock()
 				results = append(results, r)
 				mu.Unlock()
@@ -70,6 +82,8 @@ func TestOASISConformance(t *testing.T) {
 		}
 	}
 	assert.Len(t, report.Vectors, 203)
-	assert.Equal(t, 0, pass, "CT registers no handler")
+	assert.Equal(t, 0, pass, "C3 registers no Create: every vector starts with one")
 	assert.Equal(t, 0, unexpected)
+	assert.ElementsMatch(t, []kmip.Operation{kmip.OpActivate, kmip.OpRevoke, kmip.OpDestroy, kmip.OpCheck,
+		kmip.OpGetAttributes, kmip.OpGetAttributeList}, target.Capabilities().Operations, "the C3 handlers are registered")
 }

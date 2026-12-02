@@ -50,21 +50,31 @@ func ParseCryptographicAlgorithm(s string) (CryptographicAlgorithm, error) {
 type Operation uint32
 
 const (
-	OpCreate          Operation = 0x01
-	OpCreateKeyPair   Operation = 0x02
-	OpRegister        Operation = 0x03
-	OpDestroy         Operation = 0x14
-	OpSign            Operation = 0x21
-	OpSignatureVerify Operation = 0x22
+	OpCreate           Operation = 0x01
+	OpCreateKeyPair    Operation = 0x02
+	OpRegister         Operation = 0x03
+	OpCheck            Operation = 0x09
+	OpGetAttributes    Operation = 0x0B
+	OpGetAttributeList Operation = 0x0C
+	OpActivate         Operation = 0x12
+	OpRevoke           Operation = 0x13
+	OpDestroy          Operation = 0x14
+	OpSign             Operation = 0x21
+	OpSignatureVerify  Operation = 0x22
 )
 
 var operationNames = map[Operation]string{
-	OpCreate:          "Create",
-	OpCreateKeyPair:   "CreateKeyPair",
-	OpRegister:        "Register",
-	OpDestroy:         "Destroy",
-	OpSign:            "Sign",
-	OpSignatureVerify: "SignatureVerify",
+	OpCreate:           "Create",
+	OpCreateKeyPair:    "CreateKeyPair",
+	OpRegister:         "Register",
+	OpCheck:            "Check",
+	OpGetAttributes:    "GetAttributes",
+	OpGetAttributeList: "GetAttributeList",
+	OpActivate:         "Activate",
+	OpRevoke:           "Revoke",
+	OpDestroy:          "Destroy",
+	OpSign:             "Sign",
+	OpSignatureVerify:  "SignatureVerify",
 }
 
 // String returns the KMIP CamelCase name, or the hex value when it is not a known one.

@@ -21,6 +21,7 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/revocation"
 	coreservices "github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -199,6 +200,7 @@ type crlFixture struct {
 	certs    map[string]models.Certificate
 	revoked  map[string][]models.Certificate // by issuer CA id
 	serialNo int64
+	usages   []kmip.UsageMask // purpose of every signature the KMS was asked for
 }
 
 type fakeCA struct {
@@ -242,6 +244,7 @@ func (k fakeKMS) GetKey(_ context.Context, in coreservices.GetKeyInput) (*models
 }
 
 func (k fakeKMS) SignMessage(_ context.Context, in coreservices.SignMessageInput) (*models.MessageSignature, error) {
+	k.f.usages = append(k.f.usages, in.Usage)
 	sig, err := ecdsa.SignASN1(rand.Reader, k.f.key, in.Message)
 	return &models.MessageSignature{Signature: sig}, err
 }

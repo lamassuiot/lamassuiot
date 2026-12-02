@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	coreservices "github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/sirupsen/logrus"
@@ -56,17 +57,52 @@ func TestCertificateKeyIsTheKeyTheCertificateReferences(t *testing.T) {
 	assert.Equal(t, idFour, key.ID, "a key with its public key only is the certificate's key too")
 }
 
-// Deleting a CA deletes the key its certificate references, never another engine's copy of the same material.
-func TestDeleteCAPrivateKeyDeletesOnlyTheReferencedKey(t *testing.T) {
-	kms, repo, pub, e1, _ := certificateKeyWorld(t)
-	logger := logrus.New()
-	logger.SetOutput(io.Discard)
-	svc := &CAServiceBackend{kmsService: kms, certStorage: &releaseKeyRepo{}, logger: logrus.NewEntry(logger)}
+// Deleting a CA retires the key its certificate references (D9): deactivated, then destroyed, the row kept; never
+// another engine's copy of the same material.
+func TestDeleteCARetiresKey(t *testing.T) {
+	kms, repo, pub, e1, e2 := certificateKeyWorld(t)
+	svc, ca := retireFixture(kms, pub)
+
+	svc.retireCAKey(context.Background(), ca, []string{"c-1"}, discardLogger())
+	require.Contains(t, repo.rows, idOne, "the row stays")
+	assert.Equal(t, "Destroyed", repo.rows[idOne].State)
+	assert.Equal(t, "Destroyed", repo.object(idTwo).State)
+	assert.Contains(t, e2.calls, "Destroy")
+	assert.NotContains(t, e1.calls, "Destroy", "the copy in e1 is not the certificate's key")
+	assert.Equal(t, "Active", repo.rows[idThree].State)
+}
+
+func TestDeleteCAKeyInUseKeepsKey(t *testing.T) {
+	kms, repo, pub, _, e2 := certificateKeyWorld(t)
+	repo.inUse[idTwo] = "certificate other"
+	svc, ca := retireFixture(kms, pub)
+
+	svc.retireCAKey(context.Background(), ca, []string{"c-1"}, discardLogger())
+	assert.Equal(t, "Active", repo.rows[idOne].State)
+	assert.NotContains(t, e2.calls, "Destroy")
+}
+
+func TestDeleteCACompromisedKeyOnlyDestroyed(t *testing.T) {
+	kms, repo, pub, _, e2 := certificateKeyWorld(t)
+	_, err := kms.RevokeKey(context.Background(), coreservices.RevokeKeyInput{
+		KeyActionInput: coreservices.KeyActionInput{Identifier: idOne}, Reason: kmip.RevocationKeyCompromise})
+	require.NoError(t, err)
+	svc, ca := retireFixture(kms, pub)
+
+	svc.retireCAKey(context.Background(), ca, []string{"c-1"}, discardLogger())
+	assert.Equal(t, "DestroyedCompromised", repo.rows[idOne].State)
+	assert.Contains(t, e2.calls, "Destroy")
+}
+
+func retireFixture(kms coreservices.KMSService, pub crypto.PublicKey) (*CAServiceBackend, *models.CACertificate) {
+	svc := &CAServiceBackend{kmsService: kms, certStorage: &releaseKeyRepo{}, logger: discardLogger()}
 	ca := &models.CACertificate{ID: "ca-1", Certificate: models.Certificate{SerialNumber: "c-1", EngineID: "e1", KeyID: idTwo,
 		Certificate: (*models.X509Certificate)(&x509.Certificate{PublicKey: pub})}}
+	return svc, ca
+}
 
-	svc.deleteCAPrivateKey(context.Background(), ca, []string{"c-1"}, logrus.NewEntry(logger))
-	assert.NotContains(t, repo.rows, idOne, "the referenced pair is deleted")
-	assert.Contains(t, repo.rows, idThree, "the copy in e1 is not the certificate's key")
-	assert.NotContains(t, e1.calls, "Destroy")
+func discardLogger() *logrus.Entry {
+	logger := logrus.New()
+	logger.SetOutput(io.Discard)
+	return logrus.NewEntry(logger)
 }

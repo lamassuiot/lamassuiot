@@ -94,14 +94,6 @@ func (mw KMSAuditEventPublisher) UpdateKeyTags(ctx context.Context, input servic
 	return mw.next.UpdateKeyTags(ctx, input)
 }
 
-func (mw KMSAuditEventPublisher) DeleteKeyByID(ctx context.Context, input services.GetKeyInput) (err error) {
-	defer func() {
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDeleteKMSKey, input, err, nil)
-	}()
-
-	return mw.next.DeleteKeyByID(ctx, input)
-}
-
 func (mw KMSAuditEventPublisher) SignMessage(ctx context.Context, input services.SignMessageInput) (output *models.MessageSignature, err error) {
 	defer func() {
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventSignMessageKMSKey, input, err, output)
@@ -116,4 +108,48 @@ func (mw KMSAuditEventPublisher) VerifySignature(ctx context.Context, input serv
 	}()
 
 	return mw.next.VerifySignature(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) ActivateKey(ctx context.Context, input services.KeyActionInput) (output *models.Key, err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventActivateKMSKey, input, err, output)
+	}()
+
+	return mw.next.ActivateKey(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) RevokeKey(ctx context.Context, input services.RevokeKeyInput) (output *models.Key, err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventRevokeKMSKey, input, err, output)
+	}()
+
+	return mw.next.RevokeKey(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) DestroyKey(ctx context.Context, input services.KeyActionInput) (output *models.Key, err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDestroyKMSKey, input, err, output)
+	}()
+
+	return mw.next.DestroyKey(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) RestrictKey(ctx context.Context, input services.RestrictKeyInput) (output *models.Key, err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventRestrictKMSKey, input, err, output)
+	}()
+
+	return mw.next.RestrictKey(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) CheckKey(ctx context.Context, input services.CheckKeyInput) (output *services.CheckKeyOutput, err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCheckKMSKey, input, err, output)
+	}()
+
+	return mw.next.CheckKey(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) GetKeyAttributes(ctx context.Context, input services.GetKeyAttributesInput) (output *services.KeyAttributes, err error) {
+	return mw.next.GetKeyAttributes(ctx, input)
 }

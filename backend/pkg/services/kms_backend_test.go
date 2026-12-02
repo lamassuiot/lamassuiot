@@ -179,20 +179,6 @@ func TestImportKeyChecksRegisterCapability(t *testing.T) {
 	assert.Empty(t, generateOnly.calls)
 }
 
-func TestDeleteKeyGoesThroughBackend(t *testing.T) {
-	engine := newSpyBackendEngine()
-	svc, rows := newTestKMS(t, "spy-1", engine)
-	key, err := svc.CreateKey(context.Background(), services.CreateKeyInput{Algorithm: "ECDSA", Size: 256, Name: "k"})
-	require.NoError(t, err)
-	engine.calls = nil
-
-	require.NoError(t, svc.DeleteKeyByID(context.Background(), services.GetKeyInput{Identifier: key.ID}))
-
-	assert.Equal(t, []string{"Load", "Destroy"}, engine.calls)
-	assert.NotContains(t, engine.keys, key.EngineKeyID)
-	assert.Empty(t, rows.rows)
-}
-
 func TestSignMessageGoesThroughBackend(t *testing.T) {
 	engine := newSpyBackendEngine()
 	svc, _ := newTestKMS(t, "spy-1", engine)

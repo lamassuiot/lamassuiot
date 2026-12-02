@@ -161,9 +161,14 @@ func (kms *importCAKMS) UpdateKeyMetadata(context.Context, coreservices.UpdateKe
 	return &key, nil
 }
 
-func (kms *importCAKMS) DeleteKeyByID(_ context.Context, input coreservices.GetKeyInput) error {
+// RevokeKey and DestroyKey are how the CA retires the key of a deleted CA (C3 D9): deletedKeys records the destroyed ones.
+func (kms *importCAKMS) RevokeKey(_ context.Context, input coreservices.RevokeKeyInput) (*models.Key, error) {
+	return &models.Key{ID: input.Identifier, State: "Deactivated"}, nil
+}
+
+func (kms *importCAKMS) DestroyKey(_ context.Context, input coreservices.KeyActionInput) (*models.Key, error) {
 	kms.deletedKeys = append(kms.deletedKeys, input.Identifier)
-	return nil
+	return &models.Key{ID: input.Identifier, State: "Destroyed"}, nil
 }
 
 func newImportCAService(t *testing.T) (*CAServiceBackend, *importCARepo) {

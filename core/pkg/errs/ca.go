@@ -55,6 +55,16 @@ var (
 	ErrKeyAliasExists error = errors.New("another key already has this alias")
 	// The alias names several keys (only possible with data from before aliases were unique).
 	ErrKeyAliasAmbiguous error = errors.New("the alias names several keys: identify the key by its id or digest")
+	// The key's lifecycle state does not allow the operation (KMIP Wrong Key Lifecycle State).
+	ErrKeyWrongState error = errors.New("the key's state does not allow this operation")
+	// The key's material is destroyed (KMIP Object Destroyed).
+	ErrKeyDestroyed error = errors.New("the key is destroyed")
+	// The key's usage mask does not allow this use (KMIP Incompatible Cryptographic Usage Mask).
+	ErrKeyUsageNotAllowed error = errors.New("the key's usage mask does not allow this use")
+	// The key's usage limits are exhausted (KMIP Usage Limit Exceeded).
+	ErrKeyUsageLimitExceeded error = errors.New("the key's usage limit is exceeded")
+	// Another request changed the key's state between reading and writing it.
+	ErrKeyStateChanged error = errors.New("the key changed state concurrently: retry")
 
 	// CreateCertificate
 	ErrInvalidKeySpec error = errors.New("invalid key spec: exactly one of (Type+Bits) or KeyIdentifier must be provided")

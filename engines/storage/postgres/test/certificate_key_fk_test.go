@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
@@ -23,6 +24,7 @@ import (
 	postgres "github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // fakeDigest is the digest of the placeholder public keys these tests store: the storage derives the digest of a
@@ -83,9 +85,18 @@ func insertTestPublicKey(t *testing.T, store storage.KMSKeysRepo, engineID, name
 	return id
 }
 
-// deleteTestKey deletes the test key named name in engineID.
-func deleteTestKey(store storage.KMSKeysRepo, engineID, name string) error {
-	return store.DeleteWith(context.Background(), testKeyID(engineID, name), func() error { return nil })
+// purgeTestKey deletes both objects of the test key named name in engineID with SQL, as an operator purge would: the KMS
+// never deletes a key (C3 destroys it and keeps the row). A key a certificate or CRL settings reference fails with
+// errs.ErrKeyInUse, from the foreign keys.
+func purgeTestKey(kmsDB *gorm.DB, engineID, name string) error {
+	id := testKeyID(engineID, name)
+	err := kmsDB.Exec(`DELETE FROM managed_objects WHERE id = ?
+		OR id IN (SELECT linked_object_id FROM object_links WHERE object_id = ? AND link_type = 'PublicKeyLink')`, id, id).Error
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return fmt.Errorf("%w: %s", errs.ErrKeyInUse, pgErr.Detail)
+	}
+	return err
 }
 
 // certificateKeyID is the key reference of a test certificate whose key is the test key named name in engineID.
@@ -165,10 +176,10 @@ func TestCertificateKeyForeignKey(t *testing.T) {
 		_, err := certStore.Insert(ctx, cert)
 		require.NoError(t, err)
 
-		require.ErrorIs(t, deleteTestKey(kmsStore, "e1", "referenced"), errs.ErrKeyInUse)
+		require.ErrorIs(t, purgeTestKey(suite.DB[postgres.KMS_SCHEMA], "e1", "referenced"), errs.ErrKeyInUse)
 
 		require.NoError(t, certStore.Delete(ctx, cert.SerialNumber))
-		require.NoError(t, deleteTestKey(kmsStore, "e1", "referenced"))
+		require.NoError(t, purgeTestKey(suite.DB[postgres.KMS_SCHEMA], "e1", "referenced"))
 	})
 
 	t.Run("a certificate with an engine and no key is stored and updatable", func(t *testing.T) {
@@ -192,56 +203,4 @@ func TestCertificateInsertReportsADuplicateSerialNumber(t *testing.T) {
 
 	_, err = certStore.Insert(context.Background(), newTestCertificate(t, 1, "", ""))
 	require.ErrorIs(t, err, errs.ErrCertificateAlreadyExists)
-}
-
-// DeleteWith deletes the key row and runs the engine delete in the same transaction, after the row: an
-// engine copy is never destroyed for a key a certificate uses.
-func TestKMSStoreDeleteWith(t *testing.T) {
-	_, kmsStore, certStore := newKMSAndCertStores(t)
-	ctx := context.Background()
-
-	t.Run("a key a certificate references keeps its row and its engine copy", func(t *testing.T) {
-		insertTestKey(t, kmsStore, "e1", "in-use")
-		_, err := certStore.Insert(ctx, newTestCertificate(t, 1, "e1", "in-use"))
-		require.NoError(t, err)
-
-		engineDeleted := false
-		err = kmsStore.DeleteWith(ctx, testKeyID("e1", "in-use"), func() error { engineDeleted = true; return nil })
-		require.ErrorIs(t, err, errs.ErrKeyInUse)
-		assert.False(t, engineDeleted, "the engine copy of a key in use must not be touched")
-
-		exists, _, err := kmsStore.SelectExistsByID(ctx, testKeyID("e1", "in-use"))
-		require.NoError(t, err)
-		assert.True(t, exists)
-	})
-
-	t.Run("a failed engine delete keeps the row", func(t *testing.T) {
-		insertTestKey(t, kmsStore, "e1", "engine-fails")
-
-		err := kmsStore.DeleteWith(ctx, testKeyID("e1", "engine-fails"), func() error { return errors.New("engine unavailable") })
-		require.ErrorContains(t, err, "engine unavailable")
-
-		exists, _, err := kmsStore.SelectExistsByID(ctx, testKeyID("e1", "engine-fails"))
-		require.NoError(t, err)
-		assert.True(t, exists)
-	})
-
-	t.Run("a free key loses its row and its engine copy", func(t *testing.T) {
-		insertTestKey(t, kmsStore, "e1", "free")
-
-		engineDeleted := false
-		require.NoError(t, kmsStore.DeleteWith(ctx, testKeyID("e1", "free"), func() error { engineDeleted = true; return nil }))
-		assert.True(t, engineDeleted)
-
-		exists, _, err := kmsStore.SelectExistsByID(ctx, testKeyID("e1", "free"))
-		require.NoError(t, err)
-		assert.False(t, exists)
-	})
-
-	t.Run("an unknown key is not found and the engine is not touched", func(t *testing.T) {
-		engineDeleted := false
-		err := kmsStore.DeleteWith(ctx, testKeyID("e1", "ghost"), func() error { engineDeleted = true; return nil })
-		require.ErrorIs(t, err, errs.ErrKeyNotFound)
-		assert.False(t, engineDeleted)
-	})
 }

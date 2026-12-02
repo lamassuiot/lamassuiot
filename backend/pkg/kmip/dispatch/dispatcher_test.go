@@ -267,3 +267,25 @@ func TestDispatcherSkeleton(t *testing.T) {
 		assert.Empty(t, New().Operations())
 	})
 }
+
+// A failed item may carry a payload when its handler returns one with a *kmip.ResultError: Check answers the denied
+// values that way (§6.1.7). Other errors keep dropping it.
+func TestFailedItemKeepsPayload(t *testing.T) {
+	d := newDispatcher()
+	denied := structure(ttlv.TagResponsePayload, node(ttlv.TagCryptographicUsageMask, ttlv.TypeInteger, uint32(kmip.UsageSign)))
+	d.Register(kmip.OpCheck, func(context.Context, Item) (*ttlv.Node, error) {
+		return denied, &kmip.ResultError{Reason: kmip.ReasonIncompatibleCryptographicUsageMask, Message: "no"}
+	})
+	d.Register(kmip.OpActivate, func(context.Context, Item) (*ttlv.Node, error) {
+		return denied, errors.New("internal")
+	})
+
+	resp := d.Handle(context.Background(), request(2, 1, item(kmip.OpCheck, nil)))
+	it := items(resp)[0]
+	assert.EqualValues(t, kmip.ReasonIncompatibleCryptographicUsageMask, enumValue(it, ttlv.TagResultReason))
+	assert.Equal(t, []ttlv.Tag{ttlv.TagOperation, ttlv.TagResultStatus, ttlv.TagResultReason, ttlv.TagResultMessage, ttlv.TagResponsePayload}, tags(it))
+	assert.True(t, ttlv.Equal(denied, it.Child(ttlv.TagResponsePayload)))
+
+	resp = d.Handle(context.Background(), request(2, 1, item(kmip.OpActivate, nil)))
+	assertFailed(t, items(resp)[0], kmip.ReasonGeneralFailure)
+}

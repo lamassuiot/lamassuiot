@@ -25,19 +25,33 @@ func (v ResultStatus) String() string { return name(resultStatusNames, v) }
 type ResultReason uint32
 
 const (
-	ReasonInvalidMessage             ResultReason = 0x04
-	ReasonOperationNotSupported      ResultReason = 0x05
-	ReasonPermissionDenied           ResultReason = 0x0C
-	ReasonUnsupportedProtocolVersion ResultReason = 0x3F
-	ReasonGeneralFailure             ResultReason = 0x100
+	ReasonItemNotFound                       ResultReason = 0x01
+	ReasonInvalidMessage                     ResultReason = 0x04
+	ReasonOperationNotSupported              ResultReason = 0x05
+	ReasonInvalidField                       ResultReason = 0x07
+	ReasonPermissionDenied                   ResultReason = 0x0C
+	ReasonUsageLimitExceeded                 ResultReason = 0x1A
+	ReasonIncompatibleCryptographicUsageMask ResultReason = 0x29
+	ReasonInvalidAttribute                   ResultReason = 0x2C
+	ReasonObjectDestroyed                    ResultReason = 0x36
+	ReasonUnsupportedProtocolVersion         ResultReason = 0x3F
+	ReasonWrongKeyLifecycleState             ResultReason = 0x43
+	ReasonGeneralFailure                     ResultReason = 0x100
 )
 
 var resultReasonNames = map[ResultReason]string{
-	ReasonInvalidMessage:             "InvalidMessage",
-	ReasonOperationNotSupported:      "OperationNotSupported",
-	ReasonPermissionDenied:           "PermissionDenied",
-	ReasonUnsupportedProtocolVersion: "UnsupportedProtocolVersion",
-	ReasonGeneralFailure:             "GeneralFailure",
+	ReasonItemNotFound:                       "ItemNotFound",
+	ReasonInvalidMessage:                     "InvalidMessage",
+	ReasonOperationNotSupported:              "OperationNotSupported",
+	ReasonInvalidField:                       "InvalidField",
+	ReasonPermissionDenied:                   "PermissionDenied",
+	ReasonUsageLimitExceeded:                 "UsageLimitExceeded",
+	ReasonIncompatibleCryptographicUsageMask: "IncompatibleCryptographicUsageMask",
+	ReasonInvalidAttribute:                   "InvalidAttribute",
+	ReasonObjectDestroyed:                    "ObjectDestroyed",
+	ReasonUnsupportedProtocolVersion:         "UnsupportedProtocolVersion",
+	ReasonWrongKeyLifecycleState:             "WrongKeyLifecycleState",
+	ReasonGeneralFailure:                     "GeneralFailure",
 }
 
 // String returns the KMIP CamelCase name, or the hex value when it is not a known one.
