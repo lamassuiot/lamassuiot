@@ -344,5 +344,32 @@
       { "column": "latest_crl_valid_from",      "type": "timestamp" },
       { "column": "latest_crl_valid_until",     "type": "timestamp" }
     ]
+  },
+  {
+    "entity_type": "tenant",
+    "table_name": "tenants",
+    "primary_key": "id",
+    "atomic_actions": [
+      "read",
+      "update",
+      "status-update"
+    ],
+    "global_actions": [
+      "create",
+      "ui"
+    ],
+    "relations": [],
+    "schema_name": "controlplane",
+    "filterable": [
+      { "column": "organization_id", "type": "string"    },
+      { "column": "instance_id",     "type": "string"    },
+      { "column": "name",            "type": "string"    },
+      { "column": "description",     "type": "string"    },
+      { "column": "status",          "type": "string"    },
+      { "column": "isolation_mode",  "type": "string"    },
+      { "column": "created_at",      "type": "timestamp" },
+      { "column": "updated_at",      "type": "timestamp" },
+      { "column": "deleted_at",      "type": "timestamp" }
+    ]
   }
 ]
