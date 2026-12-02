@@ -130,6 +130,28 @@ func TestCreateDeviceGroup(t *testing.T) {
 	}
 }
 
+func TestCreateDeviceGroupDuplicateIDReturnsConflict(t *testing.T) {
+	ctx := context.Background()
+	dmgr, _, err := StartDeviceManagerServiceTestServer(t)
+	if err != nil {
+		t.Fatalf("could not create Device Manager test server: %s", err)
+	}
+
+	input := services.CreateDeviceGroupInput{
+		ID:       uuid.NewV7().String(),
+		Name:     "Duplicated Group",
+		Criteria: []models.DeviceGroupFilterOption{},
+	}
+	if _, err := dmgr.HttpDeviceManagerSDK.CreateDeviceGroup(ctx, input); err != nil {
+		t.Fatalf("could not create device group: %s", err)
+	}
+
+	_, err = dmgr.HttpDeviceManagerSDK.CreateDeviceGroup(ctx, input)
+	if !errors.Is(err, errs.ErrDeviceGroupAlreadyExists) {
+		t.Fatalf("expected %v, got %v", errs.ErrDeviceGroupAlreadyExists, err)
+	}
+}
+
 func TestNestedDeviceGroups(t *testing.T) {
 	ctx := context.Background()
 	dmgr, _, err := StartDeviceManagerServiceTestServer(t)

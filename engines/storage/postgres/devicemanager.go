@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
@@ -131,7 +132,11 @@ func (db *PostgresDeviceManagerStore) selectStored(ctx context.Context, ID strin
 }
 
 func (db *PostgresDeviceManagerStore) Insert(ctx context.Context, device *models.Device) (*models.Device, error) {
-	return db.querier.Insert(ctx, device, device.ID)
+	inserted, err := db.querier.Insert(ctx, device, device.ID)
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return nil, errs.ErrDeviceAlreadyExists
+	}
+	return inserted, err
 }
 
 func (db *PostgresDeviceManagerStore) Delete(ctx context.Context, ID string) error {
