@@ -2,9 +2,11 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 	"gorm.io/gorm"
@@ -85,7 +87,11 @@ func (db *PostgresDeviceGroupsStore) Insert(ctx context.Context, group *models.D
 		}
 	}
 
-	return db.querier.Insert(ctx, group, group.ID)
+	inserted, err := db.querier.Insert(ctx, group, group.ID)
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return nil, errs.ErrDeviceGroupAlreadyExists
+	}
+	return inserted, err
 }
 
 // Update modifies an existing device group with validation to prevent circular references

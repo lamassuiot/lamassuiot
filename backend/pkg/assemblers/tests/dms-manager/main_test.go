@@ -64,6 +64,22 @@ func TestCreateDMS(t *testing.T) {
 	checkDMS(t, dmsFromDB, dmsSample)
 }
 
+func TestCreateDMSDuplicateIDReturnsConflict(t *testing.T) {
+	dmsMgr, _, err := StartDMSManagerServiceTestServer(t)
+	if err != nil {
+		t.Fatalf("could not create DMS Manager test server: %s", err)
+	}
+
+	dmsSample := services.CreateDMSInput{ID: dmsID, Name: "MyIotFleet"}
+	if _, err := dmsMgr.HttpDeviceManagerSDK.CreateDMS(context.Background(), dmsSample); err != nil {
+		t.Fatalf("could not create DMS: %s", err)
+	}
+
+	// The SDK returns the known error only when the response is a 409 with the matching body.
+	_, err = dmsMgr.HttpDeviceManagerSDK.CreateDMS(context.Background(), dmsSample)
+	assert.ErrorIs(t, err, errs.ErrDMSAlreadyExists)
+}
+
 func TestUpdateDMS(t *testing.T) {
 	dmsMgr, _, err := StartDMSManagerServiceTestServer(t)
 	if err != nil {

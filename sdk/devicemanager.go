@@ -42,7 +42,10 @@ func (cli *deviceManagerClient) CreateDevice(ctx context.Context, input services
 		DMSID:     input.DMSID,
 		Icon:      input.Icon,
 		IconColor: input.IconColor,
-	}, map[int][]error{})
+	}, map[int][]error{
+		400: {errs.ErrValidateBadRequest},
+		409: {errs.ErrDeviceAlreadyExists},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +172,7 @@ func (cli *deviceManagerClient) CreateDeviceGroup(ctx context.Context, input ser
 	}, map[int][]error{
 		400: {errs.ErrValidateBadRequest, errs.ErrDeviceGroupCircularReference},
 		404: {errs.ErrDeviceGroupNotFound},
+		409: {errs.ErrDeviceGroupAlreadyExists},
 	})
 	if err != nil {
 		return nil, err

@@ -121,6 +121,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Device'
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: A device with this ID already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                err: "device already exists"
         '500': { $ref: '#/components/responses/InternalError' }
 
   /devices/{id}:
@@ -525,6 +533,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: A device group with this ID already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                err: "device group already exists"
         '500': { $ref: '#/components/responses/InternalError' }
 
   /device-groups/{id}:

@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"errors"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/sirupsen/logrus"
@@ -52,7 +54,11 @@ func (db *PostgresDMSManagerStore) Update(ctx context.Context, DMS *models.DMS) 
 }
 
 func (db *PostgresDMSManagerStore) Insert(ctx context.Context, DMS *models.DMS) (*models.DMS, error) {
-	return db.querier.Insert(ctx, DMS, DMS.ID)
+	inserted, err := db.querier.Insert(ctx, DMS, DMS.ID)
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return nil, errs.ErrDMSAlreadyExists
+	}
+	return inserted, err
 }
 
 func (db *PostgresDMSManagerStore) Delete(ctx context.Context, ID string) error {

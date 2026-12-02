@@ -205,6 +205,15 @@ func (svc DeviceManagerServiceBackend) CreateDevice(ctx context.Context, input s
 		input.Tags = []string{}
 	}
 
+	// The storage engine also reports a duplicate as ErrDeviceAlreadyExists, which covers concurrent creates.
+	if exists, _, err := svc.devicesStorage.SelectExists(ctx, input.ID); err != nil {
+		lFunc.Errorf("could not check if device %s exists in storage engine: %s", input.ID, err)
+		return nil, err
+	} else if exists {
+		lFunc.Errorf("device %s already exists in storage engine", input.ID)
+		return nil, errs.ErrDeviceAlreadyExists
+	}
+
 	lFunc.Debugf("creating %s device", input.ID)
 	now := time.Now()
 
@@ -658,6 +667,15 @@ func (svc DeviceManagerServiceBackend) CreateDeviceGroup(ctx context.Context, in
 	// Validate criteria fields
 	if err := svc.validateCriteriaFields(lFunc, input.Criteria); err != nil {
 		return nil, err
+	}
+
+	// The storage engine also reports a duplicate as ErrDeviceGroupAlreadyExists, which covers concurrent creates.
+	if exists, _, err := svc.devicesStorage.DeviceGroups().SelectByID(ctx, input.ID); err != nil {
+		lFunc.Errorf("could not check if device group '%s' exists in storage engine: %s", input.ID, err)
+		return nil, err
+	} else if exists {
+		lFunc.Errorf("device group '%s' already exists in storage engine", input.ID)
+		return nil, errs.ErrDeviceGroupAlreadyExists
 	}
 
 	// Validate parent reference
