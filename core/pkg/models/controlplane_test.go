@@ -11,7 +11,7 @@ func TestTenantValidate(t *testing.T) {
 	validTenant := Tenant{
 		ID:             "tenant-1",
 		OrganizationID: "org-1",
-		InstallationID: "installation-1",
+		InstanceID:     "instance-1",
 		Name:           "Factory North",
 		Status:         TenantActive,
 		IsolationMode:  IsolationPooled,
@@ -23,9 +23,9 @@ func TestTenantValidate(t *testing.T) {
 	invalidTenant.OrganizationID = ""
 	require.ErrorIs(t, invalidTenant.Validate(), errs.ErrInvalidTenant)
 
-	missingInstallation := validTenant
-	missingInstallation.InstallationID = ""
-	require.ErrorIs(t, missingInstallation.Validate(), errs.ErrInvalidTenant)
+	missingInstance := validTenant
+	missingInstance.InstanceID = ""
+	require.ErrorIs(t, missingInstance.Validate(), errs.ErrInvalidTenant)
 
 	invalidStatus := validTenant
 	invalidStatus.Status = TenantStatus("UNKNOWN")

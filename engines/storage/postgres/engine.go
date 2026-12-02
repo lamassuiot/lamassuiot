@@ -226,7 +226,11 @@ func (s *PostgresStorageEngine) initializeControlPlaneStorage() error {
 		s.controlPlaneDB = db
 	}
 	if s.controlPlaneTenants == nil {
-		s.controlPlaneTenants = NewControlPlaneTenantRepository(s.controlPlaneDB)
+		tenantStore, err := NewControlPlaneTenantRepository(s.logger, s.controlPlaneDB)
+		if err != nil {
+			return fmt.Errorf("could not initialize postgres control plane client: %w", err)
+		}
+		s.controlPlaneTenants = tenantStore
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 const (
 	DefaultOrganizationID = "00000000-0000-0000-0000-000000000001"
 	DefaultTenantID       = "00000000-0000-0000-0000-000000000002"
+	DefaultInstanceID     = "00000000-0000-0000-0000-000000000003"
 )
 
 type IsolationMode string
@@ -17,8 +18,6 @@ type IsolationMode string
 const (
 	IsolationPooled            IsolationMode = "POOLED"
 	IsolationDedicatedDatabase IsolationMode = "DEDICATED_DATABASE"
-	IsolationDedicatedCrypto   IsolationMode = "DEDICATED_CRYPTO"
-	IsolationFullyDedicated    IsolationMode = "FULLY_DEDICATED"
 )
 
 type TenantStatus string
@@ -36,14 +35,22 @@ type Organization struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type Instance struct {
+	ID        string    `json:"id" gorm:"primaryKey"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Tenant struct {
 	ID             string        `json:"id" gorm:"primaryKey"`
 	OrganizationID string        `json:"organization_id" gorm:"index;not null"`
-	InstallationID string        `json:"installation_id" gorm:"not null"`
+	InstanceID     string        `json:"instance_id" gorm:"not null"`
 	Name           string        `json:"name"`
+	Description    string        `json:"description"`
 	Status         TenantStatus  `json:"status"`
 	IsolationMode  IsolationMode `json:"isolation_mode"`
 	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
 	DeletedAt      *time.Time    `json:"deleted_at,omitempty"`
 }
 
@@ -54,8 +61,8 @@ func (tenant Tenant) Validate() error {
 	if tenant.OrganizationID == "" {
 		return fmt.Errorf("%w: tenant organization is required", errs.ErrInvalidTenant)
 	}
-	if tenant.InstallationID == "" {
-		return fmt.Errorf("%w: tenant installation is required", errs.ErrInvalidTenant)
+	if tenant.InstanceID == "" {
+		return fmt.Errorf("%w: tenant instance is required", errs.ErrInvalidTenant)
 	}
 	if tenant.Name == "" {
 		return fmt.Errorf("%w: tenant name is required", errs.ErrInvalidTenant)
@@ -80,7 +87,7 @@ func isTenantStatus(status TenantStatus) bool {
 
 func isIsolationMode(mode IsolationMode) bool {
 	switch mode {
-	case IsolationPooled, IsolationDedicatedDatabase, IsolationDedicatedCrypto, IsolationFullyDedicated:
+	case IsolationPooled, IsolationDedicatedDatabase:
 		return true
 	default:
 		return false

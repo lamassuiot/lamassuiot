@@ -24,14 +24,21 @@ func migrationTest_ControlPlane_20261023120000_create_controlplane(t *testing.T,
 	}
 	assert.Equal(t, "Default Organization", organizationName)
 
-	var organizationID, installationID, status, isolationMode string
-	err := con.Raw("SELECT organization_id, installation_id, status, isolation_mode FROM tenants WHERE id = ?", models.DefaultTenantID).
-		Row().Scan(&organizationID, &installationID, &status, &isolationMode)
+	var instanceName string
+	tx = con.Raw("SELECT name FROM instances WHERE id = ?", models.DefaultInstanceID).Scan(&instanceName)
+	if tx.Error != nil {
+		t.Fatalf("failed to read the default instance: %v", tx.Error)
+	}
+	assert.Equal(t, "Default Instance", instanceName)
+
+	var organizationID, instanceID, status, isolationMode string
+	err := con.Raw("SELECT organization_id, instance_id, status, isolation_mode FROM tenants WHERE id = ?", models.DefaultTenantID).
+		Row().Scan(&organizationID, &instanceID, &status, &isolationMode)
 	if err != nil {
 		t.Fatalf("failed to read the default tenant: %v", err)
 	}
 	assert.Equal(t, models.DefaultOrganizationID, organizationID)
-	assert.Equal(t, "default", installationID)
+	assert.Equal(t, models.DefaultInstanceID, instanceID)
 	assert.Equal(t, "ACTIVE", status)
 	assert.Equal(t, "POOLED", isolationMode)
 
@@ -39,8 +46,8 @@ func migrationTest_ControlPlane_20261023120000_create_controlplane(t *testing.T,
 	if tx.Error != nil {
 		t.Fatalf("failed to insert an organization: %v", tx.Error)
 	}
-	tx = con.Exec(`INSERT INTO tenants (id, organization_id, installation_id, name, status, isolation_mode)
-		VALUES ('tenant-b', 'org-b', 'default', 'Tenant B', 'ACTIVE', 'POOLED')`)
+	tx = con.Exec(`INSERT INTO tenants (id, organization_id, instance_id, name, status, isolation_mode)
+		VALUES ('tenant-b', 'org-b', '00000000-0000-0000-0000-000000000003', 'Tenant B', 'ACTIVE', 'POOLED')`)
 	if tx.Error != nil {
 		t.Fatalf("failed to insert a tenant: %v", tx.Error)
 	}
@@ -53,9 +60,13 @@ func migrationTest_ControlPlane_20261023120000_create_controlplane(t *testing.T,
 		assert.False(t, exists, "the control plane must not have the %s table: memberships belong to Authz", table)
 	}
 
-	tx = con.Exec(`INSERT INTO tenants (id, organization_id, installation_id, name, status, isolation_mode)
-		VALUES ('tenant-provisioning', 'org-b', 'default', 'Provisioning', 'PROVISIONING', 'POOLED')`)
+	tx = con.Exec(`INSERT INTO tenants (id, organization_id, instance_id, name, status, isolation_mode)
+		VALUES ('tenant-provisioning', 'org-b', '00000000-0000-0000-0000-000000000003', 'Provisioning', 'PROVISIONING', 'POOLED')`)
 	assert.Error(t, tx.Error, "PROVISIONING is not a tenant status")
+
+	tx = con.Exec(`INSERT INTO tenants (id, organization_id, instance_id, name, status, isolation_mode)
+		VALUES ('tenant-unknown-instance', 'org-b', 'unknown-instance', 'Unknown Instance', 'ACTIVE', 'POOLED')`)
+	assert.Error(t, tx.Error, "the instance must exist")
 }
 
 func TestControlPlaneMigrations(t *testing.T) {
