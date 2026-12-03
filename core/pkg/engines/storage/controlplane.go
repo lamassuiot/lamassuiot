@@ -14,11 +14,4 @@ type ControlPlaneTenantRepo interface {
 	SelectByID(ctx context.Context, id string) (bool, *models.Tenant, error)
 	Insert(ctx context.Context, tenant *models.Tenant) (*models.Tenant, error)
 	Update(ctx context.Context, tenant *models.Tenant) (*models.Tenant, error)
-
-	Organizations() ControlPlaneOrganizationRepo
-}
-
-type ControlPlaneOrganizationRepo interface {
-	SelectAll(ctx context.Context, req StorageListRequest[models.Organization]) (string, error)
-	SelectByID(ctx context.Context, id string) (bool, *models.Organization, error)
 }

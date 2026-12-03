@@ -12,16 +12,14 @@ import (
 )
 
 const (
-	controlPlaneTenantsDBName       = "tenants"
-	controlPlaneOrganizationsDBName = "organizations"
-	tenantsOrganizationFK           = "tenants_organization_fk"
-	tenantsInstanceFK               = "tenants_instance_fk"
+	controlPlaneTenantsDBName = "tenants"
+	tenantsOrganizationFK     = "tenants_organization_fk"
+	tenantsInstanceFK         = "tenants_instance_fk"
 )
 
 type ControlPlaneTenantStore struct {
-	db            *gorm.DB
-	querier       *DBQuerier[models.Tenant]
-	organizations storage.ControlPlaneOrganizationRepo
+	db      *gorm.DB
+	querier *DBQuerier[models.Tenant]
 }
 
 func NewControlPlaneTenantRepository(logger *logrus.Entry, db *gorm.DB) (storage.ControlPlaneTenantRepo, error) {
@@ -30,15 +28,9 @@ func NewControlPlaneTenantRepository(logger *logrus.Entry, db *gorm.DB) (storage
 		return nil, err
 	}
 
-	organizations, err := NewControlPlaneOrganizationRepository(logger, db)
-	if err != nil {
-		return nil, err
-	}
-
 	return &ControlPlaneTenantStore{
-		db:            db,
-		querier:       querier,
-		organizations: organizations,
+		db:      db,
+		querier: querier,
 	}, nil
 }
 
@@ -98,29 +90,4 @@ func (store *ControlPlaneTenantStore) Update(ctx context.Context, tenant *models
 		return nil, err
 	}
 	return updated, nil
-}
-
-func (store *ControlPlaneTenantStore) Organizations() storage.ControlPlaneOrganizationRepo {
-	return store.organizations
-}
-
-type ControlPlaneOrganizationStore struct {
-	querier *DBQuerier[models.Organization]
-}
-
-func NewControlPlaneOrganizationRepository(logger *logrus.Entry, db *gorm.DB) (storage.ControlPlaneOrganizationRepo, error) {
-	querier, err := TableQuery(logger, db, controlPlaneOrganizationsDBName, "id", models.Organization{})
-	if err != nil {
-		return nil, err
-	}
-
-	return &ControlPlaneOrganizationStore{querier: querier}, nil
-}
-
-func (store *ControlPlaneOrganizationStore) SelectAll(ctx context.Context, req storage.StorageListRequest[models.Organization]) (string, error) {
-	return store.querier.SelectAll(ctx, req.QueryParams, []GormExtraOps{}, req.ExhaustiveRun, req.ApplyFunc)
-}
-
-func (store *ControlPlaneOrganizationStore) SelectByID(ctx context.Context, id string) (bool, *models.Organization, error) {
-	return store.querier.SelectExists(ctx, id, nil)
 }

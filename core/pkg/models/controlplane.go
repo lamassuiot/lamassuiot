@@ -29,18 +29,6 @@ const (
 	TenantRestoring TenantStatus = "RESTORING"
 )
 
-type Organization struct {
-	ID        string    `json:"id" gorm:"primaryKey"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
-}
-
-type Instance struct {
-	ID        string    `json:"id" gorm:"primaryKey"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
-}
-
 type Tenant struct {
 	ID             string        `json:"id" gorm:"primaryKey"`
 	OrganizationID string        `json:"organization_id" gorm:"index;not null"`

@@ -162,24 +162,4 @@ func TestControlPlaneTenantStore(t *testing.T) {
 		_, err = store.Update(ctx, tenant)
 		assert.ErrorIs(t, err, errs.ErrTenantAlreadyExists)
 	})
-
-	t.Run("lists and selects organizations", func(t *testing.T) {
-		ids := []string{}
-		_, err := store.Organizations().SelectAll(ctx, storage.StorageListRequest[models.Organization]{
-			ExhaustiveRun: true,
-			ApplyFunc:     func(organization models.Organization) { ids = append(ids, organization.ID) },
-			QueryParams:   &resources.QueryParameters{},
-		})
-		require.NoError(t, err)
-		assert.ElementsMatch(t, []string{models.DefaultOrganizationID, "org-b"}, ids)
-
-		exists, organization, err := store.Organizations().SelectByID(ctx, "org-b")
-		require.NoError(t, err)
-		require.True(t, exists)
-		assert.Equal(t, "Org B", organization.Name)
-
-		exists, _, err = store.Organizations().SelectByID(ctx, "org-unknown")
-		require.NoError(t, err)
-		assert.False(t, exists)
-	})
 }
