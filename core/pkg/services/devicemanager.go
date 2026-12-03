@@ -23,7 +23,6 @@ type DeviceManagerService interface {
 	// Device Event operations
 	GetDeviceEvents(ctx context.Context, input GetDeviceEventsInput) (string, error)
 	CreateDeviceEvent(ctx context.Context, input CreateDeviceEventInput) (*models.DeviceEvent, error)
-	
 
 	// Device Group operations
 	CreateDeviceGroup(ctx context.Context, input CreateDeviceGroupInput) (*models.DeviceGroup, error)
@@ -107,7 +106,6 @@ type DeleteDeviceInput struct {
 // Device Group Input/Output Structs
 
 type CreateDeviceGroupInput struct {
-	ID          string `validate:"required"`
 	Name        string `validate:"required"`
 	Description string
 	ParentID    *string

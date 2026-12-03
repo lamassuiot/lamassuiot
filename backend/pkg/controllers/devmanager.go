@@ -490,7 +490,6 @@ func (r *devManagerHttpRoutes) CreateDeviceGroup(ctx *gin.Context) {
 	}
 
 	group, err := r.svc.CreateDeviceGroup(ctx.Request.Context(), services.CreateDeviceGroupInput{
-		ID:          requestBody.ID,
 		Name:        requestBody.Name,
 		Description: requestBody.Description,
 		ParentID:    requestBody.ParentID,

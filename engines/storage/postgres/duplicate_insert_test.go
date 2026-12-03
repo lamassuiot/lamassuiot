@@ -15,7 +15,8 @@ import (
 
 // The services check that an ID is free before inserting, but two concurrent creates can both pass
 // that check. The repositories must then report the duplicate as the domain error, not as
-// gorm.ErrDuplicatedKey, so that the API answers 409.
+// gorm.ErrDuplicatedKey, so that the API answers 409. Device groups are the exception: the service
+// generates their IDs, and the conflict the caller can cause is a duplicate name.
 func TestInsertDuplicateIDReturnsAlreadyExists(t *testing.T) {
 	logger := helpers.SetupLogger(config.Info, "test", "duplicate-insert")
 	_, suite := postgrestest.BeforeSuite([]string{DEVICE_SCHEMA, DMS_SCHEMA}, false)
@@ -59,8 +60,17 @@ func TestInsertDuplicateIDReturnsAlreadyExists(t *testing.T) {
 		_, err = repo.Insert(ctx, group)
 		require.NoError(t, err)
 
-		_, err = repo.Insert(ctx, group)
+		// The service generates group IDs, so only the name is the caller's to collide on.
+		sameName := *group
+		sameName.ID = "b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a13"
+		_, err = repo.Insert(ctx, &sameName)
 		require.ErrorIs(t, err, errs.ErrDeviceGroupAlreadyExists)
+
+		sameID := *group
+		sameID.Name = "Another Group"
+		_, err = repo.Insert(ctx, &sameID)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, errs.ErrDeviceGroupAlreadyExists)
 	})
 
 	t.Run("DMS", func(t *testing.T) {

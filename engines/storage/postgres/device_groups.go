@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
@@ -13,6 +12,9 @@ import (
 )
 
 const deviceGroupsDBName = "device_groups"
+
+// deviceGroupsNameUnique is the UNIQUE(name) constraint Postgres names for the device_groups table.
+const deviceGroupsNameUnique = "device_groups_name_key"
 
 type PostgresDeviceGroupsStore struct {
 	db      *gorm.DB
@@ -88,7 +90,8 @@ func (db *PostgresDeviceGroupsStore) Insert(ctx context.Context, group *models.D
 	}
 
 	inserted, err := db.querier.Insert(ctx, group, group.ID)
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
+	// Only the name is reported as a conflict: the service generates the ID, so a duplicate ID is an internal error.
+	if isUniqueViolation(err, deviceGroupsNameUnique) {
 		return nil, errs.ErrDeviceGroupAlreadyExists
 	}
 	return inserted, err
