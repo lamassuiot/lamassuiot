@@ -142,7 +142,8 @@ func (db *PostgresKMSStore) writeTx(ctx context.Context, fn func(tx *sql.Tx) err
 	return tx.Commit()
 }
 
-// kmsWriteError maps the constraint violations of the managed object tables to the KMS errors.
+// kmsWriteError maps the constraint violations of the managed object tables to the KMS errors. The error text reaches
+// REST callers in the 409 body, so the violation's detail (stored digests, engine references) is left out.
 func kmsWriteError(err error) error {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
@@ -150,11 +151,11 @@ func kmsWriteError(err error) error {
 	}
 	switch {
 	case pgErr.Code == "23505" && pgErr.ConstraintName == "managed_objects_name_key":
-		return fmt.Errorf("%w: %s", errs.ErrKeyNameExists, pgErr.Detail)
+		return errs.ErrKeyNameExists
 	case pgErr.Code == "23505":
-		return fmt.Errorf("%w: %s", errs.ErrKeyAlreadyExists, pgErr.Detail)
+		return errs.ErrKeyAlreadyExists
 	case pgErr.Code == "23503":
-		return fmt.Errorf("%w: %s", errs.ErrKeyInUse, pgErr.Detail)
+		return errs.ErrKeyInUse
 	}
 	return err
 }

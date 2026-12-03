@@ -83,6 +83,16 @@ func TestKMSStoreManagedObjects(t *testing.T) {
 		again.Digest = fakeDigest("pair")
 		_, err := kms.Insert(ctx, again)
 		assert.ErrorIs(t, err, errs.ErrKeyAlreadyExists)
+		// The controller answers the error text in the 409 body: the stored values stay out of it.
+		assert.NotContains(t, err.Error(), fakeDigest("pair"))
+	})
+
+	t.Run("an engine reference is held once, and the conflict does not show it", func(t *testing.T) {
+		again := newPairKey("e1", "again-ref")
+		again.EngineKeyID = "ref-pair"
+		_, err := kms.Insert(ctx, again)
+		assert.ErrorIs(t, err, errs.ErrKeyAlreadyExists)
+		assert.NotContains(t, err.Error(), "ref-pair")
 	})
 
 	t.Run("an empty name is no name, and several keys can have none", func(t *testing.T) {
