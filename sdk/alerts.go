@@ -36,14 +36,20 @@ func (cli *httpAlertsClient) GetLatestEventsPerEventType(ctx context.Context, in
 
 func (cli *httpAlertsClient) GetUserSubscriptions(ctx context.Context, input *services.GetUserSubscriptionsInput) ([]*models.Subscription, error) {
 	path := fmt.Sprintf("/v1/user/%s/subscriptions", input.UserID)
-	return cli.get[[]*models.Subscription](ctx, path, nil, map[int][]error{})
+	return cli.get[[]*models.Subscription](ctx, path, nil, map[int][]error{
+		400: {errs.ErrValidateBadRequest},
+	})
 }
 
 func (cli *httpAlertsClient) Subscribe(ctx context.Context, input *services.SubscribeInput) ([]*models.Subscription, error) {
 	path := fmt.Sprintf("/v1/user/%s/subscribe", input.UserID)
+	conditions := input.Conditions
+	if conditions == nil {
+		conditions = []models.SubscriptionCondition{}
+	}
 	body := resources.SubscribeBody{
 		EventType:  input.EventType,
-		Conditions: input.Conditions,
+		Conditions: conditions,
 		Channel:    input.Channel,
 	}
 	return cli.post[[]*models.Subscription](ctx, path, body, map[int][]error{
@@ -53,7 +59,10 @@ func (cli *httpAlertsClient) Subscribe(ctx context.Context, input *services.Subs
 
 func (cli *httpAlertsClient) Unsubscribe(ctx context.Context, input *services.UnsubscribeInput) ([]*models.Subscription, error) {
 	path := fmt.Sprintf("/v1/user/%s/unsubscribe/%s", input.UserID, input.SubscriptionID)
-	return cli.post[[]*models.Subscription](ctx, path, nil, map[int][]error{})
+	return cli.post[[]*models.Subscription](ctx, path, nil, map[int][]error{
+		400: {errs.ErrValidateBadRequest},
+		404: {errs.ErrSubscriptionNotFound},
+	})
 }
 
 func (cli *httpAlertsClient) HandleEvent(ctx context.Context, input *services.HandleEventInput) error {

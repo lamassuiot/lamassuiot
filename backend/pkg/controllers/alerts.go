@@ -36,7 +36,9 @@ func (r *alertsHttpRoutes) GetUserSubscriptions(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		switch err {
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
+			ctx.JSON(400, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
 		}
@@ -136,7 +138,11 @@ func (r *alertsHttpRoutes) Unsubscribe(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		switch err {
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
+			ctx.JSON(400, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrSubscriptionNotFound):
+			ctx.JSON(404, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
 		}

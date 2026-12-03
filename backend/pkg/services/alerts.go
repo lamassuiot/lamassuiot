@@ -147,11 +147,12 @@ func (svc *AlertsServiceBackend) GetUserSubscriptions(ctx context.Context, input
 func (svc *AlertsServiceBackend) Subscribe(ctx context.Context, input *services.SubscribeInput) ([]*models.Subscription, error) {
 	lFunc := helpers.ConfigureLogger(ctx, svc.logger)
 
-	lFunc.Infof("subscribing user %s to event type %s with %d conditions over %s", input.UserID, input.EventType, len(input.Conditions), input.Channel.Type)
 	if input.EventType == "" {
 		lFunc.Errorf("missing event type in subscription for user %s", input.UserID)
 		return nil, fmt.Errorf("%w: event type is required", errs.ErrValidateBadRequest)
 	}
+
+	lFunc.Infof("subscribing user %s to event type %s with %d conditions over %s", input.UserID, input.EventType, len(input.Conditions), input.Channel.Type)
 
 	if err := outputchannels.ValidateChannel(input.Channel); err != nil {
 		lFunc.Errorf("invalid channel config for user %s: %s", input.UserID, err)
@@ -180,9 +181,11 @@ func (svc *AlertsServiceBackend) Unsubscribe(ctx context.Context, input *service
 	lFunc := helpers.ConfigureLogger(ctx, svc.logger)
 
 	var loopError error
+	found := false
 	userSubs := []*models.Subscription{}
 	_, err := svc.subsStorage.GetSubscriptions(ctx, input.UserID, true, func(sub models.Subscription) {
 		if sub.ID == input.SubscriptionID {
+			found = true
 			lFunc.Infof("unsubscribing user %s from subscription with ID %s over event of type %s", input.UserID, sub.ID, sub.EventType)
 			err := svc.subsStorage.Unsubscribe(ctx, input.SubscriptionID)
 			if err != nil {
@@ -202,6 +205,11 @@ func (svc *AlertsServiceBackend) Unsubscribe(ctx context.Context, input *service
 
 	if loopError != nil {
 		return nil, loopError
+	}
+
+	if !found {
+		lFunc.Errorf("user %s has no subscription with ID %s", input.UserID, input.SubscriptionID)
+		return nil, errs.ErrSubscriptionNotFound
 	}
 
 	lFunc.Infof("user %s has %d active subscriptions", input.UserID, len(userSubs))

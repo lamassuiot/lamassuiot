@@ -24,6 +24,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func TestManageSuscriptions(t *testing.T) {
@@ -160,6 +161,57 @@ func TestSubscribeRejectsEmptyEventType(t *testing.T) {
 		t.Fatalf("could not get subscriptions: %s", err)
 	}
 	assert.Empty(t, subscriptions, "subscriptions without an event type must not be stored")
+}
+
+func TestUnsubscribeRejectsUnknownSubscription(t *testing.T) {
+	err := serverTest.BeforeEach()
+	if err != nil {
+		t.Fatalf("BeforeEach failed: %s", err)
+	}
+
+	alertsTest := serverTest.Alerts
+	channel := models.Channel{
+		Type: models.ChannelTypeWebhook,
+		Name: "webhook",
+		Config: models.WebhookChannelConfig{
+			WebhookURL: "http://localhost:8080"}}
+
+	ownerSubs, err := alertsTest.Service.Subscribe(context.TODO(), &services.SubscribeInput{UserID: "owner", EventType: models.EventCreateCAKey, Channel: channel})
+	if err != nil {
+		t.Fatalf("could not subscribe owner: %s", err)
+	}
+	require.Len(t, ownerSubs, 1)
+	ownerSubID := ownerSubs[0].ID
+
+	clients := []struct {
+		name string
+		svc  services.AlertsService
+	}{
+		{name: "Service", svc: alertsTest.Service},
+		{name: "HttpSDK", svc: alertsTest.HttpAlertsManagerSDK},
+	}
+	for _, client := range clients {
+		t.Run(client.name, func(t *testing.T) {
+			_, err := client.svc.Unsubscribe(context.TODO(), &services.UnsubscribeInput{UserID: "owner", SubscriptionID: "does-not-exist"})
+			assert.ErrorIs(t, err, errs.ErrSubscriptionNotFound, "unknown subscription ID")
+
+			_, err = client.svc.Unsubscribe(context.TODO(), &services.UnsubscribeInput{UserID: "other-user", SubscriptionID: ownerSubID})
+			assert.ErrorIs(t, err, errs.ErrSubscriptionNotFound, "subscription of another user")
+		})
+	}
+
+	res, err := tests.NewTestHTTPClient().Post(fmt.Sprintf("http://127.0.0.1:%d/v1/user/owner/unsubscribe/does-not-exist", alertsTest.Port), "application/json", nil)
+	if err != nil {
+		t.Fatalf("could not call unsubscribe endpoint: %s", err)
+	}
+	res.Body.Close()
+	assert.Equal(t, http.StatusNotFound, res.StatusCode)
+
+	subscriptions, err := alertsTest.Service.GetUserSubscriptions(context.TODO(), &services.GetUserSubscriptionsInput{UserID: "owner"})
+	if err != nil {
+		t.Fatalf("could not get subscriptions: %s", err)
+	}
+	assert.Len(t, subscriptions, 1, "the owner's subscription must not be removed")
 }
 
 func TestGetLastEvents(t *testing.T) {
