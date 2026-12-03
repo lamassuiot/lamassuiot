@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
@@ -63,8 +65,8 @@ func (r *tenantManagerHttpRoutes) GetTenantByID(ctx *gin.Context) {
 		ID: params.ID,
 	})
 	if err != nil {
-		switch err {
-		case errs.ErrTenantNotFound:
+		switch {
+		case errors.Is(err, errs.ErrTenantNotFound):
 			ctx.JSON(404, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
@@ -87,10 +89,10 @@ func (r *tenantManagerHttpRoutes) CreateTenant(ctx *gin.Context) {
 		Description: requestBody.Description,
 	})
 	if err != nil {
-		switch err {
-		case errs.ErrValidateBadRequest:
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
 			ctx.JSON(400, gin.H{"err": err.Error()})
-		case errs.ErrTenantAlreadyExists:
+		case errors.Is(err, errs.ErrTenantAlreadyExists):
 			ctx.JSON(409, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
@@ -124,12 +126,12 @@ func (r *tenantManagerHttpRoutes) UpdateTenant(ctx *gin.Context) {
 		Description: requestBody.Description,
 	})
 	if err != nil {
-		switch err {
-		case errs.ErrValidateBadRequest:
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
 			ctx.JSON(400, gin.H{"err": err.Error()})
-		case errs.ErrTenantNotFound:
+		case errors.Is(err, errs.ErrTenantNotFound):
 			ctx.JSON(404, gin.H{"err": err.Error()})
-		case errs.ErrTenantAlreadyExists:
+		case errors.Is(err, errs.ErrTenantAlreadyExists):
 			ctx.JSON(409, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
@@ -162,12 +164,12 @@ func (r *tenantManagerHttpRoutes) UpdateTenantStatus(ctx *gin.Context) {
 		NewStatus: requestBody.Status,
 	})
 	if err != nil {
-		switch err {
-		case errs.ErrValidateBadRequest:
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
 			ctx.JSON(400, gin.H{"err": err.Error()})
-		case errs.ErrTenantNotFound:
+		case errors.Is(err, errs.ErrTenantNotFound):
 			ctx.JSON(404, gin.H{"err": err.Error()})
-		case errs.ErrInvalidTenantStatusTransition:
+		case errors.Is(err, errs.ErrInvalidTenantStatusTransition):
 			ctx.JSON(409, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
