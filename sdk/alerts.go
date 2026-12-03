@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -35,24 +36,24 @@ func (cli *httpAlertsClient) GetLatestEventsPerEventType(ctx context.Context, in
 
 func (cli *httpAlertsClient) GetUserSubscriptions(ctx context.Context, input *services.GetUserSubscriptionsInput) ([]*models.Subscription, error) {
 	path := fmt.Sprintf("/v1/user/%s/subscriptions", input.UserID)
-	results := make([]*models.Subscription, 0)
-	_, err := cli.iterGet[models.Subscription, *resources.GetItemsResponse[models.Subscription]](ctx, path, true, nil,
-		func(ale models.Subscription) {
-			results = append(results, &ale)
-		}, map[int][]error{})
-	return results, err
+	return cli.get[[]*models.Subscription](ctx, path, nil, map[int][]error{})
 }
 
 func (cli *httpAlertsClient) Subscribe(ctx context.Context, input *services.SubscribeInput) ([]*models.Subscription, error) {
 	path := fmt.Sprintf("/v1/user/%s/subscribe", input.UserID)
-	sub, err := cli.post[models.Subscription](ctx, path, input, nil)
-	return []*models.Subscription{&sub}, err
+	body := resources.SubscribeBody{
+		EventType:  input.EventType,
+		Conditions: input.Conditions,
+		Channel:    input.Channel,
+	}
+	return cli.post[[]*models.Subscription](ctx, path, body, map[int][]error{
+		400: {errs.ErrValidateBadRequest},
+	})
 }
 
 func (cli *httpAlertsClient) Unsubscribe(ctx context.Context, input *services.UnsubscribeInput) ([]*models.Subscription, error) {
 	path := fmt.Sprintf("/v1/user/%s/unsubscribe/%s", input.UserID, input.SubscriptionID)
-	sub, err := cli.post[models.Subscription](ctx, path, nil, nil)
-	return []*models.Subscription{&sub}, err
+	return cli.post[[]*models.Subscription](ctx, path, nil, map[int][]error{})
 }
 
 func (cli *httpAlertsClient) HandleEvent(ctx context.Context, input *services.HandleEventInput) error {

@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"github.com/gin-gonic/gin"
-	backendresources "github.com/lamassuiot/lamassuiot/v4/backend/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
@@ -82,7 +81,7 @@ func (r *alertsHttpRoutes) GetLatestEventsPerEventType(ctx *gin.Context) {
 }
 
 func (r *alertsHttpRoutes) Subscribe(ctx *gin.Context) {
-	var requestBody backendresources.SubscribeBody
+	var requestBody resources.SubscribeBody
 	if err := ctx.BindJSON(&requestBody); err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return

@@ -148,6 +148,11 @@ func (svc *AlertsServiceBackend) Subscribe(ctx context.Context, input *services.
 	lFunc := helpers.ConfigureLogger(ctx, svc.logger)
 
 	lFunc.Infof("subscribing user %s to event type %s with %d conditions over %s", input.UserID, input.EventType, len(input.Conditions), input.Channel.Type)
+	if input.EventType == "" {
+		lFunc.Errorf("missing event type in subscription for user %s", input.UserID)
+		return nil, fmt.Errorf("%w: event type is required", errs.ErrValidateBadRequest)
+	}
+
 	if err := outputchannels.ValidateChannel(input.Channel); err != nil {
 		lFunc.Errorf("invalid channel config for user %s: %s", input.UserID, err)
 		return nil, fmt.Errorf("%w: %s", errs.ErrValidateBadRequest, err)
