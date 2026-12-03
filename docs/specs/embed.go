@@ -27,3 +27,6 @@ var EnrollReenrollWebhook []byte
 
 //go:embed authz-openapi.yaml
 var Authz []byte
+
+//go:embed tenant-manager-openapi.yaml
+var TenantManager []byte

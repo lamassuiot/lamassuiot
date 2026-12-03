@@ -1,0 +1,340 @@
+openapi: 3.0.3
+info:
+  title: Lamassu Tenant Manager API
+  version: 1.0.0
+  description: |
+    Tenant Manager API for Lamassu IoT Platform.
+    Manages tenants and their lifecycle in isolated deployments. Each deployment has one
+    default organization and one default instance. This API does not expose organization
+    or instance management.
+  contact:
+    name: Lamassu IoT
+    url: https://github.com/lamassuiot/lamassuiot
+  license:
+    name: Mozilla Public License 2.0
+    url: https://github.com/lamassuiot/lamassuiot?tab=MPL-2.0-1-ov-file#readme
+
+servers:
+  - url: /api/tenantmanager/v1
+    description: Tenant Manager API v1
+
+tags:
+  - name: Tenants
+    description: Tenants of the catalog and their lifecycle
+
+paths:
+  /tenants:
+    get:
+      tags: [Tenants]
+      summary: List tenants
+      description: Lists tenants in every status. Filterable by `name` and `status`.
+      operationId: getTenants
+      x-authz:
+        namespace: pki
+        schema_name: controlplane
+        entity_type: tenant
+        check: filter
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Bookmark'
+        - $ref: '#/components/parameters/SortBy'
+        - $ref: '#/components/parameters/SortMode'
+        - $ref: '#/components/parameters/Filter'
+      responses:
+        '200':
+          description: Tenant list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetTenantsResponse'
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [Tenants]
+      summary: Create tenant
+      description: |
+        Creates an ACTIVE, POOLED tenant. The server assigns the default organization and instance.
+        The tenant name must be unique within the organization.
+      operationId: createTenant
+      x-authz:
+        namespace: pki
+        schema_name: controlplane
+        entity_type: tenant
+        action: create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTenantBody'
+      responses:
+        '201':
+          description: Created tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tenant'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: A tenant with that name already exists in the organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /tenants/{id}:
+    get:
+      tags: [Tenants]
+      summary: Get tenant by ID
+      description: Returns the tenant in any status.
+      operationId: getTenantById
+      x-authz:
+        namespace: pki
+        schema_name: controlplane
+        entity_type: tenant
+        action: read
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      responses:
+        '200':
+          description: Tenant details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tenant'
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [Tenants]
+      summary: Update tenant
+      description: Replaces the tenant name and description. The status is changed with `PUT /tenants/{id}/status`.
+      operationId: updateTenant
+      x-authz:
+        namespace: pki
+        schema_name: controlplane
+        entity_type: tenant
+        action: update
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTenantBody'
+      responses:
+        '200':
+          description: Updated tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tenant'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Another tenant of the organization already has that name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /tenants/{id}/status:
+    put:
+      tags: [Tenants]
+      summary: Change tenant status
+      description: |
+        Moves the tenant to another status of its lifecycle. Deleting a tenant is a change to
+        DELETED: the tenant is kept so it can be restored.
+
+        | From | Allowed targets |
+        |------|-----------------|
+        | ACTIVE | SUSPENDED, DELETED |
+        | SUSPENDED | ACTIVE, DELETED |
+        | DELETED | RESTORING |
+        | RESTORING | SUSPENDED |
+      operationId: updateTenantStatus
+      x-authz:
+        namespace: pki
+        schema_name: controlplane
+        entity_type: tenant
+        action: status-update
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTenantStatusBody'
+      responses:
+        '200':
+          description: Tenant with its new status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tenant'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The lifecycle does not allow moving from the current status to the requested one
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+components:
+  parameters:
+    TenantId:
+      name: id
+      in: path
+      required: true
+      description: Tenant identifier
+      schema:
+        type: string
+    PageSize:
+      name: page_size
+      in: query
+      schema:
+        type: integer
+        default: 25
+    Bookmark:
+      name: bookmark
+      in: query
+      schema:
+        type: string
+    SortBy:
+      name: sort_by
+      in: query
+      schema:
+        type: string
+    SortMode:
+      name: sort_mode
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]
+    Filter:
+      name: filter
+      in: query
+      description: Filter expression using field[operand]value, e.g. status[eq]=ACTIVE
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    TenantStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED, DELETED, RESTORING]
+
+    IsolationMode:
+      type: string
+      enum: [POOLED, DEDICATED_DATABASE]
+
+    Tenant:
+      type: object
+      required: [organization_id, instance_id]
+      properties:
+        id:
+          type: string
+        organization_id:
+          type: string
+          description: Identifier of the deployment's default organization.
+        instance_id:
+          type: string
+          description: Identifier of the deployment's default instance.
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: '#/components/schemas/TenantStatus'
+        isolation_mode:
+          $ref: '#/components/schemas/IsolationMode'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    CreateTenantBody:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 240
+
+    UpdateTenantBody:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 240
+
+    UpdateTenantStatusBody:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/TenantStatus'
+
+    GetTenantsResponse:
+      type: object
+      properties:
+        next:
+          type: string
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tenant'
+
+    Error:
+      type: object
+      properties:
+        err:
+          type: string
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token authentication
+
+security:
+  - BearerAuth: []

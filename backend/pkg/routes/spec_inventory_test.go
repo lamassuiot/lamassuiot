@@ -15,6 +15,7 @@ func TestEveryOpenAPISpecHasAnAssignedSuite(t *testing.T) {
 		"docs/specs/kms-openapi.yaml":                     "TestKMSOpenAPIContractCoversEveryEndpoint",
 		"docs/specs/va-openapi.yaml":                      "TestVAOpenAPIContractCoversEveryEndpoint",
 		"docs/specs/device-manager-openapi.yaml":          "TestDeviceManagerOpenAPIContractCoversEveryEndpoint",
+		"docs/specs/tenant-manager-openapi.yaml":          "TestTenantManagerOpenAPIContractCoversEveryEndpoint",
 		"docs/specs/alerts-openapi.yaml":                  "TestRemainingBackendOpenAPIContracts",
 		"docs/specs/dms-manager-openapi.yaml":             "TestRemainingBackendOpenAPIContracts",
 		"docs/specs/enroll-reenroll-webhook-openapi.yaml": "TestEnrollmentWebhookEveryOpenAPIOperation (services)",
