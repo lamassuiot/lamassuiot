@@ -141,15 +141,17 @@ func (h handlers) getAttributes(ctx context.Context, item dispatch.Item) (*ttlv.
 		}
 		in.Names = append(in.Names, name)
 	}
-	if len(req.References) > 0 && len(in.Names) == 0 {
-		return respond(getAttributesResponse{UniqueIdentifier: target.ObjectID,
-			Attributes: &ttlv.Node{Tag: ttlv.TagAttributes, Type: ttlv.TypeStructure}})
-	}
+	// Only unsupported references: the service is still asked, so an unknown object is Item Not Found, and its
+	// attributes are not answered.
+	onlyUnsupported := len(req.References) > 0 && len(in.Names) == 0
 	attrs, err := h.svc.GetKeyAttributes(ctx, in)
 	if err != nil {
 		return nil, resultError(err)
 	}
 	list := &ttlv.Node{Tag: ttlv.TagAttributes, Type: ttlv.TypeStructure}
+	if onlyUnsupported {
+		return respond(getAttributesResponse{UniqueIdentifier: target.ObjectID, Attributes: list})
+	}
 	for _, a := range attrs.Attributes {
 		n, err := attributeNode(a)
 		if err != nil {

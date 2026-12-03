@@ -243,6 +243,25 @@ func TestGetAttributesUnknownObject(t *testing.T) {
 	assertReason(t, send(svc, kmip.OpGetAttributes, uid()), kmip.ReasonItemNotFound)
 }
 
+// Asking only for attributes the KMS does not keep still names an object: an unknown one is Item Not Found, a known
+// one answers no attributes (§6.1.20).
+func TestGetAttributesOnlyUnsupportedStillNeedsTheObject(t *testing.T) {
+	digest := leaf("AttributeReference", ttlv.TypeEnumeration, uint32(tag("Digest")))
+
+	svc := new(svcmock.MockKMSService)
+	svc.On("GetKeyAttributes", mock.Anything, services.GetKeyAttributesInput{KeyActionInput: byObject}).
+		Return(nil, fmt.Errorf("%w: x", errs.ErrKeyNotFound))
+	assertReason(t, send(svc, kmip.OpGetAttributes, uid(), digest), kmip.ReasonItemNotFound)
+	svc.AssertExpectations(t)
+
+	svc = new(svcmock.MockKMSService)
+	svc.On("GetKeyAttributes", mock.Anything, services.GetKeyAttributesInput{KeyActionInput: byObject}).
+		Return(&services.KeyAttributes{ID: objectID, Attributes: []kmip.Attribute{{Name: "State", Value: kmip.StateActive}}}, nil)
+	payload := assertSuccess(t, send(svc, kmip.OpGetAttributes, uid(), digest))
+	assert.Empty(t, payload.Child(tag("Attributes")).Children, "the object's other attributes are not answered")
+	svc.AssertExpectations(t)
+}
+
 func TestGetAttributeList(t *testing.T) {
 	svc := new(svcmock.MockKMSService)
 	svc.On("GetKeyAttributes", mock.Anything, services.GetKeyAttributesInput{KeyActionInput: byObject}).Return(attributes(), nil)

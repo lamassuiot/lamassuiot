@@ -289,3 +289,23 @@ func TestFailedItemKeepsPayload(t *testing.T) {
 	resp = d.Handle(context.Background(), request(2, 1, item(kmip.OpActivate, nil)))
 	assertFailed(t, items(resp)[0], kmip.ReasonGeneralFailure)
 }
+
+// A typed-nil *kmip.ResultError is a non-nil error with no reason in it: the dispatcher answers it as any other error
+// instead of panicking — General Failure from a handler, Permission Denied from the authorizer (fail closed).
+func TestTypedNilResultError(t *testing.T) {
+	typedNil := func() error {
+		var re *kmip.ResultError
+		return re
+	}
+
+	d := newDispatcher()
+	d.Register(kmip.OpActivate, func(context.Context, Item) (*ttlv.Node, error) { return nil, typedNil() })
+	var resp *ttlv.Node
+	require.NotPanics(t, func() { resp = d.Handle(context.Background(), request(2, 1, item(kmip.OpActivate, nil))) })
+	assertFailed(t, items(resp)[0], kmip.ReasonGeneralFailure)
+
+	d = newDispatcher(WithAuthorizer(func(context.Context, Item) error { return typedNil() }))
+	d.Register(kmip.OpActivate, func(context.Context, Item) (*ttlv.Node, error) { return nil, nil })
+	require.NotPanics(t, func() { resp = d.Handle(context.Background(), request(2, 1, item(kmip.OpActivate, nil))) })
+	assertFailed(t, items(resp)[0], kmip.ReasonPermissionDenied)
+}

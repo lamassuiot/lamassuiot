@@ -159,7 +159,7 @@ func (d *Dispatcher) run(ctx context.Context, it Item) result {
 	}
 	if err := d.authorize(ctx, it); err != nil {
 		var re *kmip.ResultError
-		if errors.As(err, &re) {
+		if errors.As(err, &re) && re != nil {
 			return failed(re.Reason, re.Message)
 		}
 		return failed(kmip.ReasonPermissionDenied, "permission denied")
@@ -171,7 +171,7 @@ func (d *Dispatcher) run(ctx context.Context, it Item) result {
 	payload, err := h(ctx, it)
 	if err != nil {
 		var re *kmip.ResultError
-		if errors.As(err, &re) {
+		if errors.As(err, &re) && re != nil { // a typed-nil *ResultError carries no reason: General Failure below
 			r := failed(re.Reason, re.Message)
 			r.payload = payload // Check answers the denied values with its failure (§6.1.7)
 			return r
