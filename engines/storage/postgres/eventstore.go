@@ -5,6 +5,7 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
@@ -42,5 +43,36 @@ func (db *PostgresEventsStore) GetLatestEventByEventType(ctx context.Context, ev
 }
 
 func (db *PostgresEventsStore) GetLatestEvents(ctx context.Context, req storage.StorageListRequest[models.AlertLatestEvent]) (string, error) {
-	return db.querier.SelectAll(ctx, req.QueryParams, []GormExtraOps{}, req.ExhaustiveRun, req.ApplyFunc)
+	return db.querier.SelectAll(ctx, eventsQueryColumns(req.QueryParams), []GormExtraOps{}, req.ExhaustiveRun, req.ApplyFunc)
+}
+
+// eventColumns maps the API names of AlertLatestEvent (its json tags, used by
+// resources.AlertFilterableFields) to the columns of the events table.
+var eventColumns = map[string]string{
+	"seen_at": "last_seen",
+	"counter": "total_seen",
+}
+
+func eventColumn(field string) string {
+	if col, ok := eventColumns[field]; ok {
+		return col
+	}
+	return field
+}
+
+// eventsQueryColumns returns a copy of the query parameters whose filters and
+// sort use column names. A bookmark already holds column names, as it is built
+// from the translated parameters.
+func eventsQueryColumns(qp *resources.QueryParameters) *resources.QueryParameters {
+	if qp == nil {
+		return nil
+	}
+	out := *qp
+	out.Sort.SortField = eventColumn(qp.Sort.SortField)
+	out.Filters = make([]resources.FilterOption, len(qp.Filters))
+	for i, f := range qp.Filters {
+		f.Field = eventColumn(f.Field)
+		out.Filters[i] = f
+	}
+	return &out
 }

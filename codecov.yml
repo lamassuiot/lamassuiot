@@ -10,82 +10,102 @@ coverage:
       default: off
       core:
         target: auto
+        threshold: 1%
         flags:
         - core
       sdk:
         target: auto
+        threshold: 1%
         flags:
         - sdk
       shared-subsystems:
         target: auto
+        threshold: 1%
         flags:
         - shared-subsystems
       shared-aws:
         target: auto
+        threshold: 1%
         flags:
         - shared-aws
       shared-http:
         target: auto
+        threshold: 1%
         flags:
         - shared-http
       crypto-aws:
         target: auto
+        threshold: 1%
         flags:
         - crypto-aws
       crypto-filesystem:
         target: auto
+        threshold: 1%
         flags:
         - crypto-filesystem
       crypto-software:
         target: auto
+        threshold: 1%
         flags:
         - crypto-software
       crypto-vaultkv2:
         target: auto
+        threshold: 1%
         flags:
         - crypto-vaultkv2
       crypto-azure:
         target: auto
+        threshold: 1%
         flags:
         - crypto-azure
       fs-storage-localfs:
         target: auto
+        threshold: 1%
         flags:
         - fs-storage-localfs
       fs-storage-s3:
         target: auto
+        threshold: 1%
         flags:
         - fs-storage-s3
       crypto-pkcs11:
         target: auto
+        threshold: 1%
         flags:
         - crypto-pkcs11
       eventbus-amqp:
         target: auto
+        threshold: 1%
         flags:
         - eventbus-amqp
       eventbus-aws:
         target: auto
+        threshold: 1%
         flags:
         - eventbus-aws
       storage-postgres:
         target: auto
+        threshold: 1%
         flags:
         - storage-postgres
       connector-awsiot:
         target: auto
+        threshold: 1%
         flags:
         - connector-awsiot
       connector-authz:
         target: auto
+        threshold: 1%
         flags:
         - connector-authz
       monolithic:
         target: auto
+        threshold: 1%
         flags:
         - monolithic
       backend:
         target: auto
+        threshold: 1%
         flags:
         - backend-rest
         - backend-assemblers-ca
