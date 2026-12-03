@@ -164,7 +164,6 @@ func (cli *deviceManagerClient) DeleteDevice(ctx context.Context, input services
 
 func (cli *deviceManagerClient) CreateDeviceGroup(ctx context.Context, input services.CreateDeviceGroupInput) (*models.DeviceGroup, error) {
 	response, err := cli.post[map[string]any](ctx, "/v1/device-groups", resources.CreateDeviceGroupBody{
-		ID:          input.ID,
 		Name:        input.Name,
 		Description: input.Description,
 		ParentID:    input.ParentID,
