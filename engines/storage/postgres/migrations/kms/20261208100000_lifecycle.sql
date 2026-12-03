@@ -1,7 +1,7 @@
 -- KMIP C3: lifecycle states and the CA guard.
 --
 -- managed_objects.state only takes the KMIP 2.1 state names (§11.55). kms.key_in_use(ids) tells whether a CA still needs
--- a key: a CA certificate that is neither REVOKED nor EXPIRED, or ACTIVE CRL settings (the final CRL of the CA is not
+-- a key: a CA certificate that is neither REVOKED nor EXPIRED (a NULL status holds), or ACTIVE CRL settings (the final CRL of the CA is not
 -- issued yet), referencing any of ids. The KMS refuses to deactivate, revoke or destroy such a key.
 --
 -- The function is SECURITY DEFINER so that the KMS needs no privilege on the ca and va schemas: it runs with those of
@@ -35,7 +35,7 @@ BEGIN
 	IF to_regclass('ca.certificates') IS NOT NULL THEN
 		SELECT 'certificate ' || c.serial_number INTO holder
 		FROM ca.certificates c
-		WHERE c.is_ca IS TRUE AND c.key_id = ANY (ids) AND c.status NOT IN ('REVOKED', 'EXPIRED')
+		WHERE c.is_ca IS TRUE AND c.key_id = ANY (ids) AND COALESCE(c.status, '') NOT IN ('REVOKED', 'EXPIRED')
 		ORDER BY c.serial_number
 		LIMIT 1;
 		IF holder IS NOT NULL THEN

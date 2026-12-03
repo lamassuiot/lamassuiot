@@ -79,6 +79,9 @@ func TestKeyInUse(t *testing.T) {
 		require.NoError(t, con.Exec(`UPDATE ca.certificates SET status = ?`, status).Error)
 		assert.False(t, keyInUse(t, con, privateID, publicID).Valid, status)
 	}
+	// ca.certificates.status is nullable: a CA certificate without a status is not known to be retired, so it holds.
+	require.NoError(t, con.Exec(`UPDATE ca.certificates SET status = NULL`).Error)
+	assert.Equal(t, "certificate aa", keyInUse(t, con, privateID, publicID).String, "NULL status")
 	require.NoError(t, con.Exec(`UPDATE ca.certificates SET status = 'ACTIVE', is_ca = false`).Error)
 	assert.False(t, keyInUse(t, con, publicID).Valid, "a leaf certificate does not hold its key")
 
