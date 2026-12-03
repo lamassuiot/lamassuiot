@@ -201,7 +201,9 @@ func (cli *httpKMSClient) VerifySignature(ctx context.Context, input services.Ve
 		Message:     input.Message,
 		Signature:   input.Signature,
 		MessageType: input.MessageType,
-	}, map[int][]error{})
+	}, map[int][]error{
+		409: lifecycleErrors,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +211,7 @@ func (cli *httpKMSClient) VerifySignature(ctx context.Context, input services.Ve
 	return response, nil
 }
 
-// lifecycleErrors are the 409 answers of the lifecycle endpoints and of signing (C3).
+// lifecycleErrors are the 409 answers of the lifecycle endpoints, of signing and of verification (C3).
 var lifecycleErrors = []error{errs.ErrKeyWrongState, errs.ErrKeyDestroyed, errs.ErrKeyInUse, errs.ErrKeyStateChanged,
 	errs.ErrKeyUsageNotAllowed, errs.ErrKeyUsageLimitExceeded}
 

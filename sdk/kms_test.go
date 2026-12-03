@@ -130,6 +130,22 @@ func TestKMSSDKLifecycleErrors(t *testing.T) {
 	}
 }
 
+// Verify answers 409 when the key's state or usage does not allow it (a compromised key, C3).
+func TestKMSSDKVerifyLifecycleErrors(t *testing.T) {
+	for _, want := range []error{errs.ErrKeyWrongState, errs.ErrKeyDestroyed, errs.ErrKeyUsageNotAllowed} {
+		t.Run(want.Error(), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]string{"err": fmt.Errorf("%w: detail", want).Error()})
+			}))
+			defer server.Close()
+			_, err := NewHttpKMSClient(server.Client(), server.URL).VerifySignature(context.Background(), services.VerifySignInput{
+				Identifier: "k", Algorithm: "ECDSA_SHA_256", Message: []byte("m"), Signature: []byte("s"), MessageType: models.Raw})
+			require.ErrorIs(t, err, want)
+		})
+	}
+}
+
 func TestKMSSDKAddressesKeysNotObjects(t *testing.T) {
 	c := NewHttpKMSClient(http.DefaultClient, "http://127.0.0.1:1")
 	_, err := c.ActivateKey(context.Background(), services.KeyActionInput{ObjectID: "o"})
