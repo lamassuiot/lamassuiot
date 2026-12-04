@@ -76,13 +76,8 @@ func requireKMSReferencesConverted(db *gorm.DB) error {
 		if !exists {
 			continue // a KMS-only database, a fresh install, or a schema of 3.8 without that table yet
 		}
-		ok, err := referencesManagedObjects(db, ref.schema, ref.table)
-		if err != nil {
+		if err := requireManagedObjectReferences(db, ref.schema, ref.table, ref.migration); err != nil {
 			return err
-		}
-		if !ok {
-			return fmt.Errorf("%s.%s does not reference kms.managed_objects: the %s migration is not applied. Migrate the %s schema before starting the KMS",
-				ref.schema, ref.table, ref.migration, ref.schema)
 		}
 	}
 	return nil

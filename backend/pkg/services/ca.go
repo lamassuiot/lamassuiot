@@ -1515,7 +1515,7 @@ func (svc *CAServiceBackend) retireCAKey(ctx context.Context, ca *models.CACerti
 // retireKey destroys a key, deactivating it first unless it is already Pre-Active, Deactivated or Compromised (states
 // Destroy accepts).
 func retireKey(ctx context.Context, kms services.KMSService, key *models.Key) error {
-	target := services.KeyActionInput{Identifier: kmsKeyIdentifier(key)}
+	target := services.KeyActionInput{Identifier: key.ID}
 	switch key.State {
 	case kmip.StatePreActive.String(), kmip.StateDeactivated.String(), kmip.StateCompromised.String():
 	default:

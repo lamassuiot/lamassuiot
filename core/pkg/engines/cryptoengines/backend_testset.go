@@ -8,11 +8,9 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
-	"crypto/x509"
-	"encoding/hex"
-	"fmt"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,23 +37,10 @@ func SharedBackendTests() []BackendTest {
 	}
 }
 
-func publicKeyDigest(t *testing.T, pub crypto.PublicKey) string {
-	t.Helper()
-	der, err := x509.MarshalPKIXPublicKey(pub)
-	require.NoError(t, err)
-	digest := sha256.Sum256(der)
-	return hex.EncodeToString(digest[:])
-}
-
 // testObjectID returns a fresh random UUID v4, as the KMS assigns one to every object.
 func testObjectID(t *testing.T) string {
 	t.Helper()
-	b := make([]byte, 16)
-	_, err := rand.Read(b)
-	require.NoError(t, err)
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+	return uuid.NewString()
 }
 
 func generateSigner(t *testing.T, b Backend, alg kmip.CryptographicAlgorithm, length int) Signer {

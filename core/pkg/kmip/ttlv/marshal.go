@@ -22,9 +22,9 @@ var ErrMissingField = errors.New("missing field")
 // newer client's additions do not break decoding. Enumeration values the Specification does not name are rejected.
 
 var (
-	timeType  = reflect.TypeOf(time.Time{})
-	nodePtr   = reflect.TypeOf(&Node{})
-	byteSlice = reflect.TypeOf([]byte(nil))
+	timeType  = reflect.TypeFor[time.Time]()
+	nodePtr   = reflect.TypeFor[*Node]()
+	byteSlice = reflect.TypeFor[[]byte]()
 )
 
 type field struct {
@@ -36,7 +36,7 @@ type field struct {
 
 func fieldsOf(t reflect.Type) ([]field, error) {
 	var out []field
-	for i := 0; i < t.NumField(); i++ {
+	for i := range t.NumField() {
 		sf := t.Field(i)
 		spec, ok := sf.Tag.Lookup("ttlv")
 		if !ok || spec == "-" {
@@ -219,7 +219,7 @@ func encodeStruct(tag Tag, sv reflect.Value) (*Node, error) {
 			}
 			continue
 		case fv.Kind() == reflect.Slice && fv.Type() != byteSlice:
-			for i := 0; i < fv.Len(); i++ {
+			for i := range fv.Len() {
 				ev := fv.Index(i)
 				if ev.Type() == nodePtr {
 					if !ev.IsNil() {

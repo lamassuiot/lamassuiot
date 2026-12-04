@@ -32,11 +32,6 @@ func NewKMSCryptoSigner(ctx context.Context, kms models.Key, kmsSDK services.KMS
 	}
 }
 
-// kmsKeyIdentifier addresses a key by its id, which names a single key whatever the engines that hold its public key.
-func kmsKeyIdentifier(key *models.Key) string {
-	return key.ID
-}
-
 func (s *kmsCryptoSigner) Public() crypto.PublicKey {
 	b, err := base64.StdEncoding.DecodeString(s.key.PublicKey)
 	if err != nil {
@@ -115,7 +110,7 @@ func (s *kmsCryptoSigner) Sign(rand io.Reader, digest []byte, opts crypto.Signer
 	}
 
 	response, err := s.sdk.SignMessage(s.ctx, services.SignMessageInput{
-		Identifier:  kmsKeyIdentifier(&s.key),
+		Identifier:  s.key.ID,
 		Algorithm:   signAlg,
 		Message:     digest,
 		MessageType: models.Hashed,

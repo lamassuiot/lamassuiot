@@ -14,6 +14,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/sirupsen/logrus"
@@ -29,8 +30,8 @@ const (
 	attributeAlternativeName = "Alternative Name"
 	attributeObjectGroup     = "Object Group"
 
-	usageMaskPrivate = 0x1 | 0x1000 | 0x2000 // Sign | Certificate Sign | CRL Sign
-	usageMaskPublic  = 0x2                   // Verify
+	usageMaskPrivate = int(kmip.UsageSign | kmip.UsageCertificateSign | kmip.UsageCRLSign)
+	usageMaskPublic  = int(kmip.UsageVerify)
 )
 
 type PostgresKMSStore struct {
@@ -182,22 +183,29 @@ func insertObject(ctx context.Context, tx *sql.Tx, id, objectType string, engine
 	return err
 }
 
+func insertAttribute(ctx context.Context, tx *sql.Tx, objectID, name string, index int, value any) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO object_attributes (object_id, attribute_name, attribute_index, attribute_value)
+		VALUES ($1, $2, $3, $4::jsonb)`, objectID, name, index, string(encoded))
+	return err
+}
+
 func writeAttributes(ctx context.Context, tx *sql.Tx, objectID string, aliases, tags []string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM object_attributes WHERE object_id = $1 AND attribute_name IN ($2, $3)`,
 		objectID, attributeAlternativeName, attributeObjectGroup); err != nil {
 		return err
 	}
 	for i, alias := range aliases {
-		value, _ := json.Marshal(map[string]string{"value": alias, "type": "UninterpretedTextString"})
-		if _, err := tx.ExecContext(ctx, `INSERT INTO object_attributes (object_id, attribute_name, attribute_index, attribute_value)
-			VALUES ($1, $2, $3, $4::jsonb)`, objectID, attributeAlternativeName, i, string(value)); err != nil {
+		if err := insertAttribute(ctx, tx, objectID, attributeAlternativeName, i,
+			map[string]string{"value": alias, "type": "UninterpretedTextString"}); err != nil {
 			return err
 		}
 	}
 	for i, tag := range tags {
-		value, _ := json.Marshal(tag)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO object_attributes (object_id, attribute_name, attribute_index, attribute_value)
-			VALUES ($1, $2, $3, $4::jsonb)`, objectID, attributeObjectGroup, i, string(value)); err != nil {
+		if err := insertAttribute(ctx, tx, objectID, attributeObjectGroup, i, tag); err != nil {
 			return err
 		}
 	}

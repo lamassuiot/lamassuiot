@@ -142,11 +142,6 @@ func parsePKCS11ID(id string) (engineID, keyID, keyType string, err error) {
 	return engineID, keyID, keyType, nil
 }
 
-// Helper to build pkcs11 id format
-func buildPKCS11ID(engineID, keyID, keyType string) string {
-	return "pkcs11:token-id=" + engineID + ";id=" + keyID + ";type=" + keyType
-}
-
 func parseAlgorithm(inputAlgorithm string) (hash crypto.Hash, isRSA, isPSS bool, err error) {
 	switch inputAlgorithm {
 	case "RSASSA_PKCS1_V1_5_SHA_256":

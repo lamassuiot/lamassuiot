@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -301,7 +302,7 @@ func sharedAliasProblems(keys []kmsKey) []string {
 		}
 	}
 	var problems []string
-	for _, alias := range sortedMapKeys(owners) {
+	for _, alias := range slices.Sorted(maps.Keys(owners)) {
 		if len(owners[alias]) > 1 {
 			problems = append(problems, fmt.Sprintf("alias %q is shared by keys %s: give each key its own alias before upgrading",
 				alias, strings.Join(owners[alias], ", ")))
@@ -330,7 +331,7 @@ func nameGroups(keys []kmsKey) map[string][]kmsKey {
 func sharedNameProblems(keys []kmsKey) []string {
 	groups := nameGroups(keys)
 	var problems []string
-	for _, name := range sortedMapKeys(groups) {
+	for _, name := range slices.Sorted(maps.Keys(groups)) {
 		var people []string
 		for _, k := range groups[name] {
 			if !k.generated {
@@ -350,7 +351,7 @@ func sharedNameProblems(keys []kmsKey) []string {
 func renamedKeyWarnings(keys []kmsKey) []string {
 	groups := nameGroups(keys)
 	var warnings []string
-	for _, name := range sortedMapKeys(groups) {
+	for _, name := range slices.Sorted(maps.Keys(groups)) {
 		var people, machine []kmsKey
 		for _, k := range groups[name] {
 			if k.generated {
@@ -391,13 +392,4 @@ func pkcs11AliasWarnings(keys []kmsKey) []string {
 		}
 	}
 	return warnings
-}
-
-func sortedMapKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

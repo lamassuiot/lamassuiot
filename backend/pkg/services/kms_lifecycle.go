@@ -110,7 +110,7 @@ func (svc *KMSServiceBackend) actionTarget(ctx context.Context, in services.KeyA
 }
 
 // rowOf re-reads the key row the action touched.
-func (svc *KMSServiceBackend) rowOf(ctx context.Context, in services.KeyActionInput, objects []*models.ManagedObject) (*models.Key, error) {
+func (svc *KMSServiceBackend) rowOf(ctx context.Context, objects []*models.ManagedObject) (*models.Key, error) {
 	found, key, err := svc.kmsStorage.SelectExistsByObjectID(ctx, objects[0].ID)
 	if err != nil {
 		return nil, svc.internalError(ctx, err, "could not read key "+objects[0].ID)
@@ -169,7 +169,7 @@ func (svc *KMSServiceBackend) applyEvent(ctx context.Context, in services.KeyAct
 		return nil, svc.internalError(ctx, err, "could not change the state of key "+objects[0].ID)
 	}
 	lFunc.Infof("key %s is now %s", objects[0].ID, changes[0].Object.State)
-	return svc.rowOf(ctx, in, objects)
+	return svc.rowOf(ctx, objects)
 }
 
 func (svc *KMSServiceBackend) ActivateKey(ctx context.Context, input services.KeyActionInput) (*models.Key, error) {

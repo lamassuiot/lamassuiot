@@ -77,7 +77,6 @@ func isDestroyed(s kmip.State) bool {
 func Apply(o Object, ev Event, now time.Time) (Object, error) {
 	from := Effective(o, now)
 	out := o
-	out.Dates = o.Dates
 	var to kmip.State
 
 	switch ev.Kind {

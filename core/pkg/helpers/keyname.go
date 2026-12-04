@@ -14,8 +14,5 @@ func IsGeneratedKeyName(name string) bool {
 
 // SuffixKeyName disambiguates a generated name with the first 8 characters of the key's id: "name · 3f2a9c1e".
 func SuffixKeyName(name, id string) string {
-	if len(id) > 8 {
-		id = id[:8]
-	}
-	return name + " · " + id
+	return name + " · " + id[:min(len(id), 8)]
 }

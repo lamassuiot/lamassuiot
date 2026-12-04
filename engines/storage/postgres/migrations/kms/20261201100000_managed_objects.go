@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -127,7 +128,7 @@ func checkLegacyKeys(keys []legacyKey) error {
 			aliasOwners[a] = append(aliasOwners[a], k.String())
 		}
 	}
-	for _, alias := range sortedKeys(aliasOwners) {
+	for _, alias := range slices.Sorted(maps.Keys(aliasOwners)) {
 		if owners := aliasOwners[alias]; len(owners) > 1 {
 			return fmt.Errorf("alias %q is shared by keys %s: give each key its own alias before migrating (upgrade check K3)",
 				alias, strings.Join(owners, ", "))
@@ -258,7 +259,7 @@ func disambiguateNames(ctx context.Context, tx *sql.Tx, keys []legacyKey, certif
 		taken[k.name] = true
 	}
 
-	for _, name := range sortedKeys(groups) {
+	for _, name := range slices.Sorted(maps.Keys(groups)) {
 		group := groups[name]
 		if len(group) < 2 {
 			continue
@@ -301,15 +302,6 @@ func disambiguateNames(ctx context.Context, tx *sql.Tx, keys []legacyKey, certif
 		}
 	}
 	return nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 const createManagedObjects = `

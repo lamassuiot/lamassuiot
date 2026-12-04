@@ -9,6 +9,7 @@ package ttlv
 import (
 	"bytes"
 	"math/big"
+	"slices"
 	"time"
 )
 
@@ -64,15 +65,7 @@ func Equal(a, b *Node) bool {
 	if a.Tag != b.Tag || a.Type != b.Type || a.Symbol != b.Symbol || len(a.Children) != len(b.Children) {
 		return false
 	}
-	if !ValueEqual(a.Value, b.Value) {
-		return false
-	}
-	for i := range a.Children {
-		if !Equal(a.Children[i], b.Children[i]) {
-			return false
-		}
-	}
-	return true
+	return ValueEqual(a.Value, b.Value) && slices.EqualFunc(a.Children, b.Children, Equal)
 }
 
 // ValueEqual compares two canonical values (see Node).

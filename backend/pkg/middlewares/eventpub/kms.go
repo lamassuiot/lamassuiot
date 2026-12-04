@@ -183,9 +183,9 @@ func (mw KMSEventPublisher) VerifySignature(ctx context.Context, input services.
 	return mw.Next.VerifySignature(ctx, input)
 }
 
-// ActivateKey publishes the key after the change, whether REST or KMIP called.
-func (mw KMSEventPublisher) ActivateKey(ctx context.Context, input services.KeyActionInput) (output *models.Key, err error) {
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventActivateKMSKey)
+// publishKey runs a key lifecycle call and publishes the resulting key under the event type evt.
+func (mw KMSEventPublisher) publishKey(ctx context.Context, evt models.EventType, call func(context.Context) (*models.Key, error)) (output *models.Key, err error) {
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, evt)
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, "kms/unknown")
 
 	defer func() {
@@ -194,35 +194,28 @@ func (mw KMSEventPublisher) ActivateKey(ctx context.Context, input services.KeyA
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
-	return mw.Next.ActivateKey(ctx, input)
+	return call(ctx)
+}
+
+// ActivateKey publishes the key after the change, whether REST or KMIP called.
+func (mw KMSEventPublisher) ActivateKey(ctx context.Context, input services.KeyActionInput) (*models.Key, error) {
+	return mw.publishKey(ctx, models.EventActivateKMSKey, func(ctx context.Context) (*models.Key, error) {
+		return mw.Next.ActivateKey(ctx, input)
+	})
 }
 
 // RevokeKey publishes the key after the change, whether REST or KMIP called.
-func (mw KMSEventPublisher) RevokeKey(ctx context.Context, input services.RevokeKeyInput) (output *models.Key, err error) {
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventRevokeKMSKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, "kms/unknown")
-
-	defer func() {
-		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("kms/%s", output.ID))
-			mw.eventMWPub.PublishCloudEvent(ctx, output)
-		}
-	}()
-	return mw.Next.RevokeKey(ctx, input)
+func (mw KMSEventPublisher) RevokeKey(ctx context.Context, input services.RevokeKeyInput) (*models.Key, error) {
+	return mw.publishKey(ctx, models.EventRevokeKMSKey, func(ctx context.Context) (*models.Key, error) {
+		return mw.Next.RevokeKey(ctx, input)
+	})
 }
 
 // DestroyKey publishes the key after the change, whether REST or KMIP called.
-func (mw KMSEventPublisher) DestroyKey(ctx context.Context, input services.KeyActionInput) (output *models.Key, err error) {
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventDestroyKMSKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, "kms/unknown")
-
-	defer func() {
-		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("kms/%s", output.ID))
-			mw.eventMWPub.PublishCloudEvent(ctx, output)
-		}
-	}()
-	return mw.Next.DestroyKey(ctx, input)
+func (mw KMSEventPublisher) DestroyKey(ctx context.Context, input services.KeyActionInput) (*models.Key, error) {
+	return mw.publishKey(ctx, models.EventDestroyKMSKey, func(ctx context.Context) (*models.Key, error) {
+		return mw.Next.DestroyKey(ctx, input)
+	})
 }
 
 func (mw KMSEventPublisher) CheckKey(ctx context.Context, input services.CheckKeyInput) (output *services.CheckKeyOutput, err error) {
