@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/go-playground/validator/v10"
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	coreservices "github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/stretchr/testify/assert"
@@ -63,7 +62,7 @@ func TestCertificateSignerAfterPairCompletion(t *testing.T) {
 	require.NoError(t, err)
 
 	cert := &models.Certificate{KeyID: idOne, Certificate: (*models.X509Certificate)(&x509.Certificate{PublicKey: &key.PublicKey})}
-	signer := NewCertificateSigner(ctx, cert, kms, kmip.UsageCertificateSign)
+	signer := NewCertificateSigner(ctx, cert, kms)
 	sum := sha256.Sum256([]byte("tbs"))
 	signature, err := signer.Sign(rand.Reader, sum[:], crypto.SHA256)
 	require.NoError(t, err)

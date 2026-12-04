@@ -27,10 +27,6 @@ func TestKMSAuditRecordsLifecycleOperations(t *testing.T) {
 			_, err := s.DestroyKey(context.Background(), services.KeyActionInput{})
 			return err
 		},
-		"RestrictKey": func(s services.KMSService) error {
-			_, err := s.RestrictKey(context.Background(), services.RestrictKeyInput{})
-			return err
-		},
 		"CheckKey": func(s services.KMSService) error {
 			_, err := s.CheckKey(context.Background(), services.CheckKeyInput{})
 			return err

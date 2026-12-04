@@ -787,7 +787,7 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 		}
 	}
 
-	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService, kmip.UsageCertificateSign)
+	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService)
 	engine := x509engines.NewX509Engine(lFunc, svc.vaServerDomains, svc.kmsService)
 
 	var akid string
@@ -1572,7 +1572,7 @@ func (svc *CAServiceBackend) ReissueCA(ctx context.Context, input services.Reiss
 	if err != nil {
 		return nil, err
 	}
-	signer := NewKMSCryptoSigner(ctx, *subjectKey, svc.kmsService, kmip.UsageCertificateSign)
+	signer := NewKMSCryptoSigner(ctx, *subjectKey, svc.kmsService)
 
 	// Calculate validity duration from current certificate
 	currentCert := (*x509.Certificate)(ca.Certificate.Certificate)
@@ -1802,7 +1802,7 @@ func (svc *CAServiceBackend) signCertificate(ctx context.Context, input services
 	caCert := (*x509.Certificate)(ca.Certificate.Certificate)
 	csr := (*x509.CertificateRequest)(input.CertRequest)
 
-	caCertSigner := NewCertificateSigner(ctx, &ca.Certificate, svc.kmsService, kmip.UsageCertificateSign)
+	caCertSigner := NewCertificateSigner(ctx, &ca.Certificate, svc.kmsService)
 
 	var profile *models.IssuanceProfile
 
@@ -2364,7 +2364,7 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 		}
 	}
 
-	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService, kmip.UsageSign)
+	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService)
 
 	// Build CSR from Subject
 	subject := chelpers.SubjectToPkixName(input.Subject)

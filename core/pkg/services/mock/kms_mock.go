@@ -108,12 +108,6 @@ func (m *MockKMSService) DestroyKey(ctx context.Context, input services.KeyActio
 	return key, args.Error(1)
 }
 
-func (m *MockKMSService) RestrictKey(ctx context.Context, input services.RestrictKeyInput) (*models.Key, error) {
-	args := m.Called(ctx, input)
-	key, _ := args.Get(0).(*models.Key)
-	return key, args.Error(1)
-}
-
 func (m *MockKMSService) CheckKey(ctx context.Context, input services.CheckKeyInput) (*services.CheckKeyOutput, error) {
 	args := m.Called(ctx, input)
 	out, _ := args.Get(0).(*services.CheckKeyOutput)

@@ -25,7 +25,6 @@ func lifecycleRouter(svc services.KMSService) *gin.Engine {
 	r.POST("/keys/:id/deactivate", h.DeactivateKey)
 	r.POST("/keys/:id/revoke", h.RevokeKey)
 	r.POST("/keys/:id/destroy", h.DestroyKey)
-	r.POST("/keys/:id/restrict", h.RestrictKey)
 	r.GET("/keys/:id/attributes", h.GetKeyAttributes)
 	r.POST("/keys/:id/sign", h.SignMessage)
 	return r
@@ -54,10 +53,9 @@ func TestKMSLifecycleRoutesCallTheService(t *testing.T) {
 		"revoke": {"POST", "/keys/k/revoke", `{"reason":"KeyCompromise","compromise_occurrence_date":"2026-06-01T00:00:00Z"}`, "RevokeKey",
 			services.RevokeKeyInput{KeyActionInput: byKey, Reason: kmip.RevocationKeyCompromise, CompromiseOccurrenceDate: &when}, key},
 		"destroy":    {"POST", "/keys/k/destroy", "", "DestroyKey", byKey, key},
-		"restrict":   {"POST", "/keys/k/restrict", `{"keep":["CRLSign"]}`, "RestrictKey", services.RestrictKeyInput{KeyActionInput: byKey, Keep: kmip.UsageCRLSign}, key},
 		"attributes": {"GET", "/keys/k/attributes?name=State&name=Name", "", "GetKeyAttributes", services.GetKeyAttributesInput{KeyActionInput: byKey, Names: []string{"State", "Name"}}, &services.KeyAttributes{ID: "k"}},
-		"sign for a CRL": {"POST", "/keys/k/sign", `{"algorithm":"ECDSA_SHA_256","message":"bQ==","message_type":"raw","usage":"CRLSign"}`, "SignMessage",
-			services.SignMessageInput{Identifier: "k", Algorithm: "ECDSA_SHA_256", Message: []byte("m"), MessageType: models.Raw, Usage: kmip.UsageCRLSign}, &models.MessageSignature{}},
+		"sign": {"POST", "/keys/k/sign", `{"algorithm":"ECDSA_SHA_256","message":"bQ==","message_type":"raw"}`, "SignMessage",
+			services.SignMessageInput{Identifier: "k", Algorithm: "ECDSA_SHA_256", Message: []byte("m"), MessageType: models.Raw}, &models.MessageSignature{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			svc := new(svcmock.MockKMSService)
@@ -77,9 +75,6 @@ func TestKMSLifecycleRoutesRejectBadBodies(t *testing.T) {
 		"deactivate with a long message":      {"/keys/k/deactivate", `{"message":"` + long + `"}`},
 		"revoke without reason":               {"/keys/k/revoke", `{}`},
 		"revoke with a non-compromise reason": {"/keys/k/revoke", `{"reason":"Superseded"}`},
-		"restrict to nothing":                 {"/keys/k/restrict", `{"keep":[]}`},
-		"restrict to an unknown usage":        {"/keys/k/restrict", `{"keep":["Teleport"]}`},
-		"sign for a verification":             {"/keys/k/sign", `{"algorithm":"ECDSA_SHA_256","message":"bQ==","message_type":"raw","usage":"Verify"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			svc := new(svcmock.MockKMSService)

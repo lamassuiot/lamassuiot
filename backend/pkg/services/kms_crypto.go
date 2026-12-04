@@ -109,7 +109,7 @@ func (svc *KMSServiceBackend) SignMessage(ctx context.Context, input services.Si
 		return nil, err
 	}
 
-	if err := svc.guardSign(ctx, op.Key, input.Usage, len(input.Message)); err != nil {
+	if err := svc.guardSign(ctx, op.Key, len(input.Message)); err != nil {
 		return nil, err
 	}
 
@@ -151,7 +151,7 @@ func (svc *KMSServiceBackend) VerifySignature(ctx context.Context, input service
 		return nil, err
 	}
 
-	if err := svc.guard(ctx, op.Key.PublicKeyID, kmip.OpSignatureVerify, 0); err != nil {
+	if err := svc.guard(ctx, op.Key.PublicKeyID, kmip.OpSignatureVerify); err != nil {
 		return nil, err
 	}
 

@@ -56,7 +56,7 @@ func lifecycleError(err error) error {
 		return fmt.Errorf("%w: %w", errs.ErrKeyUsageNotAllowed, err)
 	case errors.Is(err, lifecycle.ErrUsageLimitExceeded):
 		return fmt.Errorf("%w: %w", errs.ErrKeyUsageLimitExceeded, err)
-	case errors.Is(err, lifecycle.ErrInvalidRevocation), errors.Is(err, lifecycle.ErrEmptyUsageMask):
+	case errors.Is(err, lifecycle.ErrInvalidRevocation):
 		return fmt.Errorf("%w: %w", errs.ErrValidateBadRequest, err)
 	}
 	return err
@@ -189,37 +189,4 @@ func (svc *KMSServiceBackend) RevokeKey(ctx context.Context, input services.Revo
 
 func (svc *KMSServiceBackend) DestroyKey(ctx context.Context, input services.KeyActionInput) (*models.Key, error) {
 	return svc.applyEvent(ctx, input, lifecycle.Event{Kind: lifecycle.EventDestroy})
-}
-
-func (svc *KMSServiceBackend) RestrictKey(ctx context.Context, input services.RestrictKeyInput) (*models.Key, error) {
-	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
-	if err := kmsValidator.Struct(input); err != nil {
-		return nil, fmt.Errorf("%w: %s", errs.ErrValidateBadRequest, err)
-	}
-	objects, err := svc.actionTarget(ctx, input.KeyActionInput)
-	if err != nil {
-		return nil, err
-	}
-	private := objects[0]
-	if private.ObjectType != kmip.PrivateKey.String() {
-		return nil, fmt.Errorf("%w: only the private key of a pair can be restricted", errs.ErrValidateBadRequest)
-	}
-	current, err := lifecycleObject(private)
-	if err != nil {
-		return nil, err
-	}
-	next, err := lifecycle.Narrow(current, input.Keep, time.Now().UTC())
-	if err != nil {
-		return nil, lifecycleError(err)
-	}
-	change := storage.StateChange{Object: withLifecycle(private, next), From: private.State}
-	if err := svc.kmsStorage.UpdateState(ctx, []storage.StateChange{change}, storage.UpdateStateOptions{}, nil); err != nil {
-		if errors.Is(err, errs.ErrKeyStateChanged) {
-			lFunc.Infof("could not restrict key %s: %s", private.ID, err)
-			return nil, err
-		}
-		return nil, svc.internalError(ctx, err, "could not restrict key "+private.ID)
-	}
-	lFunc.Infof("key %s restricted to %v", private.ID, kmip.UsageMask(change.Object.UsageMask).Names())
-	return svc.rowOf(ctx, input.KeyActionInput, objects[:1])
 }

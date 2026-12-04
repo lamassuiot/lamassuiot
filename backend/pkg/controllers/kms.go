@@ -340,18 +340,11 @@ func (r *kmsHttpRoutes) SignMessage(ctx *gin.Context) {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
 	}
-	usage, err := signingUsage(requestBody.Usage)
-	if err != nil {
-		ctx.JSON(400, gin.H{"err": err.Error()})
-		return
-	}
-
 	signature, err := r.svc.SignMessage(ctx.Request.Context(), services.SignMessageInput{
 		Identifier:  params.ID,
 		Algorithm:   requestBody.Algorithm,
 		Message:     requestBody.Message,
 		MessageType: requestBody.MessageType,
-		Usage:       usage,
 	})
 	if err != nil {
 		r.handleError(ctx, err)

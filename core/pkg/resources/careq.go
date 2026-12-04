@@ -129,8 +129,6 @@ type SignMessageBody struct {
 	Algorithm   string                 `json:"algorithm"`
 	Message     []byte                 `json:"message"`
 	MessageType models.SignMessageType `json:"message_type"`
-	// Usage is what the signature is for: Sign (default), CertificateSign or CRLSign (C3).
-	Usage string `json:"usage,omitempty"`
 }
 
 // DeactivateKeyBody deactivates a key: Reason is a non-compromise KMIP revocation reason, CessationOfOperation when empty.
@@ -144,11 +142,6 @@ type RevokeKeyBody struct {
 	Reason                   string     `json:"reason"`
 	Message                  string     `json:"message,omitempty"`
 	CompromiseOccurrenceDate *time.Time `json:"compromise_occurrence_date,omitempty"`
-}
-
-// RestrictKeyBody keeps only the listed usages (names of KMIP Cryptographic Usage Mask bits).
-type RestrictKeyBody struct {
-	Keep []string `json:"keep"`
 }
 
 type VerifySignBody struct {

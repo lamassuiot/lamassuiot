@@ -6,13 +6,11 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 )
 
-// signingPurposes are the usages a Sign may declare: a plain signature, a certificate or a CRL.
-const signingPurposes = kmip.UsageSign | kmip.UsageCertificateSign | kmip.UsageCRLSign
-
-// Allow is the usage guard: it reports whether op may run on o at now. purpose is the single usage bit the caller
-// declares for a Sign (Sign, CertificateSign or CRLSign); 0 means the operation's own (Sign for Sign, Verify for
-// Signature Verify). Operations the guard does not know are refused.
-func Allow(o Object, op kmip.Operation, purpose kmip.UsageMask, now time.Time) error {
+// Allow is the usage guard: it reports whether op may run on o at now. A Sign needs the Sign bit and a Signature Verify
+// the Verify bit, whatever is signed: the KMS sees a digest, not a certificate or a CRL, so CertificateSign and CRLSign
+// are attributes it keeps, not checks it makes (§4.17: they apply to Certify, which the KMS does not offer). Operations
+// the guard does not know are refused.
+func Allow(o Object, op kmip.Operation, now time.Time) error {
 	switch op {
 	case kmip.OpGetAttributes, kmip.OpGetAttributeList, kmip.OpCheck:
 		return nil
@@ -23,16 +21,10 @@ func Allow(o Object, op kmip.Operation, purpose kmip.UsageMask, now time.Time) e
 	}
 	switch op {
 	case kmip.OpSign:
-		if purpose == 0 {
-			purpose = kmip.UsageSign
-		}
-		if purpose&signingPurposes != purpose || purpose&(purpose-1) != 0 {
-			return ErrIncompatibleUsageMask
-		}
 		if s != kmip.StateActive {
 			return ErrWrongState
 		}
-		return requireMask(o, purpose)
+		return requireMask(o, kmip.UsageSign)
 	case kmip.OpSignatureVerify:
 		if s != kmip.StateActive && s != kmip.StateDeactivated { // Deactivated keeps Verify, Compromised loses it
 			return ErrWrongState
@@ -47,20 +39,6 @@ func requireMask(o Object, want kmip.UsageMask) error {
 		return ErrIncompatibleUsageMask
 	}
 	return nil
-}
-
-// Narrow returns o with its usage mask intersected with keep: usages can be removed, never added.
-func Narrow(o Object, keep kmip.UsageMask, now time.Time) (Object, error) {
-	if isDestroyed(Effective(o, now)) {
-		return o, ErrObjectDestroyed
-	}
-	if o.Mask&keep == 0 {
-		return o, ErrEmptyUsageMask
-	}
-	out := o
-	out.Mask = o.Mask & keep
-	out.Dates.LastChange = ptr(now)
-	return out, nil
 }
 
 // Consume takes n units from o's usage limits. An object without usage limits is returned unchanged.

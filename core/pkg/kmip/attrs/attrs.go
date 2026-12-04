@@ -43,7 +43,7 @@ var supported = []Rule{
 	server("ObjectType"),
 	client("CryptographicAlgorithm", false),
 	client("CryptographicLength", false),
-	client("CryptographicUsageMask", false), // narrowed by server policy only (C3 restrict)
+	client("CryptographicUsageMask", false), // set by the server when the key is created
 	server("State"),
 	multi(client("Name", true)),
 	multi(client("AlternativeName", true)),

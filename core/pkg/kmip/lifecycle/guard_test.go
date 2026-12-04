@@ -25,10 +25,10 @@ func TestAllowMatrix(t *testing.T) {
 	}
 	for _, s := range allStates {
 		t.Run(s.String(), func(t *testing.T) {
-			assertErr(t, signOK[s], Allow(object(s), kmip.OpSign, 0, now))
-			assertErr(t, verifyOK[s], Allow(publicObject(s), kmip.OpSignatureVerify, 0, now))
+			assertErr(t, signOK[s], Allow(object(s), kmip.OpSign, now))
+			assertErr(t, verifyOK[s], Allow(publicObject(s), kmip.OpSignatureVerify, now))
 			for _, op := range []kmip.Operation{kmip.OpGetAttributes, kmip.OpGetAttributeList, kmip.OpCheck} {
-				assert.NoError(t, Allow(object(s), op, 0, now), op.String())
+				assert.NoError(t, Allow(object(s), op, now), op.String())
 			}
 		})
 	}
@@ -44,38 +44,22 @@ func assertErr(t *testing.T, want, got error) {
 }
 
 func TestAllowRequiresMask(t *testing.T) {
-	assert.ErrorIs(t, Allow(publicObject(kmip.StateActive), kmip.OpSign, 0, now), ErrIncompatibleUsageMask)
-	assert.ErrorIs(t, Allow(object(kmip.StateActive), kmip.OpSignatureVerify, 0, now), ErrIncompatibleUsageMask)
+	assert.ErrorIs(t, Allow(publicObject(kmip.StateActive), kmip.OpSign, now), ErrIncompatibleUsageMask)
+	assert.ErrorIs(t, Allow(object(kmip.StateActive), kmip.OpSignatureVerify, now), ErrIncompatibleUsageMask)
 }
 
-func TestAllowPurpose(t *testing.T) {
+// Every signature needs the Sign bit and nothing else: the KMS sees a digest, not whether it is a certificate, a CRL
+// or a CSR. CertificateSign and CRLSign are attributes the KMS keeps, not checks it makes.
+func TestAllowSignNeedsTheSignBit(t *testing.T) {
 	o := object(kmip.StateActive)
-	o.Mask = kmip.UsageCRLSign
-	assert.NoError(t, Allow(o, kmip.OpSign, kmip.UsageCRLSign, now))
-	assert.ErrorIs(t, Allow(o, kmip.OpSign, kmip.UsageCertificateSign, now), ErrIncompatibleUsageMask)
-	assert.ErrorIs(t, Allow(o, kmip.OpSign, 0, now), ErrIncompatibleUsageMask, "the default purpose of Sign is Sign")
-	full := object(kmip.StateActive)
-	assert.ErrorIs(t, Allow(full, kmip.OpSign, kmip.UsageVerify, now), ErrIncompatibleUsageMask, "not a signing purpose")
-	assert.ErrorIs(t, Allow(full, kmip.OpSign, kmip.UsageSign|kmip.UsageCRLSign, now), ErrIncompatibleUsageMask, "one purpose at a time")
+	o.Mask = kmip.UsageSign
+	assert.NoError(t, Allow(o, kmip.OpSign, now))
+	o.Mask = kmip.UsageCertificateSign | kmip.UsageCRLSign
+	assert.ErrorIs(t, Allow(o, kmip.OpSign, now), ErrIncompatibleUsageMask)
 }
 
 func TestAllowUnknownOperationFailsClosed(t *testing.T) {
-	assert.ErrorIs(t, Allow(object(kmip.StateActive), kmip.OpRegister, 0, now), ErrWrongState)
-}
-
-func TestNarrowOnlyIntersects(t *testing.T) {
-	got, err := Narrow(object(kmip.StateActive), kmip.UsageCRLSign|kmip.UsageEncrypt, now)
-	require.NoError(t, err)
-	assert.Equal(t, kmip.UsageCRLSign, got.Mask)
-	assert.Equal(t, kmip.StateActive, got.State)
-	assert.Equal(t, now, *got.Dates.LastChange)
-}
-
-func TestNarrowToNothingFails(t *testing.T) {
-	_, err := Narrow(object(kmip.StateActive), kmip.UsageEncrypt, now)
-	assert.ErrorIs(t, err, ErrEmptyUsageMask)
-	_, err = Narrow(object(kmip.StateDestroyed), kmip.UsageCRLSign, now)
-	assert.ErrorIs(t, err, ErrObjectDestroyed)
+	assert.ErrorIs(t, Allow(object(kmip.StateActive), kmip.OpRegister, now), ErrWrongState)
 }
 
 func TestConsume(t *testing.T) {

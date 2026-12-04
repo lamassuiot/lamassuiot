@@ -225,20 +225,6 @@ func (mw KMSEventPublisher) DestroyKey(ctx context.Context, input services.KeyAc
 	return mw.Next.DestroyKey(ctx, input)
 }
 
-// RestrictKey publishes the key after the change, whether REST or KMIP called.
-func (mw KMSEventPublisher) RestrictKey(ctx context.Context, input services.RestrictKeyInput) (output *models.Key, err error) {
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventRestrictKMSKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, "kms/unknown")
-
-	defer func() {
-		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("kms/%s", output.ID))
-			mw.eventMWPub.PublishCloudEvent(ctx, output)
-		}
-	}()
-	return mw.Next.RestrictKey(ctx, input)
-}
-
 func (mw KMSEventPublisher) CheckKey(ctx context.Context, input services.CheckKeyInput) (output *services.CheckKeyOutput, err error) {
 	return mw.Next.CheckKey(ctx, input)
 }

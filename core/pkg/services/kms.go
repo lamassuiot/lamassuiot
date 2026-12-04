@@ -31,8 +31,6 @@ type KMSService interface {
 	ActivateKey(ctx context.Context, input KeyActionInput) (*models.Key, error)
 	RevokeKey(ctx context.Context, input RevokeKeyInput) (*models.Key, error)
 	DestroyKey(ctx context.Context, input KeyActionInput) (*models.Key, error)
-	// RestrictKey narrows the usage mask of a key's private object: usages are removed, never added.
-	RestrictKey(ctx context.Context, input RestrictKeyInput) (*models.Key, error)
 	// CheckKey answers a KMIP Check (§6.1.7). On denial it returns the denied values and errs.ErrKeyUsageNotAllowed or
 	// errs.ErrKeyUsageLimitExceeded.
 	CheckKey(ctx context.Context, input CheckKeyInput) (*CheckKeyOutput, error)
@@ -77,9 +75,6 @@ type SignMessageInput struct {
 	Algorithm   string                 `validate:"required"`
 	Message     []byte                 `validate:"required"`
 	MessageType models.SignMessageType `validate:"required"`
-	// Usage is what the signature is for: kmip.UsageSign (the default when zero), kmip.UsageCertificateSign or
-	// kmip.UsageCRLSign. The key's usage mask must allow it.
-	Usage kmip.UsageMask
 }
 
 type VerifySignInput struct {
@@ -137,12 +132,6 @@ type RevokeKeyInput struct {
 	Reason                   kmip.RevocationReasonCode `validate:"required"`
 	Message                  string
 	CompromiseOccurrenceDate *time.Time
-}
-
-// RestrictKeyInput keeps only the Keep usages of the key's private object: its mask becomes mask & Keep.
-type RestrictKeyInput struct {
-	KeyActionInput
-	Keep kmip.UsageMask `validate:"required"`
 }
 
 // CheckKeyInput asks whether the object could be used for UsageMask and UsageLimitsCount units (zero / nil: not asked).

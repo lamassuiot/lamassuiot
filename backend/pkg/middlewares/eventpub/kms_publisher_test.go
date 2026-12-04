@@ -89,18 +89,6 @@ func TestKMSEventPublisher(t *testing.T) {
 			},
 		},
 		{
-			name: "RestrictKey with errors - Not fire event",
-			test: func(t *testing.T) {
-				kmsWithErrors(t, "RestrictKey", services.RestrictKeyInput{}, models.EventRestrictKMSKey, &models.Key{})
-			},
-		},
-		{
-			name: "RestrictKey without errors - fire event",
-			test: func(t *testing.T) {
-				kmsWithoutErrors(t, "RestrictKey", services.RestrictKeyInput{}, models.EventRestrictKMSKey, &models.Key{ID: "k"})
-			},
-		},
-		{
 			name: "SignMessage with errors - Not fire event",
 			test: func(t *testing.T) {
 				kmsWithErrors(t, "SignMessage", services.SignMessageInput{}, models.EventSignMessageKMSKey, &models.MessageSignature{})

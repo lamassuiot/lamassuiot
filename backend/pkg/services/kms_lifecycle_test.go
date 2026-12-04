@@ -126,7 +126,7 @@ func TestDestroyEngineErrorKeepsState(t *testing.T) {
 	assert.Nil(t, priv.DestroyDate)
 }
 
-// Review Focus 4 (D1): every revoke and destroy pass the CA guard; restricting does not.
+// Review Focus 4 (D1): every revoke and destroy pass the CA guard.
 func TestRevokeCompromiseRefusedInUse(t *testing.T) {
 	svc, repo, _, key := lifecycleKMS(t)
 	repo.inUse[key.PublicKeyID] = "certificate aa"
@@ -142,40 +142,6 @@ func TestDeactivateRefusedInUse(t *testing.T) {
 	assert.ErrorIs(t, err, errs.ErrKeyInUse)
 	_, priv, _ := repo.SelectObject(ctx, key.ID)
 	assert.Equal(t, "Active", priv.State)
-}
-
-func TestRestrictAllowedInUse(t *testing.T) {
-	svc, repo, _, key := lifecycleKMS(t)
-	repo.inUse[key.ID] = "certificate aa"
-	got, err := svc.RestrictKey(ctx, services.RestrictKeyInput{KeyActionInput: byKey(key.ID), Keep: kmip.UsageCRLSign})
-	require.NoError(t, err)
-	assert.Equal(t, int(kmip.UsageCRLSign), got.CryptographicUsageMask)
-	assert.Equal(t, "Active", got.State)
-}
-
-func TestRestrictPairKeepsPublicVerify(t *testing.T) {
-	svc, repo, _, key := lifecycleKMS(t)
-	_, err := svc.RestrictKey(ctx, services.RestrictKeyInput{KeyActionInput: byKey(key.ID), Keep: kmip.UsageCRLSign})
-	require.NoError(t, err)
-	_, pub, _ := repo.SelectObject(ctx, key.PublicKeyID)
-	assert.Equal(t, int(kmip.UsageVerify), pub.UsageMask)
-}
-
-func TestRestrictCannotWiden(t *testing.T) {
-	svc, repo, _, key := lifecycleKMS(t)
-	_, err := svc.RestrictKey(ctx, services.RestrictKeyInput{KeyActionInput: byKey(key.ID), Keep: kmip.UsageEncrypt})
-	assert.ErrorIs(t, err, errs.ErrValidateBadRequest)
-	_, priv, _ := repo.SelectObject(ctx, key.ID)
-	assert.Equal(t, 12289, priv.UsageMask)
-}
-
-func TestRestrictPublicOnlyIsBadRequest(t *testing.T) {
-	svc, repo, _, key := lifecycleKMS(t)
-	repo.add(&models.Key{ID: idTwo, Algorithm: "ECDSA", Size: 256})
-	_, err := svc.RestrictKey(ctx, services.RestrictKeyInput{KeyActionInput: byKey(idTwo), Keep: kmip.UsageVerify})
-	assert.ErrorIs(t, err, errs.ErrValidateBadRequest)
-	_, err = svc.RestrictKey(ctx, services.RestrictKeyInput{KeyActionInput: services.KeyActionInput{ObjectID: key.PublicKeyID}, Keep: kmip.UsageVerify})
-	assert.ErrorIs(t, err, errs.ErrValidateBadRequest)
 }
 
 // Review Focus 5: KMIP names one object; Destroy of the public half never reaches the engine.
@@ -297,9 +263,9 @@ func TestLifecycleErrorsDoNotCarryEngineOrStorageText(t *testing.T) {
 	assert.NotContains(t, err.Error(), "DeleteKey is not supported", "engine text")
 
 	repo.updateErr = errors.New(secret)
-	_, err = svc.RestrictKey(ctx, services.RestrictKeyInput{KeyActionInput: byKey(key.ID), Keep: kmip.UsageCRLSign})
+	_, err = svc.RevokeKey(ctx, compromised(byKey(key.ID)))
 	require.Error(t, err)
-	assert.NotContains(t, err.Error(), secret, "restrict")
+	assert.NotContains(t, err.Error(), secret, "revoke")
 	_, err = svc.ActivateKey(ctx, byKey(key.ID))
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), secret, "state change")

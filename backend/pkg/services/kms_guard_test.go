@@ -1,6 +1,9 @@
 package services
 
 import (
+	"crypto"
+	"crypto/rand"
+	"crypto/sha256"
 	"testing"
 	"time"
 
@@ -12,9 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func sign(svc services.KMSService, key *models.Key, usage kmip.UsageMask) error {
+func sign(svc services.KMSService, key *models.Key) error {
 	_, err := svc.SignMessage(ctx, services.SignMessageInput{Identifier: key.ID, Algorithm: "ECDSA_SHA_256",
-		Message: []byte("lamassu"), MessageType: models.Raw, Usage: usage})
+		Message: []byte("lamassu"), MessageType: models.Raw})
 	return err
 }
 
@@ -26,29 +29,28 @@ func verify(svc services.KMSService, key *models.Key) error {
 
 func TestSignRefusedWhenDeactivated(t *testing.T) {
 	svc, _, engine, key := lifecycleKMS(t)
-	require.NoError(t, sign(svc, key, 0))
+	require.NoError(t, sign(svc, key))
 	_, err := svc.RevokeKey(ctx, cessation(key.ID))
 	require.NoError(t, err)
 	engine.calls = nil
 
-	assert.ErrorIs(t, sign(svc, key, 0), errs.ErrKeyWrongState)
+	assert.ErrorIs(t, sign(svc, key), errs.ErrKeyWrongState)
 	assert.Empty(t, engine.calls, "the guard runs before the engine")
 }
 
-// D1: a key restricted to CRLSign still signs CRLs and nothing else.
-func TestSignRestrictedKeyOnlyCRLSign(t *testing.T) {
-	svc, _, _, key := lifecycleKMS(t)
-	_, err := svc.RestrictKey(ctx, services.RestrictKeyInput{KeyActionInput: byKey(key.ID), Keep: kmip.UsageCRLSign})
-	require.NoError(t, err)
+// The CA signs certificates, CRLs, CSRs and OCSP responses through the same signer: each needs the Sign bit only, so a
+// key whose mask has Sign signs them all, and one without it signs none, whatever its CertificateSign and CRLSign bits.
+func TestCASignerNeedsTheSignBitOnly(t *testing.T) {
+	svc, repo, _, key := lifecycleKMS(t)
+	digest := sha256.Sum256([]byte("tbs"))
 
-	assert.NoError(t, sign(svc, key, kmip.UsageCRLSign))
-	assert.ErrorIs(t, sign(svc, key, kmip.UsageCertificateSign), errs.ErrKeyUsageNotAllowed)
-	assert.ErrorIs(t, sign(svc, key, 0), errs.ErrKeyUsageNotAllowed)
-}
+	repo.object(key.ID).UsageMask = int(kmip.UsageSign)
+	_, err := NewKMSCryptoSigner(ctx, *key, svc).Sign(rand.Reader, digest[:], crypto.SHA256)
+	assert.NoError(t, err)
 
-func TestSignRejectsAPurposeThatIsNotSigning(t *testing.T) {
-	svc, _, _, key := lifecycleKMS(t)
-	assert.ErrorIs(t, sign(svc, key, kmip.UsageVerify), errs.ErrKeyUsageNotAllowed)
+	repo.object(key.ID).UsageMask = int(kmip.UsageCertificateSign | kmip.UsageCRLSign)
+	_, err = NewKMSCryptoSigner(ctx, *key, svc).Sign(rand.Reader, digest[:], crypto.SHA256)
+	assert.ErrorIs(t, err, errs.ErrKeyUsageNotAllowed)
 }
 
 // Review Focus 3: a Deactivation Date that has passed stops signing, keeps verifying, and the stored state stays Active.
@@ -58,7 +60,7 @@ func TestSignRefusedAfterDeactivationDate(t *testing.T) {
 	repo.object(key.ID).DeactivationDate = &past
 	repo.object(key.PublicKeyID).DeactivationDate = &past
 
-	assert.ErrorIs(t, sign(svc, key, 0), errs.ErrKeyWrongState)
+	assert.ErrorIs(t, sign(svc, key), errs.ErrKeyWrongState)
 	assert.NoError(t, verify(svc, key))
 	assert.Equal(t, "Active", repo.object(key.ID).State)
 
@@ -85,21 +87,21 @@ func TestSignConsumesUsageLimit(t *testing.T) {
 	svc, repo, _, key := lifecycleKMS(t)
 	repo.object(key.ID).UsageLimits = &kmip.UsageLimits{Total: 1, Count: 1, Unit: kmip.UnitObject}
 
-	require.NoError(t, sign(svc, key, 0))
-	assert.ErrorIs(t, sign(svc, key, 0), errs.ErrKeyUsageLimitExceeded)
+	require.NoError(t, sign(svc, key))
+	assert.ErrorIs(t, sign(svc, key), errs.ErrKeyUsageLimitExceeded)
 	assert.EqualValues(t, 0, repo.object(key.ID).UsageLimits.Count)
 }
 
 func TestSignConsumesBytesOfTheMessage(t *testing.T) {
 	svc, repo, _, key := lifecycleKMS(t)
 	repo.object(key.ID).UsageLimits = &kmip.UsageLimits{Total: 10, Count: 10, Unit: kmip.UnitByte}
-	require.NoError(t, sign(svc, key, 0))
+	require.NoError(t, sign(svc, key))
 	assert.EqualValues(t, 10-len("lamassu"), repo.object(key.ID).UsageLimits.Count)
 }
 
 func TestSignWithoutLimitsTakesNoLock(t *testing.T) {
 	svc, repo, _, key := lifecycleKMS(t)
-	require.NoError(t, sign(svc, key, 0))
+	require.NoError(t, sign(svc, key))
 	assert.Zero(t, repo.consumeCalls)
 }
 

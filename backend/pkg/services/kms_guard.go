@@ -12,7 +12,7 @@ import (
 )
 
 // guardObject reads the object and runs the usage guard on it.
-func (svc *KMSServiceBackend) guardObject(ctx context.Context, objectID string, op kmip.Operation, purpose kmip.UsageMask) (*models.ManagedObject, error) {
+func (svc *KMSServiceBackend) guardObject(ctx context.Context, objectID string, op kmip.Operation) (*models.ManagedObject, error) {
 	found, o, err := svc.kmsStorage.SelectObject(ctx, objectID)
 	if err != nil {
 		return nil, svc.internalError(ctx, err, "could not read key "+objectID)
@@ -24,21 +24,21 @@ func (svc *KMSServiceBackend) guardObject(ctx context.Context, objectID string, 
 	if err != nil {
 		return nil, err
 	}
-	if err := lifecycle.Allow(lo, op, purpose, time.Now()); err != nil {
+	if err := lifecycle.Allow(lo, op, time.Now()); err != nil {
 		return nil, lifecycleError(err)
 	}
 	return o, nil
 }
 
-func (svc *KMSServiceBackend) guard(ctx context.Context, objectID string, op kmip.Operation, purpose kmip.UsageMask) error {
-	_, err := svc.guardObject(ctx, objectID, op, purpose)
+func (svc *KMSServiceBackend) guard(ctx context.Context, objectID string, op kmip.Operation) error {
+	_, err := svc.guardObject(ctx, objectID, op)
 	return err
 }
 
 // guardSign runs the guard for a Sign by the key's private object, then consumes its usage limits, if it has any,
 // before the engine signs (D6): a limit is never exceeded, and a failed signature does not give the unit back.
-func (svc *KMSServiceBackend) guardSign(ctx context.Context, key *models.Key, purpose kmip.UsageMask, messageLen int) error {
-	o, err := svc.guardObject(ctx, key.ID, kmip.OpSign, purpose)
+func (svc *KMSServiceBackend) guardSign(ctx context.Context, key *models.Key, messageLen int) error {
+	o, err := svc.guardObject(ctx, key.ID, kmip.OpSign)
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func (svc *KMSServiceBackend) guardSign(ctx context.Context, key *models.Key, pu
 		if err != nil {
 			return nil, err
 		}
-		if err := lifecycle.Allow(lo, kmip.OpSign, purpose, time.Now()); err != nil {
+		if err := lifecycle.Allow(lo, kmip.OpSign, time.Now()); err != nil {
 			return nil, lifecycleError(err)
 		}
 		units := int64(1)

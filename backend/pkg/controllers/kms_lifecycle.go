@@ -107,38 +107,10 @@ func (r *kmsHttpRoutes) RevokeKey(ctx *gin.Context) {
 	})
 }
 
-// RestrictKey keeps only the listed usages of the key.
-func (r *kmsHttpRoutes) RestrictKey(ctx *gin.Context) {
-	var body resources.RestrictKeyBody
-	if !bindOptionalJSON(ctx, &body) {
-		return
-	}
-	keep, err := kmip.ParseUsageMask(body.Keep)
-	if err != nil || keep == 0 {
-		badRequest(ctx, "keep must list at least one known usage")
-		return
-	}
-	r.keyResponse(ctx, func(in services.KeyActionInput) (any, error) {
-		return r.svc.RestrictKey(ctx.Request.Context(), services.RestrictKeyInput{KeyActionInput: in, Keep: keep})
-	})
-}
-
 // GetKeyAttributes returns the KMIP attributes of the key, all of them or those named by repeated ?name=.
 func (r *kmsHttpRoutes) GetKeyAttributes(ctx *gin.Context) {
 	names := ctx.QueryArray("name")
 	r.keyResponse(ctx, func(in services.KeyActionInput) (any, error) {
 		return r.svc.GetKeyAttributes(ctx.Request.Context(), services.GetKeyAttributesInput{KeyActionInput: in, Names: names})
 	})
-}
-
-// signingUsage parses the purpose of a signature: Sign when empty.
-func signingUsage(name string) (kmip.UsageMask, error) {
-	if name == "" {
-		return 0, nil
-	}
-	u, err := kmip.ParseUsageMask([]string{name})
-	if err != nil || (u != kmip.UsageSign && u != kmip.UsageCertificateSign && u != kmip.UsageCRLSign) {
-		return 0, fmt.Errorf("%w: usage must be Sign, CertificateSign or CRLSign", errs.ErrValidateBadRequest)
-	}
-	return u, nil
 }

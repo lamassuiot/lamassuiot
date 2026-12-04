@@ -20,8 +20,6 @@ var (
 	ErrUsageLimitExceeded = errors.New("usage limit exceeded")
 	// ErrInvalidRevocation: a Revoke without reason, or with a compromise date and a non-compromise reason (§6.1.44).
 	ErrInvalidRevocation = errors.New("invalid revocation")
-	// ErrEmptyUsageMask: narrowing would leave the object without any usage; deactivate it instead.
-	ErrEmptyUsageMask = errors.New("the usage mask would be empty")
 )
 
 // Dates are the lifecycle date attributes of an object (§4); nil = not set.

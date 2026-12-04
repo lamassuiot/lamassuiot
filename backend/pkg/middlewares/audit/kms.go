@@ -134,14 +134,6 @@ func (mw KMSAuditEventPublisher) DestroyKey(ctx context.Context, input services.
 	return mw.next.DestroyKey(ctx, input)
 }
 
-func (mw KMSAuditEventPublisher) RestrictKey(ctx context.Context, input services.RestrictKeyInput) (output *models.Key, err error) {
-	defer func() {
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventRestrictKMSKey, input, err, output)
-	}()
-
-	return mw.next.RestrictKey(ctx, input)
-}
-
 func (mw KMSAuditEventPublisher) CheckKey(ctx context.Context, input services.CheckKeyInput) (output *services.CheckKeyOutput, err error) {
 	defer func() {
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCheckKMSKey, input, err, output)

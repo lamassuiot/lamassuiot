@@ -17,7 +17,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/x509engines"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
@@ -190,7 +189,7 @@ func TestCreateRootCA(t *testing.T) {
 				t.Fatalf("unexpected error: %s", err)
 			}
 
-			caSigner := beservice.NewKMSCryptoSigner(ctx, *key, kms, kmip.UsageCertificateSign)
+			caSigner := beservice.NewKMSCryptoSigner(ctx, *key, kms)
 
 			cert, err := x509Engine.CreateRootCA(ctx, caSigner, key.Digest, testIssuerCAID, tc.subject, models.Validity{
 				Type: models.Time,
@@ -329,7 +328,7 @@ func TestRootCAExtendedKeyUsage(t *testing.T) {
 				t.Fatalf("unexpected error creating key: %s", err)
 			}
 
-			caSigner := beservice.NewKMSCryptoSigner(ctx, *key, kms, kmip.UsageCertificateSign)
+			caSigner := beservice.NewKMSCryptoSigner(ctx, *key, kms)
 
 			// Create profile with Extended Key Usages based on test case
 			profile := models.IssuanceProfile{
@@ -416,7 +415,7 @@ func TestCreateSubordinateCA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
-	caSignerRSA := beservice.NewKMSCryptoSigner(ctx, *keyRSA, kmsSvc, kmip.UsageCertificateSign)
+	caSignerRSA := beservice.NewKMSCryptoSigner(ctx, *keyRSA, kmsSvc)
 	rootCaCertRSA, err := x509Engine.CreateRootCA(ctx, caSignerRSA, keyRSA.Digest, testIssuerCAID, subject, models.Validity{
 		Type: models.Time,
 		Time: caExpirationTime,
@@ -437,7 +436,7 @@ func TestCreateSubordinateCA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
-	caSignerEC := beservice.NewKMSCryptoSigner(ctx, *keyEC, kmsSvc, kmip.UsageCertificateSign)
+	caSignerEC := beservice.NewKMSCryptoSigner(ctx, *keyEC, kmsSvc)
 	rootCaCertEC, err := x509Engine.CreateRootCA(ctx, caSignerEC, keyEC.Digest, testIssuerCAID, subject, models.Validity{
 		Type: models.Time,
 		Time: caExpirationTime,
@@ -539,7 +538,7 @@ func TestCreateSubordinateCA(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error in key gen: %s", err)
 			}
-			subCASigner := beservice.NewKMSCryptoSigner(ctx, *subCAKey, kmsSvc, kmip.UsageSign)
+			subCASigner := beservice.NewKMSCryptoSigner(ctx, *subCAKey, kmsSvc)
 
 			subCACSR, err := x509Engine.GenerateCertificateRequest(ctx, subCASigner, tc.subject)
 			if err != nil {
@@ -588,7 +587,7 @@ func TestSignCertificateRequest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
-	caSignerRSA := beservice.NewKMSCryptoSigner(ctx, *keyRSA, kmsSvc, kmip.UsageCertificateSign)
+	caSignerRSA := beservice.NewKMSCryptoSigner(ctx, *keyRSA, kmsSvc)
 
 	caCertificateRSA, err := x509Engine.CreateRootCA(ctx, caSignerRSA, keyRSA.Digest, testIssuerCAID, subject, models.Validity{
 		Type: models.Time,
@@ -610,7 +609,7 @@ func TestSignCertificateRequest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
-	caSignerEC := beservice.NewKMSCryptoSigner(ctx, *keyEC, kmsSvc, kmip.UsageCertificateSign)
+	caSignerEC := beservice.NewKMSCryptoSigner(ctx, *keyEC, kmsSvc)
 
 	caCertificateEC, err := x509Engine.CreateRootCA(ctx, caSignerEC, keyEC.Digest, testIssuerCAID, subject, models.Validity{
 		Type: models.Time,

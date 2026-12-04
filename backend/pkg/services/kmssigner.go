@@ -11,27 +11,24 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/sirupsen/logrus"
 )
 
 type kmsCryptoSigner struct {
-	sdk   services.KMSService
-	key   models.Key
-	ctx   context.Context
-	usage kmip.UsageMask
+	sdk services.KMSService
+	key models.Key
+	ctx context.Context
 }
 
-// NewKMSCryptoSigner signs with a KMS key for usage: kmip.UsageCertificateSign for certificates, kmip.UsageCRLSign for
-// CRLs, kmip.UsageSign for anything else (CSRs, OCSP responses). The key's usage mask must allow it (C3).
-func NewKMSCryptoSigner(ctx context.Context, kms models.Key, kmsSDK services.KMSService, usage kmip.UsageMask) crypto.Signer {
+// NewKMSCryptoSigner signs with a KMS key. Certificates, CRLs, CSRs and OCSP responses are all signatures: the key's
+// usage mask must have Sign (C3); what may be signed with a CA key is the CA's decision, not the KMS's.
+func NewKMSCryptoSigner(ctx context.Context, kms models.Key, kmsSDK services.KMSService) crypto.Signer {
 	return &kmsCryptoSigner{
-		ctx:   ctx,
-		sdk:   kmsSDK,
-		key:   kms,
-		usage: usage,
+		ctx: ctx,
+		sdk: kmsSDK,
+		key: kms,
 	}
 }
 
@@ -122,7 +119,6 @@ func (s *kmsCryptoSigner) Sign(rand io.Reader, digest []byte, opts crypto.Signer
 		Algorithm:   signAlg,
 		Message:     digest,
 		MessageType: models.Hashed,
-		Usage:       s.usage,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("KMS sign operation failed: %w", err)

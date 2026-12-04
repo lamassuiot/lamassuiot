@@ -82,19 +82,14 @@ func TestKMSSDKLifecycle(t *testing.T) {
 			_, err := c.DestroyKey(context.Background(), services.KeyActionInput{Identifier: "k"})
 			return err
 		}},
-		"restrict": {"POST /v1/keys/k/restrict", `{"keep":["CRLSign"]}`, func(c services.KMSService) error {
-			_, err := c.RestrictKey(context.Background(), services.RestrictKeyInput{KeyActionInput: services.KeyActionInput{Identifier: "k"},
-				Keep: kmip.UsageCRLSign})
-			return err
-		}},
 		"attributes": {"GET /v1/keys/k/attributes?name=State&name=Name", "", func(c services.KMSService) error {
 			_, err := c.GetKeyAttributes(context.Background(), services.GetKeyAttributesInput{KeyActionInput: services.KeyActionInput{Identifier: "k"},
 				Names: []string{"State", "Name"}})
 			return err
 		}},
-		"sign for a CRL": {"POST /v1/keys/k/sign", `{"algorithm":"ECDSA_SHA_256","message":"bQ==","message_type":"raw","usage":"CRLSign"}`, func(c services.KMSService) error {
+		"sign": {"POST /v1/keys/k/sign", `{"algorithm":"ECDSA_SHA_256","message":"bQ==","message_type":"raw"}`, func(c services.KMSService) error {
 			_, err := c.SignMessage(context.Background(), services.SignMessageInput{Identifier: "k", Algorithm: "ECDSA_SHA_256",
-				Message: []byte("m"), MessageType: models.Raw, Usage: kmip.UsageCRLSign})
+				Message: []byte("m"), MessageType: models.Raw})
 			return err
 		}},
 	} {

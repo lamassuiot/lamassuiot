@@ -13,7 +13,6 @@ import (
 
 	backendservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/stretchr/testify/require"
@@ -23,7 +22,7 @@ import (
 func signWith(t *testing.T, cert *models.Certificate) ([]byte, []byte, error) {
 	t.Helper()
 	digest := sha256.Sum256([]byte("message signed by the CA"))
-	signer := backendservices.NewCertificateSigner(context.Background(), cert, serverTest.KMS.Service, kmip.UsageCertificateSign)
+	signer := backendservices.NewCertificateSigner(context.Background(), cert, serverTest.KMS.Service)
 	signature, err := signer.Sign(rand.Reader, digest[:], crypto.SHA256)
 	return digest[:], signature, err
 }

@@ -38,7 +38,6 @@ const (
 	EventActivateKMSKey        EventType = "kms.activate"
 	EventRevokeKMSKey          EventType = "kms.revoke"
 	EventDestroyKMSKey         EventType = "kms.destroy"
-	EventRestrictKMSKey        EventType = "kms.usage.restrict"
 	EventCheckKMSKey           EventType = "kms.check"
 	EventSignMessageKMSKey     EventType = "kms.sign"
 	EventVerifySignatureKMSKey EventType = "kms.verify"

@@ -73,7 +73,6 @@ func registerKMSRoutes(parentRouterGroup *gin.RouterGroup, svc services.KMSServi
 	rv1.PUT("/keys/:id/metadata", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.UpdateKeyMetadata)
 	// Lifecycle (C3, D4): removing a key is deactivate, then destroy; the metadata stays.
 	rv1.POST("/keys/:id/activate", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.ActivateKey)
-	rv1.POST("/keys/:id/restrict", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.RestrictKey)
 	rv1.POST("/keys/:id/deactivate", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DeactivateKey)
 	rv1.POST("/keys/:id/revoke", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.RevokeKey)
 	rv1.POST("/keys/:id/destroy", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DestroyKey)

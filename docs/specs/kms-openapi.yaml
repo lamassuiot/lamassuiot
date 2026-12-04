@@ -589,61 +589,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /keys/{id}/restrict:
-    post:
-      tags:
-        - Lifecycle
-      summary: Restrict the usages of a key
-      description: >-
-        Keeps only the listed usages of the key's private key: usages are removed, never added. Restricting a suspected CA key to CRLSign stops Lamassu's CA from issuing certificates and answering OCSP with it, while its final CRL can still be signed. The purpose of a signature is declared by the caller, so this does not restrict principals that hold the sign permission on the key: remove that permission too.
-      operationId: restrictKey
-      x-authz:
-        namespace: pki
-        schema_name: kms
-        entity_type: kms_key
-        action: update
-      parameters:
-        - $ref: '#/components/parameters/KeyIdentifier'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RestrictKeyRequest'
-      responses:
-        '200':
-          description: The key after the change
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Key'
-        '400':
-          description: Bad request - invalid identifier or body
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Key not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: >-
-            The key's state does not allow the operation, the key is destroyed, a CA still uses it (deactivate,
-            revoke and destroy only), or another request changed its state meanwhile
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
   /keys/{id}/deactivate:
     post:
       tags:
@@ -705,7 +650,7 @@ paths:
         - Lifecycle
       summary: Mark a key compromised
       description: >-
-        Revokes the key with KeyCompromise or CACompromise (KMIP Revoke): it neither signs nor verifies any more. Refused while a CA still uses it; restrict the key to CRLSign, revoke the CA and wait for its final CRL first.
+        Revokes the key with KeyCompromise or CACompromise (KMIP Revoke): it neither signs nor verifies any more. Refused while a CA still uses it: revoke the CA and wait for its final CRL first (the key stays Active, so the final CRL is signed with it).
       operationId: revokeKey
       x-authz:
         namespace: pki
@@ -1239,16 +1184,6 @@ components:
           enum:
             - RAW
             - DIGEST
-        usage:
-          type: string
-          description: >-
-            What the signature is for, as declared by the caller (the KMS only sees the message or its digest). The
-            key's usage mask must allow it.
-          default: Sign
-          enum:
-            - Sign
-            - CertificateSign
-            - CRLSign
 
     DeactivateKeyRequest:
       type: object
@@ -1286,26 +1221,6 @@ components:
           type: string
           format: date-time
           description: When the compromise happened. Defaults to the creation date of the key.
-
-    RestrictKeyRequest:
-      type: object
-      required:
-        - keep
-      properties:
-        keep:
-          type: array
-          minItems: 1
-          description: Usages the key keeps (KMIP Cryptographic Usage Mask names).
-          items:
-            type: string
-            enum:
-              - Sign
-              - Verify
-              - Encrypt
-              - Decrypt
-              - CertificateSign
-              - CRLSign
-          example: ["CRLSign"]
 
     KeyAttributes:
       type: object

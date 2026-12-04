@@ -9,7 +9,6 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -183,7 +182,6 @@ func (cli *httpKMSClient) SignMessage(ctx context.Context, input services.SignMe
 		Algorithm:   input.Algorithm,
 		Message:     input.Message,
 		MessageType: input.MessageType,
-		Usage:       usageName(input.Usage),
 	}, map[int][]error{
 		400: {errs.ErrValidateBadRequest},
 		409: lifecycleErrors,
@@ -219,16 +217,6 @@ var lifecycleKnownErrors = map[int][]error{
 	400: {errs.ErrKeyAliasAmbiguous, errs.ErrKeyEngineRequired, errs.ErrValidateBadRequest},
 	404: {errs.ErrKeyNotFound},
 	409: lifecycleErrors,
-}
-
-func usageName(u kmip.UsageMask) string {
-	if u == 0 {
-		return ""
-	}
-	if names := u.Names(); len(names) == 1 {
-		return names[0]
-	}
-	return fmt.Sprintf("0x%x", uint32(u)) // the server rejects it
 }
 
 // keyPath is the REST path of a lifecycle action on a key: REST addresses keys, not single KMIP objects.
@@ -273,10 +261,6 @@ func (cli *httpKMSClient) RevokeKey(ctx context.Context, input services.RevokeKe
 
 func (cli *httpKMSClient) DestroyKey(ctx context.Context, input services.KeyActionInput) (*models.Key, error) {
 	return cli.keyAction(ctx, input, "destroy", nil)
-}
-
-func (cli *httpKMSClient) RestrictKey(ctx context.Context, input services.RestrictKeyInput) (*models.Key, error) {
-	return cli.keyAction(ctx, input.KeyActionInput, "restrict", resources.RestrictKeyBody{Keep: input.Keep.Names()})
 }
 
 // CheckKey is a KMIP operation: REST has no endpoint for it.

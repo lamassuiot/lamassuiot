@@ -140,13 +140,6 @@ func (mw KMSOTelTracer) DestroyKey(ctx context.Context, input services.KeyAction
 	return mw.next.DestroyKey(ctx, input)
 }
 
-func (mw KMSOTelTracer) RestrictKey(ctx context.Context, input services.RestrictKeyInput) (output *models.Key, err error) {
-	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
-	defer span.End()
-
-	return mw.next.RestrictKey(ctx, input)
-}
-
 func (mw KMSOTelTracer) CheckKey(ctx context.Context, input services.CheckKeyInput) (output *services.CheckKeyOutput, err error) {
 	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
 	defer span.End()
