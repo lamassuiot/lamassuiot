@@ -57,6 +57,7 @@ Documentation tasks follow the `pki-documentation-suite` agents, when available:
 | `monolithic/` | All-in-one development mode |
 | `connectors/` | Cloud integrations (AWS IoT) |
 | `shared/` | Common libraries (HTTP, AWS helpers) |
+| `ee/` | Lamassu Enterprise features (Oracle storage and Authz database), under `ee/LICENSE`; linked only with `-tags enterprise` |
 
 ### Key Patterns
 
@@ -85,6 +86,8 @@ Example assembler flow:
 - `eventbus.EventBus` - Pub/sub messaging with CloudEvents
 
 **Configuration**: Uses mapstructure in `backend/pkg/config/` and `core/pkg/config/`. Each service embeds core configs for storage, event bus, crypto engines.
+
+**Enterprise code (`ee/`)**: The Lamassu Enterprise features live in `ee/` (see `ee/README.md`). Code outside `ee/` imports it only from files with `//go:build enterprise`, and those import only `ee/register`, which registers every enterprise feature. `TestOSSBuildDoesNotDependOnEnterpriseCode` (`core/pkg/edition`) enforces this. Without the tag, selecting an enterprise provider fails with `edition.ErrEnterpriseOnly`.
 
 ## Contract Consistency (always verify)
 
@@ -123,6 +126,10 @@ go run ./monolithic/cmd/development/main.go -awsiot -awsiot-keyid=XXX -awsiot-ke
 # Use in-memory eventbus (no RabbitMQ needed)
 go run ./monolithic/cmd/development/main.go -inmemory-eventbus
 
+# Persist on Oracle instead of PostgreSQL (Lamassu Enterprise: requires
+# -tags enterprise; wfx falls back to in-memory SQLite)
+go run -tags enterprise ./monolithic/cmd/development/main.go -storage=oracle
+
 # Available flags: -standard-docker-ports, -disable-monitor, -disable-eventbus, 
 #                  -disable-ui, -use-aws-eventbus
 ```
@@ -138,6 +145,9 @@ go tool gotestsum --format github-actions ./... -coverpkg=./... -coverprofile co
 
 # Migration tests (require Docker)
 cd engines/storage/postgres && go test ./migrations_test/...
+
+# Oracle tests (Lamassu Enterprise: require -tags enterprise and Docker)
+LAMASSU_TEST_STORAGE_PROVIDER=oracle go test -tags enterprise ./connectors/authz/... ./backend/pkg/assemblers/tests/...
 ```
 
 ### Building Services
@@ -369,8 +379,9 @@ FROM scratch AS vendor  # replaced in CI via --build-context vendor=./vendor
 COPY go.mod go.sum ./
 COPY --from=vendor / vendor/
 RUN <use vendor/ if it has modules.txt, else go mod download>
-COPY {all source dirs} ...
-RUN --mount=type=cache,target=/root/.cache/go-build go build -ldflags="-X main.version=..."
+COPY {all source dirs, including ee} ...
+ARG BUILD_TAGS=  # "enterprise" for the -ee images
+RUN --mount=type=cache,target=/root/.cache/go-build go build -tags "<service tags> ${BUILD_TAGS}" -ldflags="-X main.version=..."
 
 # Runtime stage: distroless non-root image
 CMD ["/app/service"]
@@ -389,6 +400,10 @@ CMD ["/app/service"]
 - **AWS Connector**: Includes ca-certificates for TLS
 - **Authz**: Uses `ubuntu:26.04` as its runtime image.
 - **Monolithic**: Single container for dev/testing
+- **Enterprise images**: CA, KMS, VA, Device Manager, DMS Manager, Alerts,
+  Authz and ca-to-kms-migration also publish a `lamassu-<service>-ee` image,
+  built with `BUILD_TAGS=enterprise`. AWS Connector, upgrade-check and
+  lamassu-db-migration have no enterprise variant.
 
 ## Anti-Patterns
 
@@ -399,3 +414,4 @@ CMD ["/app/service"]
 - ❌ Don't import across modules outside workspace dependencies
 - ❌ Don't make assumptions about event delivery order
 - ❌ Don't return partial models from storage repos
+- ❌ Don't import `ee/` from outside `ee/` except in files with `//go:build enterprise`

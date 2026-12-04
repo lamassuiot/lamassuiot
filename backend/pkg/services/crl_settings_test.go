@@ -59,6 +59,24 @@ func (r *removeStagedAfterClaimRepo) UpdateLatestCRL(ctx context.Context, id str
 	return err
 }
 
+// raceFirstCRLRepo publishes a CRL just before the first claim of a version, as the CRL monitor does when it runs
+// while InitCRLSettings generates the first CRL of new settings.
+type raceFirstCRLRepo struct {
+	*memCRLSettingsRepo
+	svc   *CRLServiceBackend
+	raced bool
+}
+
+func (r *raceFirstCRLRepo) UpdateLatestCRL(ctx context.Context, id string, expected *big.Int, latest models.LatestCRLMeta) error {
+	if !r.raced {
+		r.raced = true
+		if _, err := r.svc.CalculateCRL(ctx, coreservices.CalculateCRLInput{CAID: id}); err != nil {
+			return err
+		}
+	}
+	return r.memCRLSettingsRepo.UpdateLatestCRL(ctx, id, expected, latest)
+}
+
 func newMemRepo(rows ...models.CRLSettings) *memCRLSettingsRepo {
 	r := &memCRLSettingsRepo{rows: map[string]models.CRLSettings{}}
 	for _, row := range rows {
@@ -440,6 +458,33 @@ func TestInitCRLSettings(t *testing.T) {
 		_, err = f.svc.InitCRLSettings(ctx, "ca-a")
 		require.NoError(t, err)
 		require.Len(t, f.repo.rows, 1)
+	})
+
+	// The CRL monitor can publish the first CRL of new settings before InitCRLSettings does: the CRL then exists, and
+	// failing would only get the event redelivered.
+	t.Run("a first CRL published by another writer meanwhile is not an error", func(t *testing.T) {
+		f := newCRLFixture(t)
+		f.addCA("ca-a", "Root")
+		f.svc.vaRepo = &raceFirstCRLRepo{memCRLSettingsRepo: f.repo, svc: f.svc}
+
+		settings, err := f.svc.InitCRLSettings(ctx, "ca-a")
+		require.NoError(t, err)
+		require.Equal(t, "ca-a", settings.CAID)
+		require.EqualValues(t, 1, f.repo.rows["ca-a"].LatestCRL.Version.Int64(), "the other writer's CRL is kept")
+		require.Equal(t, 1, f.crlFiles("ca-a"))
+	})
+
+	// A retried event may arrive after the CA was deleted: its settings exist, so there is nothing left to do.
+	t.Run("a retried event for a deleted CA with settings does not fail", func(t *testing.T) {
+		f := newCRLFixture(t)
+		f.addCA("ca-a", "Root")
+		_, err := f.svc.InitCRLSettings(ctx, "ca-a")
+		require.NoError(t, err)
+		delete(f.cas, "ca-a")
+
+		settings, err := f.svc.InitCRLSettings(ctx, "ca-a")
+		require.NoError(t, err)
+		require.Equal(t, "ca-a", settings.CAID)
 	})
 
 	t.Run("an unknown CA", func(t *testing.T) {

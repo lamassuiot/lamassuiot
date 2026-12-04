@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
@@ -12,6 +13,7 @@ import (
 	beventpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
 	authzconfig "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/dbprovider"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/engine"
 	authzmw_audit "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/middlewares/audit"
 	authzmw_eventpub "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/middlewares/eventpub"
@@ -21,6 +23,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
 	authzgorm "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk/gorm"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -100,7 +103,7 @@ func AssembleAuthzService(conf authzconfig.AuthzConfig) (*service.PrincipalManag
 
 	lDB := helpers.SetupLogger(conf.Logs.Level, "AUTHZ", "DB")
 
-	authzDB, err := CreatePostgresDBConnection(lDB, conf.AuthzDB)
+	authzDB, err := CreateAuthzDBConnection(lDB, conf.AuthzDB)
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("failed to connect to authz database: %w", err)
 	}
@@ -113,7 +116,7 @@ func AssembleAuthzService(conf authzconfig.AuthzConfig) (*service.PrincipalManag
 		return nil, nil, nil, nil, err
 	}
 
-	policyStore, err := store.NewGormPolicyStore(authzDB)
+	policyStore, err := store.NewGormPolicyStore(authzDB, store.WithPolicyStoreLogger(lDB))
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("failed to create policy store: %w", err)
 	}
@@ -126,7 +129,7 @@ func AssembleAuthzService(conf authzconfig.AuthzConfig) (*service.PrincipalManag
 	schemaDbs := make(map[string]*gorm.DB)
 	for schemaName, credentials := range conf.Credentials {
 		lDB.Infof("Creating database connection for schema: %s", schemaName)
-		db, err := CreatePostgresDBConnection(lDB, credentials)
+		db, err := CreateSchemaDBConnection(lDB, credentials)
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("failed to create database connection for schema %s: %w", schemaName, err)
 		}
@@ -206,6 +209,29 @@ type postgresDBConfig struct {
 	Schema string `mapstructure:"schema"`
 }
 
+func CreateAuthzDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageEngine) (*gorm.DB, error) {
+	switch strings.ToLower(strings.TrimSpace(string(cfg.Provider))) {
+	case "", "postgres", "postgresql":
+		return CreatePostgresDBConnection(log, cfg)
+	default:
+		return openRegisteredDB(log, cfg, "Authz database", "unsupported Authz database provider")
+	}
+}
+
+// openRegisteredDB opens a database through the provider registered for
+// cfg.Provider, with the Authz GORM logger. unsupported starts the error
+// returned when no provider is registered under that name.
+func openRegisteredDB(log *logrus.Entry, cfg cconfig.PluggableStorageEngine, purpose, unsupported string) (*gorm.DB, error) {
+	provider, ok := dbprovider.Lookup(string(cfg.Provider))
+	if !ok {
+		if err := edition.EnterpriseOnlyError("Authz database", string(cfg.Provider)); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%s %q (supported: %s)", unsupported, cfg.Provider, dbprovider.Supported())
+	}
+	return provider.Open(log, cfg, NewGormLogger(log), purpose)
+}
+
 func CreatePostgresDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageEngine) (*gorm.DB, error) {
 	dbCfg, err := cconfig.DecodeStruct[postgresDBConfig](cfg.Config)
 	if err != nil {
@@ -244,4 +270,16 @@ func CreatePostgresDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageE
 
 	log.Infof("Connected to PostgreSQL database: %s@%s:%d/%s", dbCfg.Username, dbCfg.Hostname, dbCfg.Port, dbCfg.Database)
 	return db, nil
+}
+
+// CreateSchemaDBConnection opens the database Authz uses to resolve entities
+// for one configured schema.
+func CreateSchemaDBConnection(log *logrus.Entry, cfg cconfig.PluggableStorageEngine) (*gorm.DB, error) {
+	provider := string(cfg.Provider)
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "", "postgres", "postgresql":
+		return CreatePostgresDBConnection(log, cfg)
+	default:
+		return openRegisteredDB(log, cfg, "schema", "unsupported Authz schema database provider")
+	}
 }

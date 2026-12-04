@@ -1,9 +1,31 @@
 package engine
 
 import (
+	"database/sql"
 	"os"
 	"testing"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
+
+func TestNewEngineQualifiesPostgresTables(t *testing.T) {
+	postgresDB, err := gorm.Open(postgres.New(postgres.Config{Conn: &sql.DB{}}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgresEngine, err := NewEngine(map[string]*gorm.DB{"pki": postgresDB}, map[string]string{"pki": "../../pki.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgresDevice, err := postgresEngine.schemas.GetBySchemaEntity("devicemanager", "device")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := postgresDevice.QualifiedTableName(); got != "devicemanager.devices" {
+		t.Fatalf("Postgres physical table = %q, want schema-qualified table", got)
+	}
+}
 
 func TestLoadIoTSchemas(t *testing.T) {
 	registry := NewSchemaRegistry()
