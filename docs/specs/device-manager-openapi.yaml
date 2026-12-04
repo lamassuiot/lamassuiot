@@ -461,6 +461,7 @@ paths:
       description: |
         Create a new device group with optional parent and filter criteria.
         The service generates the group ID (a UUID) and returns it in the response.
+        A request body that sets `id` is rejected with 400.
         Group names are unique.
         Criteria are filter expressions that determine group membership.
         Groups can form hierarchies by specifying a parent_id.

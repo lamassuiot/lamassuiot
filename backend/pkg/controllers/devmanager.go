@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"math/rand/v2"
@@ -468,8 +469,22 @@ func (r *devManagerHttpRoutes) DeleteDevice(ctx *gin.Context) {
 
 func (r *devManagerHttpRoutes) CreateDeviceGroup(ctx *gin.Context) {
 	var requestBody resources.CreateDeviceGroupBody
-	if err := ctx.BindJSON(&requestBody); err != nil {
+	if err := ctx.ShouldBindBodyWithJSON(&requestBody); err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+
+	// The service generates the group ID. Reject the formerly required id
+	// so an old client fails here instead of keeping an ID that never exists.
+	var clientID struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&clientID); err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+	if clientID.ID != nil {
+		ctx.JSON(400, gin.H{"err": "id must not be set: the service generates the device group ID"})
 		return
 	}
 
