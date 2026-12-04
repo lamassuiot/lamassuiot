@@ -40,12 +40,8 @@ var (
 
 	//KMS
 	ErrKeyNotFound error = errors.New("key not found")
-	// A key is identified by (key_id, engine_id), so a keyID held by more than one engine
-	// does not address a single key.
-	ErrKeyEngineRequired error = errors.New("keyID is held by several engines: identify the key by its pkcs11 URI or one of its aliases")
-	// A keyID wins over an alias when resolving an identifier, so such an alias would never
-	// resolve to the key it was set on.
-	ErrKeyAliasCollidesWithKeyID error = errors.New("alias collides with an existing keyID")
+	// A digest names a public key, which several engines can hold: it does not address a single key then.
+	ErrKeyEngineRequired error = errors.New("the public key is held by several engines: identify the key by its id or pkcs11 URI")
 	// An identifier shaped like an id, a digest or a pkcs11 URI is read as that and never as an alias, so such
 	// an alias would never resolve to the key it was set on.
 	ErrKeyAliasReservedFormat error = errors.New("alias must not look like a key id (UUID), a key digest (64 hexadecimal digits) or a pkcs11 URI")
@@ -53,6 +49,22 @@ var (
 	ErrKeyInUse error = errors.New("key is in use")
 	// The engine already holds a key with the same public key, under the name its row carries.
 	ErrKeyAlreadyExists error = errors.New("key already exists")
+	// Key names are unique (KMIP 2.1 §4.32).
+	ErrKeyNameExists error = errors.New("a key with this name already exists")
+	// An alias names a single key: another key already has it.
+	ErrKeyAliasExists error = errors.New("another key already has this alias")
+	// The alias names several keys (only possible with data from before aliases were unique).
+	ErrKeyAliasAmbiguous error = errors.New("the alias names several keys: identify the key by its id or digest")
+	// The key's lifecycle state does not allow the operation (KMIP Wrong Key Lifecycle State).
+	ErrKeyWrongState error = errors.New("the key's state does not allow this operation")
+	// The key's material is destroyed (KMIP Object Destroyed).
+	ErrKeyDestroyed error = errors.New("the key is destroyed")
+	// The key's usage mask does not allow this use (KMIP Incompatible Cryptographic Usage Mask).
+	ErrKeyUsageNotAllowed error = errors.New("the key's usage mask does not allow this use")
+	// The key's usage limits are exhausted (KMIP Usage Limit Exceeded).
+	ErrKeyUsageLimitExceeded error = errors.New("the key's usage limit is exceeded")
+	// Another request changed the key's state between reading and writing it.
+	ErrKeyStateChanged error = errors.New("the key changed state concurrently: retry")
 
 	// CreateCertificate
 	ErrInvalidKeySpec error = errors.New("invalid key spec: exactly one of (Type+Bits) or KeyIdentifier must be provided")

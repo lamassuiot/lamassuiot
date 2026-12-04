@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"testing"
@@ -45,6 +46,12 @@ func (f *fixture) exec(sql string, args ...any) {
 // also registered in the KMS, named after the SHA-256 of its SubjectPublicKeyInfo, as the v4 CA migrations expect.
 func (f *fixture) cert(serial, engineID string) string {
 	f.t.Helper()
+	return f.certCN(serial, serial, engineID)
+}
+
+// certCN is cert with the subject common name cn.
+func (f *fixture) certCN(serial, cn, engineID string) string {
+	f.t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(f.t, err)
 	skiBytes := make([]byte, 20)
@@ -54,7 +61,7 @@ func (f *fixture) cert(serial, engineID string) string {
 	require.NoError(f.t, err)
 	tmpl := &x509.Certificate{
 		SerialNumber:          sn,
-		Subject:               pkix.Name{CommonName: serial},
+		Subject:               pkix.Name{CommonName: cn},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(24 * time.Hour),
 		IsCA:                  true,
@@ -82,19 +89,49 @@ func (f *fixture) cert(serial, engineID string) string {
 // rawCert inserts a certificate row as is, e.g. one whose certificate column does not decode.
 func (f *fixture) rawCert(serial, ski, engineID, certificate string) {
 	f.t.Helper()
+	// Every column ca-to-kms-migration reads is set, as 3.8 sets it.
 	f.exec(`INSERT INTO ca.certificates (serial_number, certificate, subject_key_id, engine_id, type, status, is_ca,
-			subject_common_name, valid_from, valid_to, metadata)
-		VALUES (?, ?, ?, ?, 'MANAGED', 'ACTIVE', true, ?, now() - interval '1 hour', now() + interval '1 day', '{}')`,
-		serial, certificate, ski, engineID, serial)
+			subject_common_name, subject_organization, subject_organization_unit, subject_country, subject_state, subject_locality,
+			issuer_meta_serial_number, issuer_meta_id, issuer_meta_level, key_meta_type, key_meta_bits, key_meta_strength,
+			revocation_timestamp, revocation_reason, valid_from, valid_to, metadata)
+		VALUES (?, ?, ?, ?, 'MANAGED', 'ACTIVE', true, ?, '', '', '', '', '', ?, ?, 0, 'ECDSA', 256, 'HIGH',
+			'0001-01-01', 'Unspecified', now() - interval '1 hour', now() + interval '1 day', '{}')`,
+		serial, certificate, ski, engineID, serial, serial, serial)
 }
 
 // rawCertLike inserts a copy of the certificate row of another serial: two CAs on the same key.
 func (f *fixture) rawCertLike(serial, from string) {
 	f.t.Helper()
 	f.exec(`INSERT INTO ca.certificates (serial_number, certificate, subject_key_id, engine_id, type, status, is_ca,
-			subject_common_name, valid_from, valid_to, metadata)
-		SELECT ?, certificate, subject_key_id, engine_id, type, status, is_ca, ?, valid_from, valid_to, metadata
-		FROM ca.certificates WHERE serial_number = ?`, serial, serial, from)
+			subject_common_name, subject_organization, subject_organization_unit, subject_country, subject_state, subject_locality,
+			issuer_meta_serial_number, issuer_meta_id, issuer_meta_level, key_meta_type, key_meta_bits, key_meta_strength,
+			revocation_timestamp, revocation_reason, valid_from, valid_to, metadata)
+		SELECT ?, certificate, subject_key_id, engine_id, type, status, is_ca, ?, subject_organization, subject_organization_unit,
+			subject_country, subject_state, subject_locality, ?, ?, issuer_meta_level, key_meta_type, key_meta_bits,
+			key_meta_strength, revocation_timestamp, revocation_reason, valid_from, valid_to, metadata
+		FROM ca.certificates WHERE serial_number = ?`, serial, serial, serial, serial, from)
+}
+
+// kmsKey inserts a kms_keys row of 3.8 as is: its public key is the one of pub, or the text given.
+func (f *fixture) kmsKey(keyID, engineID, name, algorithm string, size int, publicKey string, aliases ...string) {
+	f.t.Helper()
+	if aliases == nil {
+		aliases = []string{}
+	}
+	encoded, err := json.Marshal(aliases)
+	require.NoError(f.t, err)
+	f.exec(`INSERT INTO kms.kms_keys (key_id, engine_id, name, algorithm, size, public_key, has_private_key, creation_ts, aliases)
+		VALUES (?, ?, ?, ?, ?, ?, true, now(), ?::jsonb)`, keyID, engineID, name, algorithm, size, publicKey, string(encoded))
+}
+
+// newPublicKey returns a fresh ECDSA P-256 public key as the KMS stores it.
+func (f *fixture) newPublicKey() string {
+	f.t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(f.t, err)
+	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	require.NoError(f.t, err)
+	return base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: spki}))
 }
 
 func (f *fixture) ca(id, serial, creation string) {

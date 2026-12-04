@@ -33,7 +33,8 @@ func RunWithConfig(ctx context.Context, logger *logrus.Entry, conf bconfig.KMSCo
 		return 2
 	}
 
-	checks := append([]Check{CryptoEnginesCheck(logger, conf.CryptoEngineConfig)}, VAChecks()...)
+	checks := append([]Check{CryptoEnginesCheck(logger, conf.CryptoEngineConfig)}, KMSChecks()...)
+	checks = append(checks, VAChecks()...)
 	results := RunChecks(ctx, env, checks)
 	Report(w, results)
 	return ExitCode(results)

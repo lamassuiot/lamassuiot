@@ -278,8 +278,9 @@
   },
   {
     "entity_type": "kms_key",
-    "table_name": "kms_keys",
-    "primary_key": ["key_id", "engine_id"],
+    "table_name": "managed_objects",
+    "view_tables": ["kms_keys_view"],
+    "primary_key": "id",
     "atomic_actions": [
       "read",
       "update",
@@ -293,17 +294,21 @@
     "relations": [],
     "schema_name": "kms",
     "filterable": [
-      { "column": "id",             "type": "string"    },
-      { "column": "digest",         "type": "string"    },
-      { "column": "metadata",       "type": "jsonb"     },
-      { "column": "name",           "type": "string"    },
-      { "column": "algorithm",      "type": "string"    },
-      { "column": "size",           "type": "int"       },
-      { "column": "creation_ts",    "type": "timestamp" },
-      { "column": "engine_id",      "type": "string"    },
-      { "column": "aliases",        "type": "jsonb"     },
-      { "column": "has_private_key","type": "bool"      },
-      { "column": "tags",           "type": "jsonb"     }
+      { "column": "id",                       "type": "string"    },
+      { "column": "public_key_id",            "type": "string"    },
+      { "column": "digest",                   "type": "string"    },
+      { "column": "metadata",                 "type": "jsonb"     },
+      { "column": "name",                     "type": "string"    },
+      { "column": "algorithm",                "type": "string"    },
+      { "column": "size",                     "type": "int"       },
+      { "column": "creation_ts",              "type": "timestamp" },
+      { "column": "engine_id",                "type": "string"    },
+      { "column": "aliases",                  "type": "jsonb"     },
+      { "column": "has_private_key",          "type": "bool"      },
+      { "column": "tags",                     "type": "jsonb"     },
+      { "column": "object_type",              "type": "string"    },
+      { "column": "state",                    "type": "string"    },
+      { "column": "cryptographic_usage_mask", "type": "int"       }
     ]
   },
   {
@@ -339,7 +344,6 @@
       { "column": "refresh_interval",           "type": "string"    },
       { "column": "validity",                   "type": "string"    },
       { "column": "signer_serial_number",       "type": "string"    },
-      { "column": "signer_engine_id",           "type": "string"    },
       { "column": "signer_key_id",              "type": "string"    },
       { "column": "regenerate_on_revoke",       "type": "bool"      },
       { "column": "latest_crl_version",         "type": "float"     },

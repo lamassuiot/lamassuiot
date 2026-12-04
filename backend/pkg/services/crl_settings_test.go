@@ -117,11 +117,11 @@ func (r *memCRLSettingsRepo) UpdateOptions(_ context.Context, id string, o model
 	if s.Status != models.CRLSettingsActive {
 		return nil, errs.ErrCRLSettingsNotActive
 	}
-	if signer.KeyID == "" || signer.EngineID == "" {
+	if signer.KeyID == "" {
 		return nil, errs.ErrValidateBadRequest
 	}
 	s.Options = o
-	s.SignerEngineID, s.SignerKeyID = &signer.EngineID, &signer.KeyID
+	s.SignerKeyID = &signer.KeyID
 	r.rows[id] = s
 	return &s, nil
 }
@@ -157,7 +157,7 @@ func (r *memCRLSettingsRepo) MarkFinal(_ context.Context, id string, latestVersi
 	if latestVersion != nil && s.LatestCRL.Version.Cmp(latestVersion) != 0 {
 		return errs.ErrCRLSettingsConflict
 	}
-	s.Status, s.SignerEngineID, s.SignerKeyID = models.CRLSettingsFinal, nil, nil
+	s.Status, s.SignerKeyID = models.CRLSettingsFinal, nil
 	r.rows[id] = s
 	return nil
 }
@@ -169,7 +169,7 @@ func (r *memCRLSettingsRepo) MarkArchived(_ context.Context, id string) error {
 	if !ok {
 		return errs.ErrCRLSettingsNotFound
 	}
-	s.Status, s.Options.SignerSerialNumber, s.SignerEngineID, s.SignerKeyID = models.CRLSettingsArchived, "", nil, nil
+	s.Status, s.Options.SignerSerialNumber, s.SignerKeyID = models.CRLSettingsArchived, "", nil
 	r.rows[id] = s
 	return nil
 }
@@ -237,7 +237,7 @@ type fakeKMS struct {
 func (k fakeKMS) GetKey(_ context.Context, in coreservices.GetKeyInput) (*models.Key, error) {
 	der, _ := x509.MarshalPKIXPublicKey(&k.f.key.PublicKey)
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
-	return &models.Key{KeyID: "key", EngineID: "engine", Algorithm: x509.ECDSA.String(), HasPrivateKey: true,
+	return &models.Key{ID: "key", EngineID: "engine", Algorithm: x509.ECDSA.String(), HasPrivateKey: true,
 		PublicKey: base64.StdEncoding.EncodeToString(pemKey)}, nil
 }
 
@@ -317,8 +317,8 @@ func (f *crlFixture) settings(ca models.CACertificate, legacySKI *string, status
 	}
 	switch status {
 	case models.CRLSettingsActive:
-		engineID, keyID := ca.Certificate.EngineID, ca.Certificate.KeyID
-		s.SignerEngineID, s.SignerKeyID = &engineID, &keyID
+		keyID := ca.Certificate.KeyID
+		s.SignerKeyID = &keyID
 	case models.CRLSettingsArchived:
 		s.Options.SignerSerialNumber = ""
 	}

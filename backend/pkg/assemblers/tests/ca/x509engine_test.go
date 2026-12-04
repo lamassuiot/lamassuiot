@@ -191,7 +191,7 @@ func TestCreateRootCA(t *testing.T) {
 
 			caSigner := beservice.NewKMSCryptoSigner(ctx, *key, kms)
 
-			cert, err := x509Engine.CreateRootCA(ctx, caSigner, key.KeyID, testIssuerCAID, tc.subject, models.Validity{
+			cert, err := x509Engine.CreateRootCA(ctx, caSigner, key.Digest, testIssuerCAID, tc.subject, models.Validity{
 				Type: models.Time,
 				Time: tc.expirationTime,
 			}, x509Engine.GetDefaultCAIssuanceProfile(ctx, models.Validity{
@@ -345,7 +345,7 @@ func TestRootCAExtendedKeyUsage(t *testing.T) {
 				profile.ExtendedKeyUsages = append(profile.ExtendedKeyUsages, models.X509ExtKeyUsage(eku))
 			}
 
-			cert, err := x509Engine.CreateRootCA(ctx, caSigner, key.KeyID, testIssuerCAID, tc.subject, models.Validity{
+			cert, err := x509Engine.CreateRootCA(ctx, caSigner, key.Digest, testIssuerCAID, tc.subject, models.Validity{
 				Type: models.Time,
 				Time: tc.expirationTime,
 			}, profile)
@@ -416,7 +416,7 @@ func TestCreateSubordinateCA(t *testing.T) {
 		t.Fatalf("unexpected error: %s", err)
 	}
 	caSignerRSA := beservice.NewKMSCryptoSigner(ctx, *keyRSA, kmsSvc)
-	rootCaCertRSA, err := x509Engine.CreateRootCA(ctx, caSignerRSA, keyRSA.KeyID, testIssuerCAID, subject, models.Validity{
+	rootCaCertRSA, err := x509Engine.CreateRootCA(ctx, caSignerRSA, keyRSA.Digest, testIssuerCAID, subject, models.Validity{
 		Type: models.Time,
 		Time: caExpirationTime,
 	}, x509Engine.GetDefaultCAIssuanceProfile(ctx, models.Validity{
@@ -437,7 +437,7 @@ func TestCreateSubordinateCA(t *testing.T) {
 		t.Fatalf("unexpected error: %s", err)
 	}
 	caSignerEC := beservice.NewKMSCryptoSigner(ctx, *keyEC, kmsSvc)
-	rootCaCertEC, err := x509Engine.CreateRootCA(ctx, caSignerEC, keyEC.KeyID, testIssuerCAID, subject, models.Validity{
+	rootCaCertEC, err := x509Engine.CreateRootCA(ctx, caSignerEC, keyEC.Digest, testIssuerCAID, subject, models.Validity{
 		Type: models.Time,
 		Time: caExpirationTime,
 	}, x509Engine.GetDefaultCAIssuanceProfile(ctx, models.Validity{
@@ -589,7 +589,7 @@ func TestSignCertificateRequest(t *testing.T) {
 	}
 	caSignerRSA := beservice.NewKMSCryptoSigner(ctx, *keyRSA, kmsSvc)
 
-	caCertificateRSA, err := x509Engine.CreateRootCA(ctx, caSignerRSA, keyRSA.KeyID, testIssuerCAID, subject, models.Validity{
+	caCertificateRSA, err := x509Engine.CreateRootCA(ctx, caSignerRSA, keyRSA.Digest, testIssuerCAID, subject, models.Validity{
 		Type: models.Time,
 		Time: caExpirationTime,
 	}, x509Engine.GetDefaultCAIssuanceProfile(ctx, models.Validity{
@@ -611,7 +611,7 @@ func TestSignCertificateRequest(t *testing.T) {
 	}
 	caSignerEC := beservice.NewKMSCryptoSigner(ctx, *keyEC, kmsSvc)
 
-	caCertificateEC, err := x509Engine.CreateRootCA(ctx, caSignerEC, keyEC.KeyID, testIssuerCAID, subject, models.Validity{
+	caCertificateEC, err := x509Engine.CreateRootCA(ctx, caSignerEC, keyEC.Digest, testIssuerCAID, subject, models.Validity{
 		Type: models.Time,
 		Time: caExpirationTime,
 	}, x509Engine.GetDefaultCAIssuanceProfile(ctx, models.Validity{

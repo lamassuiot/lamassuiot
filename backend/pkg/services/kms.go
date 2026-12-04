@@ -4,26 +4,27 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines/legacy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
-	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	"github.com/sirupsen/logrus"
 )
 
@@ -38,6 +39,7 @@ type KMSServiceBackend struct {
 	service               services.KMSService
 	kmsStorage            storage.KMSKeysRepo
 	cryptoEngines         map[string]*cryptoengines.CryptoEngine
+	backends              map[string]cryptoengines.Backend
 	defaultCryptoEngine   *cryptoengines.CryptoEngine
 	defaultCryptoEngineID string
 	logger                *logrus.Entry
@@ -55,11 +57,19 @@ func NewKMSService(builder KMSServiceBuilder) (services.KMSService, error) {
 	kmsValidator = validator.New()
 
 	engines := map[string]*cryptoengines.CryptoEngine{}
+	backends := map[string]cryptoengines.Backend{}
 	var defaultCryptoEngine *cryptoengines.CryptoEngine
 	var defaultCryptoEngineID string
 
 	for engineID, engineInstance := range builder.CryptoEngines {
 		engines[engineID] = &engineInstance.Service
+		// Every key operation goes through the Backend contract. An engine that implements it is used as
+		// is; any other is wrapped by the legacy adapter.
+		if backend, ok := engineInstance.Service.(cryptoengines.Backend); ok {
+			backends[engineID] = backend
+		} else {
+			backends[engineID] = legacy.Wrap(engineInstance.Service)
+		}
 		if engineInstance.Default {
 			defaultCryptoEngine = &engineInstance.Service
 			defaultCryptoEngineID = engineID
@@ -72,6 +82,7 @@ func NewKMSService(builder KMSServiceBuilder) (services.KMSService, error) {
 
 	svc := &KMSServiceBackend{
 		cryptoEngines:         engines,
+		backends:              backends,
 		defaultCryptoEngine:   defaultCryptoEngine,
 		defaultCryptoEngineID: defaultCryptoEngineID,
 		kmsStorage:            builder.KMSStorage,
@@ -131,11 +142,6 @@ func parsePKCS11ID(id string) (engineID, keyID, keyType string, err error) {
 	return engineID, keyID, keyType, nil
 }
 
-// Helper to build pkcs11 id format
-func buildPKCS11ID(engineID, keyID, keyType string) string {
-	return "pkcs11:token-id=" + engineID + ";id=" + keyID + ";type=" + keyType
-}
-
 func parseAlgorithm(inputAlgorithm string) (hash crypto.Hash, isRSA, isPSS bool, err error) {
 	switch inputAlgorithm {
 	case "RSASSA_PKCS1_V1_5_SHA_256":
@@ -172,69 +178,6 @@ func parseAlgorithm(inputAlgorithm string) (hash crypto.Hash, isRSA, isPSS bool,
 		err = errors.New("unsupported algorithm")
 	}
 	return
-}
-
-// Helper to get engine and signer
-func (svc *KMSServiceBackend) getEngineAndSigner(ctx context.Context, engineID, keyID string) (*cryptoengines.CryptoEngine, crypto.Signer, error) {
-	engine, ok := svc.cryptoEngines[engineID]
-	if !ok {
-		return nil, nil, errors.New("engine not found")
-	}
-
-	engineInstance := *engine
-
-	signer, err := engineInstance.GetPrivateKeyByID(ctx, keyID)
-	if err != nil || signer == nil {
-		return nil, nil, errors.New("could not get signing key")
-	}
-	return engine, signer, nil
-}
-
-// Common setup for KMS operations (SignMessage and VerifySignature)
-type kmsOperationSetup struct {
-	Hash   crypto.Hash
-	IsRSA  bool
-	IsPSS  bool
-	Signer crypto.Signer
-	Engine *cryptoengines.CryptoEngine
-}
-
-func (svc *KMSServiceBackend) initKMSKeyOperation(ctx context.Context, identifier, algorithm string, operationName string, input any) (*kmsOperationSetup, error) {
-	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
-
-	// Validate input struct
-	err := kmsValidator.Struct(input)
-	if err != nil {
-		lFunc.Errorf("%s struct validation error: %s", operationName, err)
-		return nil, errs.ErrValidateBadRequest
-	}
-
-	key, err := svc.GetKey(ctx, services.GetKeyInput{
-		Identifier: identifier,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	// Parse algorithm
-	hash, isRSA, isPSS, err := parseAlgorithm(algorithm)
-	if err != nil {
-		return nil, err
-	}
-
-	// Get engine and signer
-	engine, signer, err := svc.getEngineAndSigner(ctx, key.EngineID, key.KeyID)
-	if err != nil {
-		return nil, err
-	}
-
-	return &kmsOperationSetup{
-		Hash:   hash,
-		IsRSA:  isRSA,
-		IsPSS:  isPSS,
-		Signer: signer,
-		Engine: engine,
-	}, nil
 }
 
 // Helper to calculate digest
@@ -278,96 +221,105 @@ func (svc *KMSServiceBackend) GetKey(ctx context.Context, input services.GetKeyI
 		return nil, errs.ErrValidateBadRequest
 	}
 
-	// A PKCS#11 URI carries the engine in token-id, an id names a single row and an alias is unique across
-	// engines, so each addresses a single key. A bare digest or keyID is only a search: it resolves while one
-	// engine holds it and is rejected once several do, rather than silently picking a copy.
+	// Each identifier shape addresses a key by itself: a PKCS#11 URI (its engine in token-id), an id, the digest of the
+	// public key (a search: it resolves while one engine holds it and is rejected once several do) and an alias (unique
+	// since C2; a duplicate stored before is ambiguous). An id or a digest is never looked up as an alias, and the
+	// engine's own reference of a key (its engine key id) is not an identifier on its own (C2, D14).
 	if strings.HasPrefix(input.Identifier, "pkcs11:") {
-		lFunc.Debugf("checking if Key '%s' exists via PKCS11URI", input.Identifier)
-		engineID, keyID, _, err := parsePKCS11ID(input.Identifier)
-		if err != nil {
-			lFunc.Errorf("failed to parse PKCS11 ID: %s", err)
-			return nil, errs.ErrValidateBadRequest
-		}
-
-		exists, key, err := svc.kmsStorage.SelectExistsByKeyID(ctx, keyID, engineID)
-		if err != nil {
-			lFunc.Errorf("something went wrong while checking if key '%s' exists in engine '%s': %s", keyID, engineID, err)
-			return nil, err
-		}
-
-		if !exists {
-			lFunc.Infof("key %s can not be found in engine %s", keyID, engineID)
-			return nil, errs.ErrKeyNotFound
-		}
-
-		return key, nil
+		return svc.keyOfPKCS11URI(ctx, lFunc, input.Identifier)
 	}
 
-	// What is left is looked up as, in this order: the id of a key, the digest of its public key, its name in
-	// its engine (the key_id) and an alias. Each step precedes the next so that an alias never shadows the key
-	// whose id, digest or name it happens to match. An id and a digest are not looked up as an alias: an alias
-	// stored before aliases of these shapes were refused would otherwise answer for a key that does not exist.
-	isID := chelpers.IsKeyUUID(input.Identifier)
-	isDigest := chelpers.IsKeyDigest(input.Identifier)
-
-	if isID {
+	if chelpers.IsKeyUUID(input.Identifier) {
 		lFunc.Debugf("checking if Key '%s' exists via ID", input.Identifier)
 		exists, key, err := svc.kmsStorage.SelectExistsByID(ctx, strings.ToLower(input.Identifier))
 		if err != nil {
 			lFunc.Errorf("something went wrong while checking if key '%s' exists in storage engine: %s", input.Identifier, err)
 			return nil, err
 		}
-		if exists {
-			return key, nil
+		if !exists {
+			lFunc.Infof("key %s can not be found in storage engine", input.Identifier)
+			return nil, errs.ErrKeyNotFound
 		}
+		return key, nil
 	}
 
-	if isDigest {
+	if chelpers.IsKeyDigest(input.Identifier) {
 		lFunc.Debugf("checking if Key '%s' exists via digest", input.Identifier)
 		copies, err := svc.kmsStorage.SelectByDigest(ctx, strings.ToLower(input.Identifier))
 		if err != nil {
 			lFunc.Errorf("something went wrong while checking if digest '%s' exists in storage engine: %s", input.Identifier, err)
 			return nil, err
 		}
-		if len(copies) > 0 {
-			return singleCopy(lFunc, input.Identifier, copies)
+		if len(copies) == 0 {
+			lFunc.Infof("key %s can not be found in storage engine via digest", input.Identifier)
+			return nil, errs.ErrKeyNotFound
 		}
-	}
-
-	lFunc.Debugf("checking if Key '%s' exists via KeyID", input.Identifier)
-	copies, err := svc.kmsStorage.SelectByKeyID(ctx, input.Identifier)
-	if err != nil {
-		lFunc.Errorf("something went wrong while checking if key '%s' exists in storage engine: %s", input.Identifier, err)
-		return nil, err
-	}
-
-	if len(copies) > 0 {
 		return singleCopy(lFunc, input.Identifier, copies)
 	}
 
-	if isID || isDigest {
-		lFunc.Infof("key %s can not be found in storage engine via id, digest or keyID", input.Identifier)
-		return nil, errs.ErrKeyNotFound
-	}
-
 	lFunc.Debugf("checking if Key '%s' exists via Alias", input.Identifier)
-	exists, key, err := svc.kmsStorage.SelectExistsByAlias(ctx, input.Identifier)
+	keys, err := svc.kmsStorage.SelectByAlias(ctx, input.Identifier)
 	if err != nil {
 		lFunc.Errorf("something went wrong while checking if alias '%s' exists in storage engine: %s", input.Identifier, err)
 		return nil, err
 	}
-
-	if !exists {
-		lFunc.Infof("key %s can not be found in storage engine via keyID or alias", input.Identifier)
+	switch len(keys) {
+	case 0:
+		lFunc.Infof("key %s can not be found in storage engine via alias", input.Identifier)
 		return nil, errs.ErrKeyNotFound
+	case 1:
+		return keys[0], nil
+	default:
+		lFunc.Infof("alias %s is held by %d keys", input.Identifier, len(keys))
+		return nil, errs.ErrKeyAliasAmbiguous
+	}
+}
+
+// keyOfPKCS11URI resolves pkcs11:token-id=<engine>;id=<id>;type=<type>. The id is the key's id since C2; a URI stored
+// before carries the key_id the engine held the key under, which the migration recorded in legacy_key_ids. A key the
+// engine holds under the same reference it reported is found by it too.
+func (svc *KMSServiceBackend) keyOfPKCS11URI(ctx context.Context, lFunc *logrus.Entry, uri string) (*models.Key, error) {
+	engineID, id, _, err := parsePKCS11ID(uri)
+	if err != nil {
+		lFunc.Errorf("failed to parse PKCS11 ID: %s", err)
+		return nil, errs.ErrValidateBadRequest
 	}
 
+	if chelpers.IsKeyUUID(id) {
+		exists, key, err := svc.kmsStorage.SelectExistsByID(ctx, strings.ToLower(id))
+		if err != nil {
+			lFunc.Errorf("something went wrong while checking if key '%s' exists in storage engine: %s", id, err)
+			return nil, err
+		}
+		if exists && key.EngineID == engineID {
+			return key, nil
+		}
+	}
+
+	exists, key, err := svc.kmsStorage.SelectByLegacyID(ctx, engineID, id)
+	if err != nil {
+		lFunc.Errorf("something went wrong while looking up key '%s' of engine '%s' stored before C2: %s", id, engineID, err)
+		return nil, err
+	}
+	if exists {
+		return key, nil
+	}
+
+	exists, key, err = svc.kmsStorage.SelectByEngineKeyID(ctx, engineID, id)
+	if err != nil {
+		lFunc.Errorf("something went wrong while looking up key '%s' of engine '%s': %s", id, engineID, err)
+		return nil, err
+	}
+	if !exists {
+		lFunc.Infof("key %s can not be found in engine %s", id, engineID)
+		return nil, errs.ErrKeyNotFound
+	}
 	return key, nil
 }
 
-// singleCopy returns the key an identifier found in the storage. The same digest or keyID can live in several
-// engines at once, and then it does not address a single key: the caller must say which, rather than have a
-// copy picked silently.
+// singleCopy returns the key a digest found in the storage. The same public key can live in several engines at once,
+// and then its digest does not address a single key: the caller must say which, rather than have a copy picked
+// silently.
 func singleCopy(lFunc *logrus.Entry, identifier string, copies []*models.Key) (*models.Key, error) {
 	if len(copies) == 1 {
 		return copies[0], nil
@@ -390,32 +342,22 @@ func (svc *KMSServiceBackend) GetKeysByPublicKey(ctx context.Context, input serv
 		return nil, errs.ErrValidateBadRequest
 	}
 
-	// Every copy of the key carries the digest of its public key, whatever name its engine holds it under: a key of a
-	// CA imported before the KMS keeps its SKI until it is normalized.
+	// Every copy of the key carries the digest of its public key, whatever reference its engine holds it under.
 	digest, err := chelpers.PublicKeyDigest(input.PublicKey)
 	if err != nil {
 		lFunc.Errorf("could not compute the digest of the public key: %s", err)
 		return nil, errs.ErrValidateBadRequest
 	}
 
-	if input.EngineID == "" {
-		copies, err := svc.kmsStorage.SelectByDigest(ctx, digest)
-		if err != nil {
-			lFunc.Errorf("something went wrong while looking up digest '%s' in storage engine: %s", digest, err)
-			return nil, err
-		}
-		return copies, nil
-	}
-
-	key, err := svc.keyOfEngine(ctx, digest, input.EngineID)
+	copies, err := svc.kmsStorage.SelectByDigest(ctx, digest)
 	if err != nil {
-		lFunc.Errorf("something went wrong while looking up digest '%s' in engine '%s': %s", digest, input.EngineID, err)
+		lFunc.Errorf("something went wrong while looking up digest '%s' in storage engine: %s", digest, err)
 		return nil, err
 	}
-	if key == nil {
-		return []*models.Key{}, nil
+	if input.EngineID == "" {
+		return copies, nil
 	}
-	return []*models.Key{key}, nil
+	return slices.DeleteFunc(copies, func(k *models.Key) bool { return k.EngineID != input.EngineID }), nil
 }
 
 func (svc *KMSServiceBackend) GetKeyStats(ctx context.Context, input services.GetKeyStatsInput) (*models.KeyStats, error) {
@@ -492,69 +434,51 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 		return nil, errs.ErrValidateBadRequest
 	}
 
-	var engine *cryptoengines.CryptoEngine
-	engineID := ""
-	var ok bool
-
-	if input.EngineID == "" {
-		engine, ok = svc.cryptoEngines[svc.defaultCryptoEngineID]
+	engineID := input.EngineID
+	if engineID == "" {
 		engineID = svc.defaultCryptoEngineID
-	} else {
-		engine, ok = svc.cryptoEngines[input.EngineID]
-		engineID = input.EngineID
 	}
-
+	backend, ok := svc.backends[engineID]
 	if !ok {
 		lFunc.Errorf("engine with id %s not found", engineID)
 		return nil, fmt.Errorf("crypto engine not found")
 	}
 
-	engineInstance := *engine
-
-	var (
-		keyID  string
-		signer crypto.Signer
-	)
-
-	err = svc.checkKeySpecEngineCompliance(input.Algorithm, input.Size, engineInstance)
+	err = svc.checkKeySpecEngineCompliance(kmip.OpCreateKeyPair, input.Algorithm, input.Size, engineID, backend)
 	if err != nil {
 		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
 		return nil, err
 	}
 
-	switch input.Algorithm {
-	case "RSA":
-		bits := input.Size
-		keyID, signer, err = engineInstance.CreateRSAPrivateKey(ctx, bits)
-		if err != nil {
-			lFunc.Errorf("error creating RSA private key: %s", err)
-			return nil, errors.New("failed to create RSA private key")
-		}
-	case "ECDSA":
-		var curve elliptic.Curve
-		switch input.Size {
-		case 224:
-			curve = elliptic.P224()
-		case 256:
-			curve = elliptic.P256()
-		case 384:
-			curve = elliptic.P384()
-		case 521:
-			curve = elliptic.P521()
-		default:
-			lFunc.Error("invalid ECDSA key size")
-			return nil, errors.New("invalid ECDSA key size")
-		}
-		keyID, signer, err = engineInstance.CreateECDSAPrivateKey(ctx, curve)
-		if err != nil {
-			lFunc.Errorf("error creating ECDSA private key: %s", err)
-			return nil, err
-		}
-	default:
+	alg, ok := kmipAlgorithm(input.Algorithm)
+	if !ok {
 		lFunc.Errorf("unsupported algorithm: %s", input.Algorithm)
 		return nil, errors.New("unknown or unsupported algorithm")
 	}
+	if alg == kmip.ECDSA && !slices.Contains([]int{224, 256, 384, 521}, input.Size) {
+		lFunc.Error("invalid ECDSA key size")
+		return nil, errors.New("invalid ECDSA key size")
+	}
 
+	id := uuid.NewString() // the KMS assigns the object id before calling the backend (C2)
+	name := keyName(input.Name, id)
+	if err := svc.checkNameFree(ctx, lFunc, name, ""); err != nil {
+		return nil, err
+	}
+
+	handle, err := backend.Generate(ctx, cryptoengines.GenerateSpec{ID: id, ObjectType: kmip.PrivateKey, Algorithm: alg, Length: input.Size})
+	if err != nil {
+		lFunc.Errorf("error creating %s private key: %s", input.Algorithm, err)
+		if alg == kmip.RSA {
+			return nil, errors.New("failed to create RSA private key")
+		}
+		return nil, err
+	}
+	signer, ok := handle.(cryptoengines.Signer)
+	if !ok {
+		lFunc.Errorf("engine %s returned a private key that cannot sign", engineID)
+		return nil, errors.New("unknown or unsupported algorithm")
+	}
 	publicKey := signer.Public()
 	pubBytes, err := x509.MarshalPKIXPublicKey(publicKey)
 	if err != nil {
@@ -577,10 +501,12 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 	}
 
 	kmsKey := models.Key{
-		PKCS11URI:     buildPKCS11ID(engineID, keyID, "private"),
-		KeyID:         keyID,
+		ID:            id,
+		PublicKeyID:   uuid.NewString(),
+		Digest:        chelpers.SPKIDigest(pubBytes),
 		EngineID:      engineID,
-		Name:          input.Name,
+		EngineKeyID:   handle.Ref().EngineKeyID,
+		Name:          name,
 		Aliases:       []string{},
 		HasPrivateKey: true,
 		Algorithm:     input.Algorithm,
@@ -603,25 +529,15 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		return nil, errs.ErrValidateBadRequest
 	}
 
-	// Check if EngineID is provided, otherwise use default
-	var engine *cryptoengines.CryptoEngine
-	engineID := ""
-	var ok bool
-
-	if input.EngineID == "" {
-		engine, ok = svc.cryptoEngines[svc.defaultCryptoEngineID]
+	engineID := input.EngineID
+	if engineID == "" {
 		engineID = svc.defaultCryptoEngineID
-	} else {
-		engine, ok = svc.cryptoEngines[input.EngineID]
-		engineID = input.EngineID
 	}
-
+	backend, ok := svc.backends[engineID]
 	if !ok {
 		lFunc.Errorf("engine with id %s not found", engineID)
 		return nil, fmt.Errorf("crypto engine not found")
 	}
-
-	engineInstance := *engine
 
 	var (
 		publicKey crypto.PublicKey
@@ -638,7 +554,8 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		return nil, errors.New("unsupported private key type")
 	}
 
-	if err := svc.checkKeySpecEngineCompliance(algorithm, size, engineInstance); err != nil {
+	err = svc.checkKeySpecEngineCompliance(kmip.OpRegister, algorithm, size, engineID, backend)
+	if err != nil {
 		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
 		return nil, err
 	}
@@ -650,50 +567,66 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	}
 	digest := chelpers.SPKIDigest(pubBytes)
 
-	// The engine stores a public key once: a row of this engine may already carry it. Every engine names an imported
-	// key after its digest, so a row under another name (a key of a CA imported before the KMS, held under its SKI) is
-	// refused before anything is written to the engine. A row named by the digest is the same key when the engine holds
-	// it; otherwise it has the public key only (the key of a deleted CA) or the engine lost its key, and the imported
-	// private key is added to it.
-	// An import needs only the global create permission, so the caller gets that row, or the name of a row under another
-	// name, without read or update on it. This is accepted: only who holds the private key gets here, and they can already
-	// sign with it outside Lamassu (RFC-008, section 7).
+	// An engine stores a public key once: a key of this engine that holds the private key is the same key and is
+	// refused before anything is written to the engine; the database says whether the KMS holds a key, the engine is
+	// not asked. A key with the public key only (the key of a deleted CA) becomes a pair with the imported private key,
+	// so the certificates that reference it get a key that can sign again (C2 decision 12).
+	// An import needs only the global create permission, so the caller learns the id of that key without read or
+	// update on it. This is accepted: only who holds the private key gets here, and they can already sign with it
+	// outside Lamassu (RFC-008, section 7).
 	// The errors of the storage and of the engine are logged, not returned: their text can carry hosts, URLs or ARNs.
-	existing, err := svc.keyOfEngine(ctx, digest, engineID)
+	copies, err := svc.kmsStorage.SelectByDigest(ctx, digest)
 	if err != nil {
 		lFunc.Errorf("could not look up the public key of the imported key: %s", err)
 		return nil, errors.New("could not look up the public key of the imported key")
 	}
-	if existing != nil && existing.KeyID != existing.Digest {
-		lFunc.Infof("engine %s already stores this public key as key %s", engineID, existing.KeyID)
-		return nil, fmt.Errorf("%w: engine %s stores this public key as key %s", errs.ErrKeyAlreadyExists, engineID, existing.KeyID)
-	}
-	if existing != nil && existing.HasPrivateKey {
-		held, err := engineHolds(ctx, engineInstance, existing.KeyID)
-		if err != nil {
-			lFunc.Errorf("could not tell whether engine %s holds key %s: %s", engineID, existing.KeyID, err)
-			return nil, errors.New("could not tell whether the crypto engine already holds the key")
+	var publicOnly *models.Key
+	for _, k := range copies {
+		// Compromise is for good: compromised material is not imported again, even once its key is destroyed (C3).
+		if k.State == kmip.StateCompromised.String() || k.State == kmip.StateDestroyedCompromised.String() {
+			lFunc.Infof("the imported key is compromised as key %s", k.ID)
+			return nil, fmt.Errorf("%w: this key material is compromised (key %s)", errs.ErrKeyWrongState, k.ID)
 		}
-		if held {
-			lFunc.Infof("engine %s already holds this key as %s", engineID, existing.KeyID)
-			return nil, errs.ErrKeyAlreadyExists
+		if k.HasPrivateKey && k.EngineID == engineID {
+			lFunc.Infof("engine %s already holds this key as %s", engineID, k.ID)
+			return nil, fmt.Errorf("%w: engine %s already holds this key as %s", errs.ErrKeyAlreadyExists, engineID, k.ID)
+		}
+		if !k.HasPrivateKey && publicOnly == nil {
+			publicOnly = k
 		}
 	}
 
-	var keyID string
-	switch k := input.PrivateKey.(type) {
-	case *rsa.PrivateKey:
-		keyID, _, err = engineInstance.ImportRSAPrivateKey(ctx, k)
-	case *ecdsa.PrivateKey:
-		keyID, _, err = engineInstance.ImportECDSAPrivateKey(ctx, k)
+	// A pair completes a public-only key that is still usable: a Deactivated one would otherwise come back Active.
+	if publicOnly != nil && publicOnly.State != kmip.StateActive.String() && publicOnly.State != kmip.StatePreActive.String() {
+		lFunc.Infof("key %s is %s: not completing it with the imported private key", publicOnly.ID, publicOnly.State)
+		return nil, fmt.Errorf("%w: key %s holding this public key is %s", errs.ErrKeyWrongState, publicOnly.ID, publicOnly.State)
 	}
+
+	id := uuid.NewString()
+	name := keyName(input.Name, id)
+	if publicOnly == nil || publicOnly.Name == "" { // otherwise the pair keeps the name of the public-only key
+		if err := svc.checkNameFree(ctx, lFunc, name, ""); err != nil {
+			return nil, err
+		}
+	}
+
+	handle, err := backend.Import(ctx, cryptoengines.ImportSpec{ID: id, ObjectType: kmip.PrivateKey, Private: input.PrivateKey})
 	if err != nil {
 		lFunc.Errorf("failed to import private key: %s", err)
 		return nil, errors.New("failed to import private key")
 	}
+	if _, ok := handle.(cryptoengines.Signer); !ok {
+		lFunc.Errorf("engine %s returned a private key that cannot sign", engineID)
+		return nil, errors.New("failed to import private key")
+	}
 
-	if existing != nil {
-		return svc.addPrivateKeyToRow(ctx, lFunc, existing, input.Name)
+	if publicOnly != nil {
+		return svc.completePair(ctx, lFunc, publicOnly, &models.Key{
+			ID:          id,
+			EngineID:    engineID,
+			EngineKeyID: handle.Ref().EngineKeyID,
+			Name:        name,
+		})
 	}
 
 	pemBlockPub := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubBytes})
@@ -711,11 +644,12 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	}
 
 	kmsKey := models.Key{
-		PKCS11URI:     buildPKCS11ID(engineID, keyID, "private"),
-		KeyID:         keyID,
+		ID:            id,
+		PublicKeyID:   uuid.NewString(),
 		Digest:        digest,
 		EngineID:      engineID,
-		Name:          input.Name,
+		EngineKeyID:   handle.Ref().EngineKeyID,
+		Name:          name,
 		Aliases:       []string{},
 		HasPrivateKey: true,
 		Algorithm:     algorithm,
@@ -729,64 +663,81 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	return svc.kmsStorage.Insert(ctx, &kmsKey)
 }
 
-// engineHolds reports whether the engine holds a key under that name. Failing to read it is not proof that the key is
-// gone (an HSM session that dropped, a throttled vault): the list of the keys of the engine settles it, and when that
-// fails too the answer is unknown.
-func engineHolds(ctx context.Context, engine cryptoengines.CryptoEngine, keyID string) (bool, error) {
-	if _, err := engine.GetPrivateKeyByID(ctx, keyID); err == nil {
-		return true, nil
-	}
-	ids, err := engine.ListPrivateKeyIDs(ctx)
-	if err != nil {
-		return false, err
-	}
-	return slices.Contains(ids, keyID), nil
-}
-
-// keyOfEngine returns the key of the engine whose public key has that digest, or nil: an engine stores a public key once.
-func (svc *KMSServiceBackend) keyOfEngine(ctx context.Context, digest, engineID string) (*models.Key, error) {
-	copies, err := svc.kmsStorage.SelectByDigest(ctx, digest)
-	if err != nil {
-		return nil, err
-	}
-	for _, k := range copies {
-		if k.EngineID == engineID {
-			return k, nil
-		}
-	}
-	return nil, nil
-}
-
-// addPrivateKeyToRow records the private key just imported in the row that already carries its public key under the
-// same name, one whose key the engine did not hold. The row was read before the import, so only the private key and an
-// empty name are written: what was saved in the row meanwhile is kept.
-func (svc *KMSServiceBackend) addPrivateKeyToRow(ctx context.Context, lFunc *logrus.Entry, row *models.Key, name string) (*models.Key, error) {
-	updated, err := svc.kmsStorage.RecordPrivateKey(ctx, row.KeyID, row.EngineID, name)
+// completePair links the private key just imported to the public-only key that carries its public key. The pair keeps
+// what the public-only key had (its name, aliases, tags and metadata); the name of the import is used only when it had
+// none.
+func (svc *KMSServiceBackend) completePair(ctx context.Context, lFunc *logrus.Entry, publicOnly, private *models.Key) (*models.Key, error) {
+	pair, err := svc.kmsStorage.CompletePair(ctx, publicOnly.ID, private)
 	if errors.Is(err, errs.ErrKeyNotFound) {
-		lFunc.Errorf("key %s of engine %s was deleted while its private key was imported", row.KeyID, row.EngineID)
-		return nil, err
+		lFunc.Errorf("key %s was deleted while its private key was imported", publicOnly.ID)
+		return nil, errs.ErrKeyNotFound
+	}
+	if errors.Is(err, errs.ErrKeyNameExists) {
+		lFunc.Infof("the name of the imported key is used by another key: %s", err)
+		return nil, errs.ErrKeyNameExists
+	}
+	if errors.Is(err, errs.ErrKeyAlreadyExists) {
+		lFunc.Infof("another import completed key %s meanwhile: %s", publicOnly.ID, err)
+		return nil, errs.ErrKeyAlreadyExists
 	}
 	if err != nil {
-		lFunc.Errorf("could not record the private key of key %s of engine %s: %s", row.KeyID, row.EngineID, err)
+		lFunc.Errorf("could not record the private key of key %s: %s", publicOnly.ID, err)
 		return nil, errors.New("could not record the imported private key")
 	}
-	lFunc.Infof("key %s of engine %s now holds the imported private key", row.KeyID, row.EngineID)
-	return updated, nil
+	lFunc.Infof("key %s now holds the imported private key as %s", publicOnly.ID, pair.ID)
+	return pair, nil
 }
 
-func (svc *KMSServiceBackend) checkKeySpecEngineCompliance(keyType string, size int, engine cryptoengines.CryptoEngine) error {
-	engineConfig := engine.GetEngineConfig()
-	for _, spec := range engineConfig.SupportedKeyTypes {
-		if spec.Type.String() == keyType {
-			if slices.Contains(spec.Sizes, size) {
-				return nil
-			} else {
-				return fmt.Errorf("key size %d is not supported for key type %s in engine %s", size, keyType, engineConfig.Provider)
-			}
-		}
+// keyName is the name a key is stored under: a name of the forms Lamassu generates gets the suffix of the key's id,
+// so that they never collide (C2, "Names"). A name that already ends with this key's suffix is kept as is.
+func keyName(name, id string) string {
+	if !chelpers.IsGeneratedKeyName(name) {
+		return name
+	}
+	if suffixed := chelpers.SuffixKeyName("", id); strings.HasSuffix(name, suffixed) || strings.HasSuffix(name, " · "+id) {
+		return name
+	}
+	return chelpers.SuffixKeyName(name, id)
+}
+
+// checkNameFree refuses a name that another key than exceptID has, before the engine is called: the storage refuses it
+// too, but a key generated or imported in the engine would then stay there without a row.
+func (svc *KMSServiceBackend) checkNameFree(ctx context.Context, lFunc *logrus.Entry, name, exceptID string) error {
+	if name == "" {
+		return nil
+	}
+	exists, other, err := svc.kmsStorage.SelectExistsByName(ctx, name)
+	if err != nil {
+		lFunc.Errorf("could not check whether name %q is in use: %s", name, err)
+		return errors.New("could not check whether the key name is in use")
+	}
+	if exists && other.ID != exceptID {
+		lFunc.Infof("name %q is used by key %s", name, other.ID)
+		return errs.ErrKeyNameExists
+	}
+	return nil
+}
+
+// checkKeySpecEngineCompliance checks that backend, the engine engineID, can do op (Create Key Pair for a created
+// key, Register for an imported one) with keys of that type and size.
+func (svc *KMSServiceBackend) checkKeySpecEngineCompliance(op kmip.Operation, keyType string, size int, engineID string, backend cryptoengines.Backend) error {
+	provider := ""
+	if engine, ok := svc.cryptoEngines[engineID]; ok {
+		provider = (*engine).GetEngineConfig().Provider
+	}
+	caps := backend.Capabilities()
+
+	alg, ok := kmipAlgorithm(keyType)
+	if ok && caps.Supports(op, alg, size) {
+		return nil
+	}
+	if ok && slices.ContainsFunc(caps.Items, func(c cryptoengines.Capability) bool {
+		return c.Operation == op && c.Algorithm == alg
+	}) {
+		return fmt.Errorf("key size %d is not supported for key type %s in engine %s", size, keyType, provider)
 	}
 
-	return fmt.Errorf("key type %s is not supported in engine %s", keyType, engineConfig.Provider)
+	return fmt.Errorf("key type %s is not supported in engine %s", keyType, provider)
 }
 
 func (svc *KMSServiceBackend) UpdateKeyMetadata(ctx context.Context, input services.UpdateKeyMetadataInput) (*models.Key, error) {
@@ -855,29 +806,15 @@ func (svc *KMSServiceBackend) UpdateKeyAliases(ctx context.Context, input servic
 				return nil, errs.ErrKeyAliasReservedFormat
 			}
 
-			// Check for duplicate aliases
-			exist, _, err := svc.kmsStorage.SelectExistsByAlias(ctx, alias)
+			// Aliases are unique (C2): an alias another key has would make both ambiguous.
+			holders, err := svc.kmsStorage.SelectByAlias(ctx, alias)
 			if err != nil {
 				lFunc.Errorf("failed to check if alias exists for key '%s': %v", input.ID, err)
 				return nil, err
 			}
-
-			if exist {
-				lFunc.Errorf("duplicate alias '%s' found for key '%s'", alias, input.ID)
-				return nil, fmt.Errorf("duplicate alias found")
-			}
-
-			// A keyID wins over an alias when resolving an identifier, so an alias that
-			// matches one would never resolve to this key.
-			shadowed, err := svc.kmsStorage.SelectByKeyID(ctx, alias)
-			if err != nil {
-				lFunc.Errorf("failed to check if alias '%s' collides with a keyID: %v", alias, err)
-				return nil, err
-			}
-
-			if len(shadowed) > 0 {
-				lFunc.Errorf("alias '%s' collides with an existing keyID", alias)
-				return nil, errs.ErrKeyAliasCollidesWithKeyID
+			if slices.ContainsFunc(holders, func(k *models.Key) bool { return k.ID != key.ID }) {
+				lFunc.Errorf("alias '%s' is used by another key", alias)
+				return nil, errs.ErrKeyAliasExists
 			}
 		}
 	}
@@ -916,7 +853,10 @@ func (svc *KMSServiceBackend) UpdateKeyName(ctx context.Context, input services.
 		return nil, err
 	}
 
-	key.Name = input.Name
+	key.Name = keyName(input.Name, key.ID)
+	if err := svc.checkNameFree(ctx, lFunc, key.Name, key.ID); err != nil {
+		return nil, err
+	}
 	updatedKey, err := svc.kmsStorage.Update(ctx, key)
 	if err != nil {
 		lFunc.Errorf("failed to update key name: %s", err)
@@ -951,167 +891,4 @@ func (svc *KMSServiceBackend) UpdateKeyTags(ctx context.Context, input services.
 	}
 
 	return updatedKey, nil
-}
-
-func (svc *KMSServiceBackend) DeleteKeyByID(ctx context.Context, input services.GetKeyInput) error {
-	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
-
-	err := kmsValidator.Struct(input)
-	if err != nil {
-		lFunc.Errorf("DeleteKeyByID struct validation error: %s", err)
-		return errs.ErrValidateBadRequest
-	}
-
-	key, err := svc.GetKey(ctx, services.GetKeyInput{
-		Identifier: input.Identifier,
-	})
-	if err != nil {
-		lFunc.Errorf("something went wrong while checking if key '%s' exists in storage engine: %s", input.Identifier, err)
-		return err
-	}
-
-	engine, ok := svc.cryptoEngines[key.EngineID]
-	if !ok {
-		return fmt.Errorf("engine with id %s not found", key.EngineID)
-	}
-	engineInstance := *engine
-
-	_, err = engineInstance.GetPrivateKeyByID(ctx, key.KeyID)
-	if err != nil {
-		lFunc.Errorf("could not get key from engine: %s", err)
-		return fmt.Errorf("key not found")
-	}
-
-	// The engine copy is only deleted once the row is: a key a certificate references keeps both.
-	lFunc.Debugf("deleting key %s (engine %s)", key.KeyID, key.EngineID)
-	err = svc.kmsStorage.DeleteWith(ctx, key.KeyID, key.EngineID, func() error {
-		return engineInstance.DeleteKey(ctx, key.KeyID)
-	})
-	if errors.Is(err, errs.ErrKeyInUse) {
-		lFunc.Infof("key %s (engine %s) is in use, not deleting it", key.KeyID, key.EngineID)
-		return errs.ErrKeyInUse
-	}
-	if err != nil {
-		lFunc.Errorf("delete key error: %s", err)
-		return fmt.Errorf("failed to delete key: %w", err)
-	}
-
-	lFunc.Infof("key %s deleted successfully", key.KeyID)
-
-	return nil
-}
-
-func (svc *KMSServiceBackend) SignMessage(ctx context.Context, input services.SignMessageInput) (*models.MessageSignature, error) {
-	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
-
-	// Setup common KMS operation components
-	setup, err := svc.initKMSKeyOperation(ctx, input.Identifier, input.Algorithm, "SignMessage", input)
-	if err != nil {
-		return nil, err
-	}
-
-	digest, err := calculateDigest(setup.Hash, input.MessageType, input.Message)
-	if err != nil {
-		lFunc.Errorf("calculate digest error: %s", err)
-		return nil, err
-	}
-
-	entropy := software.NewLamassuEntropy(ctx)
-
-	var signature []byte
-	if setup.IsRSA {
-		if digest == nil {
-			return nil, errors.New("digest is nil")
-		}
-		if setup.IsPSS {
-			opts := &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: setup.Hash}
-			signature, err = setup.Signer.Sign(entropy, digest, opts)
-			if err != nil {
-				lFunc.Errorf("RSA-PSS Sign error: %s", err)
-				return nil, err
-			}
-		} else {
-			signature, err = setup.Signer.Sign(entropy, digest, setup.Hash)
-			if err != nil {
-				lFunc.Errorf("RSA Sign error: %s", err)
-				return nil, err
-			}
-		}
-	} else {
-		if digest == nil {
-			return nil, errors.New("digest is nil")
-		}
-
-		signature, err = setup.Signer.Sign(entropy, digest, setup.Hash)
-		if err != nil {
-			lFunc.Errorf("ECDSA Sign error: %s", err)
-			return nil, err
-		}
-	}
-
-	return &models.MessageSignature{
-		Signature: signature,
-	}, nil
-}
-
-func (svc *KMSServiceBackend) VerifySignature(ctx context.Context, input services.VerifySignInput) (*models.MessageValidation, error) {
-	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
-
-	// Setup common KMS operation components
-	setup, err := svc.initKMSKeyOperation(ctx, input.Identifier, input.Algorithm, "VerifySignature", input)
-	if err != nil {
-		return nil, err
-	}
-
-	publicKey := setup.Signer.Public()
-
-	digest, err := calculateDigest(setup.Hash, input.MessageType, input.Message)
-	if err != nil {
-		lFunc.Errorf("calculate digest error: %s", err)
-		return nil, err
-	}
-
-	if setup.IsRSA {
-		pub, ok := publicKey.(*rsa.PublicKey)
-		if !ok {
-			return nil, errors.New("key is not RSA key")
-		}
-		if setup.IsPSS {
-			opts := &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: setup.Hash}
-			err = rsa.VerifyPSS(pub, setup.Hash, digest, input.Signature, opts)
-			if err != nil {
-				lFunc.Errorf("RSA-PSS verify error: %s", err)
-				return &models.MessageValidation{
-					Valid: false,
-				}, nil
-			}
-			return &models.MessageValidation{
-				Valid: true,
-			}, nil
-		} else {
-			err = rsa.VerifyPKCS1v15(pub, setup.Hash, digest, input.Signature)
-			if err != nil {
-				lFunc.Errorf("RSA verify error: %s", err)
-				return &models.MessageValidation{
-					Valid: false,
-				}, nil
-			}
-			return &models.MessageValidation{
-				Valid: true,
-			}, nil
-		}
-	} else {
-		pub, ok := publicKey.(*ecdsa.PublicKey)
-		if !ok {
-			return nil, errors.New("key is not ECDSA key")
-		}
-		if !ecdsa.VerifyASN1(pub, digest, input.Signature) {
-			return &models.MessageValidation{
-				Valid: false,
-			}, nil
-		}
-		return &models.MessageValidation{
-			Valid: true,
-		}, nil
-	}
 }

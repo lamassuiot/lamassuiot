@@ -41,19 +41,21 @@ var CAFilterableFields = map[string]FilterFieldType{
 }
 
 var KMSFilterableFields = map[string]FilterFieldType{
-	"id":              StringFilterFieldType,
-	"digest":          StringFilterFieldType,
-	"key_id":          StringFilterFieldType,
-	"engine_id":       StringFilterFieldType,
-	"has_private_key": EnumFilterFieldType,
-	"algorithm":       StringFilterFieldType,
-	"size":            NumberFilterFieldType,
-	"public_key":      StringFilterFieldType,
-	"status":          StringFilterFieldType,
-	"creation_ts":     DateFilterFieldType,
-	"name":            StringFilterFieldType,
-	"tags":            StringArrayFilterFieldType,
-	"metadata":        JsonFilterFieldType,
+	"id":                       StringFilterFieldType,
+	"public_key_id":            StringFilterFieldType,
+	"digest":                   StringFilterFieldType,
+	"engine_id":                StringFilterFieldType,
+	"has_private_key":          EnumFilterFieldType,
+	"object_type":              StringFilterFieldType,
+	"state":                    StringFilterFieldType,
+	"cryptographic_usage_mask": NumberFilterFieldType,
+	"algorithm":                StringFilterFieldType,
+	"size":                     NumberFilterFieldType,
+	"public_key":               StringFilterFieldType,
+	"creation_ts":              DateFilterFieldType,
+	"name":                     StringFilterFieldType,
+	"tags":                     StringArrayFilterFieldType,
+	"metadata":                 JsonFilterFieldType,
 }
 
 var IssuanceProfileFilterableFields = map[string]FilterFieldType{

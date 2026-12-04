@@ -35,7 +35,10 @@ const (
 	EventUpdateKMSKeyAliases   EventType = "kms.aliases.update"
 	EventUpdateKMSKeyName      EventType = "kms.name.update"
 	EventUpdateKMSKeyTags      EventType = "kms.tags.update"
-	EventDeleteKMSKey          EventType = "kms.delete"
+	EventActivateKMSKey        EventType = "kms.activate"
+	EventRevokeKMSKey          EventType = "kms.revoke"
+	EventDestroyKMSKey         EventType = "kms.destroy"
+	EventCheckKMSKey           EventType = "kms.check"
 	EventSignMessageKMSKey     EventType = "kms.sign"
 	EventVerifySignatureKMSKey EventType = "kms.verify"
 

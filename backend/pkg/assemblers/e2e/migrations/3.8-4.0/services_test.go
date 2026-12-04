@@ -15,7 +15,7 @@ import (
 )
 
 // cryptoEngines is the crypto engine config of the KMS: the filesystem engine on the directory phase 1 wrote, with the
-// renaming of keys at start that an upgrade turns on.
+// deprecated migrate_keys_format an upgraded 3.8 configuration may still carry, which only warns since C2.
 func (e *env) cryptoEngines() config.CryptoEngines {
 	return config.CryptoEngines{
 		LogLevel:          cconfig.Info,

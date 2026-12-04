@@ -131,6 +131,19 @@ type SignMessageBody struct {
 	MessageType models.SignMessageType `json:"message_type"`
 }
 
+// DeactivateKeyBody deactivates a key: Reason is a non-compromise KMIP revocation reason, CessationOfOperation when empty.
+type DeactivateKeyBody struct {
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// RevokeKeyBody marks a key compromised: Reason is KeyCompromise or CACompromise.
+type RevokeKeyBody struct {
+	Reason                   string     `json:"reason"`
+	Message                  string     `json:"message,omitempty"`
+	CompromiseOccurrenceDate *time.Time `json:"compromise_occurrence_date,omitempty"`
+}
+
 type VerifySignBody struct {
 	Algorithm   string                 `json:"algorithm"`
 	Message     []byte                 `json:"message"`

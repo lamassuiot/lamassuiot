@@ -273,3 +273,69 @@ func TestMigrateWithConfigRunsBeforeTheKMSSchemaIsMigrated(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, Result{Skipped: 3}, result)
 }
+
+// A kms schema migrated to the managed objects (C2) keeps kms_keys, frozen for the KMS: the tool registers the keys of
+// the CAs there, and the ca C2 migration converts them (kms.convert_pending_keys) and makes the certificates reference
+// the managed object. Two CAs named alike get one name each.
+func TestMigrateWithConfigAfterManagedObjects(t *testing.T) {
+	cfg, suite := postgrestest.BeforeSuite([]string{postgres.KMS_SCHEMA, postgres.CA_SCHEMA}, false)
+	defer suite.AfterSuite()
+
+	ctx := context.Background()
+	logger := helpers.SetupLogger(cconfig.Info, "Test", "ca-to-kms")
+	require.NoError(t, postgres.MigrateDatabase(logger, cfg, postgres.KMS_SCHEMA))
+	caDB := suite.DB[postgres.CA_SCHEMA]
+	_, err := postgres.NewMigrator(logger, caDB).Goose.UpTo(ctx, lastCAMigrationOf38)
+	require.NoError(t, err)
+
+	for _, serial := range []string{"ca-1", "ca-2"} {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		require.NoError(t, err)
+		tmpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(time.Now().UnixNano()),
+			Subject:               pkix.Name{CommonName: "Same CA"},
+			NotBefore:             time.Now().Add(-time.Hour),
+			NotAfter:              time.Now().Add(24 * time.Hour),
+			IsCA:                  true,
+			BasicConstraintsValid: true,
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+		require.NoError(t, err)
+		certificate := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+		require.NoError(t, caDB.Exec(`INSERT INTO certificates
+			(serial_number, metadata, issuer_meta_serial_number, issuer_meta_id, issuer_meta_level, status, certificate, key_meta_type, key_meta_bits, key_meta_strength,
+			subject_common_name, subject_organization, subject_organization_unit, subject_country, subject_state, subject_locality,
+			valid_from, valid_to, revocation_timestamp, revocation_reason, "type", engine_id, subject_key_id, is_ca)
+			VALUES (?, '{}', ?, ?, 0, 'ACTIVE', ?, 'ECDSA', 256, 'HIGH', 'Same CA', '', '', '', '', '',
+			now(), now() + interval '1 day', '0001-01-01', 'Unspecified', 'MANAGED', 'e1', ?, true)`,
+			serial, serial, serial, certificate, keyIDFromPub(t, key.Public())).Error)
+		require.NoError(t, caDB.Exec(`INSERT INTO ca_certificates (id, serial_number) VALUES (?, ?)`, serial, serial).Error)
+	}
+
+	storageConf := cconfig.PluggableStorageEngine{
+		Provider: cconfig.Postgres,
+		Config: map[string]any{
+			"hostname": cfg.Hostname,
+			"port":     cfg.Port,
+			"username": cfg.Username,
+			"password": string(cfg.Password),
+		},
+	}
+	result, err := MigrateWithConfig(ctx, logger, storageConf, false)
+	require.NoError(t, err)
+	require.Equal(t, Result{Inserted: 2}, result)
+
+	require.NoError(t, postgres.MigrateDatabase(logger, cfg, postgres.CA_SCHEMA))
+	var names []string
+	require.NoError(t, caDB.Raw(`SELECT o.name FROM certificates c JOIN kms.managed_objects o ON o.id = c.key_id
+		WHERE c.serial_number IN ('ca-1', 'ca-2') ORDER BY o.name`).Scan(&names).Error)
+	require.Len(t, names, 2, "both certificates reference a managed object")
+	require.NotEqual(t, names[0], names[1])
+	for _, name := range names {
+		require.Regexp(t, `^Key For CA CN=Same CA \(imported\)( · [0-9a-f]{8})?$`, name)
+	}
+
+	result, err = MigrateWithConfig(ctx, logger, storageConf, false)
+	require.NoError(t, err)
+	require.Equal(t, Result{}, result, "the ca schema is migrated: nothing to do")
+}

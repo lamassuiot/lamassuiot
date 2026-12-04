@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-playground/validator/v10"
+	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	coreservices "github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/stretchr/testify/require"
@@ -74,7 +75,7 @@ func (kms *caIDKMS) CreateKey(context.Context, coreservices.CreateKeyInput) (*mo
 	if err != nil {
 		return nil, err
 	}
-	return &models.Key{KeyID: "01020304", Algorithm: "ECDSA", PublicKey: base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}, nil
+	return &models.Key{ID: idOne, EngineID: "e1", Digest: chelpers.SPKIDigest(der), HasPrivateKey: true, Algorithm: "ECDSA", PublicKey: base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}, nil
 }
 func (kms *caIDKMS) SignMessage(_ context.Context, input coreservices.SignMessageInput) (*models.MessageSignature, error) {
 	signature, err := ecdsa.SignASN1(rand.Reader, kms.key, input.Message)

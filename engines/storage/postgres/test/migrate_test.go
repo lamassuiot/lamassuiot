@@ -353,7 +353,12 @@ func TestMigrationTablesCreated(t *testing.T) {
 			name:   "KMS database creates correct tables",
 			dbName: postgres.KMS_SCHEMA,
 			expectedTables: []string{
-				"kms_keys",
+				"kms_keys", // frozen by C2, dropped by the next release
+				"managed_objects",
+				"public_keys",
+				"object_attributes",
+				"object_links",
+				"legacy_key_ids",
 				"goose_db_version",
 			},
 		},

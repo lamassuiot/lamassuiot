@@ -138,7 +138,7 @@ func (f deleteCAFixture) addIssuedCertificate(caID, serial string) {
 type deleteCAKMS struct{ *importCAKMS }
 
 func (kms deleteCAKMS) GetKey(context.Context, coreservices.GetKeyInput) (*models.Key, error) {
-	return &models.Key{KeyID: "k1", EngineID: "e1"}, nil
+	return &models.Key{ID: "k1", EngineID: "e1", HasPrivateKey: true}, nil
 }
 
 type deleteCAFixture struct {
@@ -167,7 +167,7 @@ func newDeleteCAFixture(t *testing.T, reason models.RevocationReason) deleteCAFi
 		"ca-1": {ID: "ca-1", Certificate: c2, CertificateSerialNumber: "c2"},
 	}}}
 	certs := &deleteCertRepo{importCertificateRepo: &importCertificateRepo{certificates: map[string]models.Certificate{"c1": c1, "c2": c2}}}
-	kms := &importCAKMS{importedKey: &models.Key{KeyID: "k1", EngineID: "e1"}}
+	kms := &importCAKMS{importedKey: &models.Key{ID: "k1", EngineID: "e1", HasPrivateKey: true}}
 	logger := logrus.New()
 	logger.SetOutput(io.Discard)
 	svc := &CAServiceBackend{caStorage: cas, certStorage: certs, kmsService: deleteCAKMS{kms}, logger: logrus.NewEntry(logger)}

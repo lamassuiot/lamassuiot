@@ -112,20 +112,20 @@ func (m *mockCACertStorage) Delete(_ context.Context, _ string) error { return n
 
 // mockKMSStorage implements KMSKeys.
 type mockKMSStorage struct {
-	existing  map[string]*models.Key // pre-populated; simulate already-migrated keys
-	inserted  []*models.Key          // records inserted during test
-	insertErr error                  // optional error returned by Insert
-	existsErr error                  // optional error returned by SelectExistsByKeyID
+	existing  map[string]*KMSKey // pre-populated; simulate already-migrated keys
+	inserted  []*KMSKey          // records inserted during test
+	insertErr error              // optional error returned by Insert
+	existsErr error              // optional error returned by SelectExistsByKeyID
 }
 
 func newMockKMSStorage() *mockKMSStorage {
-	return &mockKMSStorage{existing: map[string]*models.Key{}}
+	return &mockKMSStorage{existing: map[string]*KMSKey{}}
 }
 
 // kmsKeyIndex mirrors the (key_id, engine_id) identity of a stored key.
 func kmsKeyIndex(keyID, engineID string) string { return keyID + "@" + engineID }
 
-func (m *mockKMSStorage) SelectExistsByKeyID(_ context.Context, keyID, engineID string) (bool, *models.Key, error) {
+func (m *mockKMSStorage) SelectExistsByKeyID(_ context.Context, keyID, engineID string) (bool, *KMSKey, error) {
 	if m.existsErr != nil {
 		return false, nil, m.existsErr
 	}
@@ -133,8 +133,8 @@ func (m *mockKMSStorage) SelectExistsByKeyID(_ context.Context, keyID, engineID 
 	return ok, k, nil
 }
 
-func (m *mockKMSStorage) SelectByDigest(_ context.Context, digest string) ([]*models.Key, error) {
-	var copies []*models.Key
+func (m *mockKMSStorage) SelectByDigest(_ context.Context, digest string) ([]*KMSKey, error) {
+	var copies []*KMSKey
 	for _, k := range m.existing {
 		if k.Digest == digest {
 			copies = append(copies, k)
@@ -143,7 +143,7 @@ func (m *mockKMSStorage) SelectByDigest(_ context.Context, digest string) ([]*mo
 	return copies, nil
 }
 
-func (m *mockKMSStorage) Insert(_ context.Context, key *models.Key) (*models.Key, error) {
+func (m *mockKMSStorage) Insert(_ context.Context, key *KMSKey) (*KMSKey, error) {
 	if m.insertErr != nil {
 		return nil, m.insertErr
 	}
@@ -165,14 +165,14 @@ type controlledKMSStorage struct {
 	insertions int
 }
 
-func (c *controlledKMSStorage) SelectExistsByKeyID(ctx context.Context, keyID, engineID string) (bool, *models.Key, error) {
+func (c *controlledKMSStorage) SelectExistsByKeyID(ctx context.Context, keyID, engineID string) (bool, *KMSKey, error) {
 	return c.inner.SelectExistsByKeyID(ctx, keyID, engineID)
 }
 
-func (c *controlledKMSStorage) SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error) {
+func (c *controlledKMSStorage) SelectByDigest(ctx context.Context, digest string) ([]*KMSKey, error) {
 	return c.inner.SelectByDigest(ctx, digest)
 }
-func (c *controlledKMSStorage) Insert(ctx context.Context, key *models.Key) (*models.Key, error) {
+func (c *controlledKMSStorage) Insert(ctx context.Context, key *KMSKey) (*KMSKey, error) {
 	c.insertions++
 	if c.insertions > c.failAfter {
 		return nil, errors.New("simulated insert failure")
@@ -559,6 +559,10 @@ func TestRunMigration_InsertsNewKey(t *testing.T) {
 	if got.EngineID != "engine-a" {
 		t.Errorf("EngineID: got %q, want engine-a", got.EngineID)
 	}
+	// the name has the form the CA gives the keys of imported CAs, which the KMS recognizes as generated (C2)
+	if got.Name != "Key For CA CN=MyCA (imported)" {
+		t.Errorf("Name: got %q, want %q", got.Name, "Key For CA CN=MyCA (imported)")
+	}
 	if got.Algorithm != "RSA" {
 		t.Errorf("Algorithm: got %q, want RSA", got.Algorithm)
 	}
@@ -580,7 +584,7 @@ func TestRunMigration_InsertsNewKey(t *testing.T) {
 func TestRunMigration_SkipsExistingKey(t *testing.T) {
 	entry := newKeyEntryFromRSA(t, "engine-a", "serial-1", "MyCA")
 	kms := newMockKMSStorage()
-	kms.existing[kmsKeyIndex(entry.keyID, entry.engineID)] = &models.Key{KeyID: entry.keyID, EngineID: entry.engineID}
+	kms.existing[kmsKeyIndex(entry.keyID, entry.engineID)] = &KMSKey{KeyID: entry.keyID, EngineID: entry.engineID}
 
 	ins, skip, fail := runMigration(context.Background(), silentLogger(), kms, map[string]*keyEntry{entry.keyID: entry}, false)
 
@@ -633,7 +637,7 @@ func TestRunMigration_DryRun_DoesNotInsert(t *testing.T) {
 func TestRunMigration_DryRun_SkipsExistingKey(t *testing.T) {
 	entry := newKeyEntryFromRSA(t, "engine-a", "serial-1", "MyCA")
 	kms := newMockKMSStorage()
-	kms.existing[kmsKeyIndex(entry.keyID, entry.engineID)] = &models.Key{KeyID: entry.keyID, EngineID: entry.engineID}
+	kms.existing[kmsKeyIndex(entry.keyID, entry.engineID)] = &KMSKey{KeyID: entry.keyID, EngineID: entry.engineID}
 
 	ins, skip, fail := runMigration(context.Background(), silentLogger(), kms, map[string]*keyEntry{entry.keyID: entry}, true)
 
@@ -648,7 +652,7 @@ func TestRunMigration_Mixed_NewExistingFailed(t *testing.T) {
 	failEntry := newKeyEntryFromRSA(t, "engine-a", "fail-sn", "FailCA")
 
 	inner := newMockKMSStorage()
-	inner.existing[kmsKeyIndex(existingEntry.keyID, existingEntry.engineID)] = &models.Key{KeyID: existingEntry.keyID, EngineID: existingEntry.engineID}
+	inner.existing[kmsKeyIndex(existingEntry.keyID, existingEntry.engineID)] = &KMSKey{KeyID: existingEntry.keyID, EngineID: existingEntry.engineID}
 
 	kms := &controlledKMSStorage{inner: inner, failAfter: 1}
 
@@ -791,7 +795,7 @@ func TestMigrate_ImportedCAWhoseKeyIsStoredUnderItsDigest_IsNotRegisteredAgain(t
 	digest := keyIDFromPub(t, ca.Certificate.Certificate.PublicKey)
 
 	kms := newMockKMSStorage()
-	kms.existing[kmsKeyIndex(digest, "engine-a")] = &models.Key{KeyID: digest, Digest: digest, EngineID: "engine-a", HasPrivateKey: true}
+	kms.existing[kmsKeyIndex(digest, "engine-a")] = &KMSKey{KeyID: digest, Digest: digest, EngineID: "engine-a", HasPrivateKey: true}
 
 	result, err := Migrate(context.Background(), silentLogger(), &mockCACertStorage{certs: []models.CACertificate{ca}}, kms, false)
 	if err != nil {

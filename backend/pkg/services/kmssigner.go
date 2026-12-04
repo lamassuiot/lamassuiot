@@ -22,24 +22,14 @@ type kmsCryptoSigner struct {
 	ctx context.Context
 }
 
+// NewKMSCryptoSigner signs with a KMS key. Certificates, CRLs, CSRs and OCSP responses are all signatures: the key's
+// usage mask must have Sign (C3); what may be signed with a CA key is the CA's decision, not the KMS's.
 func NewKMSCryptoSigner(ctx context.Context, kms models.Key, kmsSDK services.KMSService) crypto.Signer {
 	return &kmsCryptoSigner{
 		ctx: ctx,
 		sdk: kmsSDK,
 		key: kms,
 	}
-}
-
-// kmsKeyIdentifier addresses a key by (keyID, engineID): the keyID alone stops resolving as soon as
-// another engine holds a copy of the key.
-func kmsKeyIdentifier(key *models.Key) string {
-	if key.PKCS11URI != "" {
-		return key.PKCS11URI
-	}
-	if key.EngineID != "" {
-		return buildPKCS11ID(key.EngineID, key.KeyID, "private")
-	}
-	return key.KeyID
 }
 
 func (s *kmsCryptoSigner) Public() crypto.PublicKey {
@@ -120,7 +110,7 @@ func (s *kmsCryptoSigner) Sign(rand io.Reader, digest []byte, opts crypto.Signer
 	}
 
 	response, err := s.sdk.SignMessage(s.ctx, services.SignMessageInput{
-		Identifier:  kmsKeyIdentifier(&s.key),
+		Identifier:  s.key.ID,
 		Algorithm:   signAlg,
 		Message:     digest,
 		MessageType: models.Hashed,

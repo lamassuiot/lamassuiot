@@ -5,6 +5,8 @@ DECLARE
  role_record record;
  ca_ids text[];
  problem text;
+ signer_engine text;
+ signer_key text;
 BEGIN
  IF to_regclass('ca.certificates') IS NULL OR to_regclass('ca.ca_certificates') IS NULL THEN
   RAISE EXCEPTION 'ca schema not found: migrate the ca schema before the va schema';
@@ -68,9 +70,21 @@ BEGIN
      role_record.latest_crl_valid_until);
   ELSE
    -- ACTIVE settings need the engine and the key of their signer, and the key must be in the KMS
-   -- (crl_settings_signer_by_status, crl_settings_signer_key_fk).
-   IF NOT EXISTS (SELECT 1 FROM ca.certificates c JOIN kms.kms_keys k ON k.engine_id = c.engine_id AND k.key_id = c.key_id
-     WHERE c.serial_number = role_record.crl_signer_certificate_serial_number) THEN
+   -- (crl_settings_signer_by_status, crl_settings_signer_key_fk). The ca schema is migrated before the va schema, so its
+   -- certificates may already reference the key by its managed object id (C2, ca/20261201110000): the kms_keys row of
+   -- that object is then found through kms.legacy_key_ids, which va/20261201120000 maps back to the object.
+   signer_engine := NULL;
+   signer_key := NULL;
+   SELECT k.engine_id, k.key_id INTO signer_engine, signer_key
+    FROM ca.certificates c JOIN kms.kms_keys k ON k.engine_id = c.engine_id AND k.key_id = c.key_id
+    WHERE c.serial_number = role_record.crl_signer_certificate_serial_number;
+   IF signer_key IS NULL AND to_regclass('kms.legacy_key_ids') IS NOT NULL THEN
+    SELECT l.engine_id, l.key_id INTO signer_engine, signer_key
+     FROM ca.certificates c JOIN kms.legacy_key_ids l ON l.object_id = c.key_id
+     WHERE c.serial_number = role_record.crl_signer_certificate_serial_number
+     ORDER BY l.engine_id, l.key_id LIMIT 1;
+   END IF;
+   IF signer_key IS NULL THEN
     RAISE EXCEPTION 'VA role %, CA %: signer certificate % has no key, so it cannot sign CRLs. Point the role to a signer with a key, or fix the key reference of the certificate, before upgrading',
      role_record.ca_ski, ca_ids[1], role_record.crl_signer_certificate_serial_number;
    END IF;
@@ -80,7 +94,7 @@ BEGIN
    -- makes the VA monitor publish a new one under the CA ID, whose IDP lists both URLs, on its first run.
    INSERT INTO crl_settings (ca_id, legacy_ski, signer_serial_number, signer_engine_id, signer_key_id, validity,
      refresh_interval, regenerate_on_revoke, status, latest_crl_version, latest_crl_valid_from, latest_crl_valid_until)
-   SELECT ca_ids[1], role_record.ca_ski, c.serial_number, c.engine_id, c.key_id, role_record.crl_validity,
+   SELECT ca_ids[1], role_record.ca_ski, c.serial_number, signer_engine, signer_key, role_record.crl_validity,
      role_record.crl_refresh_interval, role_record.crl_regenerate_on_revoke, 'ACTIVE', role_record.latest_crl_version,
      role_record.latest_crl_valid_from, LEAST(role_record.latest_crl_valid_until, now())
    FROM ca.certificates c WHERE c.serial_number = role_record.crl_signer_certificate_serial_number;

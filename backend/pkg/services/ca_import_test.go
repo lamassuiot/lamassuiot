@@ -161,9 +161,14 @@ func (kms *importCAKMS) UpdateKeyMetadata(context.Context, coreservices.UpdateKe
 	return &key, nil
 }
 
-func (kms *importCAKMS) DeleteKeyByID(_ context.Context, input coreservices.GetKeyInput) error {
+// RevokeKey and DestroyKey are how the CA retires the key of a deleted CA (C3 D9): deletedKeys records the destroyed ones.
+func (kms *importCAKMS) RevokeKey(_ context.Context, input coreservices.RevokeKeyInput) (*models.Key, error) {
+	return &models.Key{ID: input.Identifier, State: "Deactivated"}, nil
+}
+
+func (kms *importCAKMS) DestroyKey(_ context.Context, input coreservices.KeyActionInput) (*models.Key, error) {
 	kms.deletedKeys = append(kms.deletedKeys, input.Identifier)
-	return nil
+	return &models.Key{ID: input.Identifier, State: "Destroyed"}, nil
 }
 
 func newImportCAService(t *testing.T) (*CAServiceBackend, *importCARepo) {
@@ -373,7 +378,7 @@ func TestImportCAKeepsImportedKeyWhenInsertFails(t *testing.T) {
 		t.Run(insertErr.Error(), func(t *testing.T) {
 			svc, repo := newImportCAService(t)
 			kms := svc.kmsService.(*importCAKMS)
-			kms.importedKey = &models.Key{KeyID: "imported", EngineID: "engine", PKCS11URI: "pkcs11:token-id=engine;id=imported;type=private"}
+			kms.importedKey = &models.Key{ID: "imported", EngineID: "engine", PKCS11URI: "pkcs11:token-id=engine;id=imported;type=private"}
 			// ImportCA rejects a key that does not match the certificate before importing it.
 			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 			require.NoError(t, err)

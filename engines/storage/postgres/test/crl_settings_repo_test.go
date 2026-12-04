@@ -23,6 +23,7 @@ type crlSettingsFixture struct {
 	signer  *models.Certificate
 	signer2 *models.Certificate
 	caDB    *gorm.DB
+	kmsDB   *gorm.DB
 }
 
 func newCRLSettingsFixture(t *testing.T) (crlSettingsFixture, func()) {
@@ -46,16 +47,15 @@ func newCRLSettingsFixture(t *testing.T) (crlSettingsFixture, func()) {
 	signer2 := newTestCertificate(t, 102, "e2", "k2")
 	_, err = certs.Insert(context.Background(), signer2)
 	require.NoError(t, err)
-	return crlSettingsFixture{repo: repo, certs: certs, kms: kms, signer: signer, signer2: signer2, caDB: suite.DB[postgres.CA_SCHEMA]}, func() { suite.AfterSuite() }
+	return crlSettingsFixture{repo: repo, certs: certs, kms: kms, signer: signer, signer2: signer2, caDB: suite.DB[postgres.CA_SCHEMA], kmsDB: suite.DB[postgres.KMS_SCHEMA]}, func() { suite.AfterSuite() }
 }
 
 func (f crlSettingsFixture) settings(caID string, legacySKI *string) *models.CRLSettings {
 	return &models.CRLSettings{
-		CAID:           caID,
-		LegacySKI:      legacySKI,
-		Status:         models.CRLSettingsActive,
-		SignerEngineID: &f.signer.EngineID,
-		SignerKeyID:    &f.signer.KeyID,
+		CAID:        caID,
+		LegacySKI:   legacySKI,
+		Status:      models.CRLSettingsActive,
+		SignerKeyID: &f.signer.KeyID,
 		Options: models.CRLSettingsOptions{
 			SignerSerialNumber: f.signer.SerialNumber,
 			Validity:           models.TimeDuration(time.Hour),
@@ -67,7 +67,7 @@ func (f crlSettingsFixture) settings(caID string, legacySKI *string) *models.CRL
 }
 
 func (f crlSettingsFixture) key(cert *models.Certificate) models.CRLSignerKey {
-	return models.CRLSignerKey{EngineID: cert.EngineID, KeyID: cert.KeyID}
+	return models.CRLSignerKey{KeyID: cert.KeyID}
 }
 
 func TestCRLSettingsRepo(t *testing.T) {
@@ -183,8 +183,7 @@ func TestCRLSettingsRepoLifecycle(t *testing.T) {
 	t.Run("insert stores the key of the signer", func(t *testing.T) {
 		insert("ins")
 		s := get("ins")
-		require.Equal(t, "e1", str(s.SignerEngineID))
-		require.Equal(t, "k1", str(s.SignerKeyID))
+		require.Equal(t, testKeyID("e1", "k1"), str(s.SignerKeyID))
 
 		noKey := f.settings("ins-nokey", nil)
 		noKey.SignerKeyID = nil
@@ -199,8 +198,7 @@ func TestCRLSettingsRepoLifecycle(t *testing.T) {
 		updated, err := f.repo.UpdateOptions(ctx, "upd", opts, f.key(f.signer2))
 		require.NoError(t, err)
 		require.Equal(t, f.signer2.SerialNumber, updated.Options.SignerSerialNumber)
-		require.Equal(t, "e2", str(updated.SignerEngineID))
-		require.Equal(t, "k2", str(updated.SignerKeyID))
+		require.Equal(t, testKeyID("e2", "k2"), str(updated.SignerKeyID))
 	})
 
 	t.Run("final is conditional on the version of the final CRL", func(t *testing.T) {
@@ -212,7 +210,6 @@ func TestCRLSettingsRepoLifecycle(t *testing.T) {
 		require.NoError(t, f.repo.MarkFinal(ctx, "fin", big.NewInt(3)))
 		s := get("fin")
 		require.Equal(t, models.CRLSettingsFinal, s.Status)
-		require.Nil(t, s.SignerEngineID)
 		require.Nil(t, s.SignerKeyID)
 		require.Equal(t, f.signer.SerialNumber, s.Options.SignerSerialNumber, "the certificate is still retained")
 
@@ -289,13 +286,13 @@ func TestReleaseKeyRetainedByCRLSettings(t *testing.T) {
 	require.Empty(t, holders(nil))
 
 	require.NoError(t, f.certs.ReleaseKey(ctx, serials))
-	require.ErrorIs(t, f.kms.Delete(ctx, "k1", "e1"), errs.ErrKeyInUse, "the settings still retain the key")
+	require.ErrorIs(t, purgeTestKey(f.kmsDB, "e1", "k1"), errs.ErrKeyInUse, "the settings still retain the key")
 
 	require.NoError(t, f.repo.MarkFinal(ctx, "ca-a", nil))
 	require.Equal(t, []string{"ca-b"}, holders(serials))
 	require.NoError(t, f.repo.MarkFinal(ctx, "ca-b", nil))
 	require.Empty(t, holders(serials))
-	require.NoError(t, f.kms.Delete(ctx, "k1", "e1"))
+	require.NoError(t, purgeTestKey(f.kmsDB, "e1", "k1"))
 }
 
 // CRLSettingsHoldingKey only reads: it neither waits for nor takes the locks of the certificates it checks, so it does not

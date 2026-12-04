@@ -78,12 +78,6 @@ func (m *MockKMSService) UpdateKeyTags(ctx context.Context, input services.Updat
 	return args.Get(0).(*models.Key), args.Error(1)
 }
 
-// DeleteKeyByID deletes a key by identifier
-func (m *MockKMSService) DeleteKeyByID(ctx context.Context, input services.GetKeyInput) error {
-	args := m.Called(ctx, input)
-	return args.Error(0)
-}
-
 // SignMessage signs a message using a key
 func (m *MockKMSService) SignMessage(ctx context.Context, input services.SignMessageInput) (*models.MessageSignature, error) {
 	args := m.Called(ctx, input)
@@ -94,4 +88,34 @@ func (m *MockKMSService) SignMessage(ctx context.Context, input services.SignMes
 func (m *MockKMSService) VerifySignature(ctx context.Context, input services.VerifySignInput) (*models.MessageValidation, error) {
 	args := m.Called(ctx, input)
 	return args.Get(0).(*models.MessageValidation), args.Error(1)
+}
+
+func (m *MockKMSService) ActivateKey(ctx context.Context, input services.KeyActionInput) (*models.Key, error) {
+	args := m.Called(ctx, input)
+	key, _ := args.Get(0).(*models.Key)
+	return key, args.Error(1)
+}
+
+func (m *MockKMSService) RevokeKey(ctx context.Context, input services.RevokeKeyInput) (*models.Key, error) {
+	args := m.Called(ctx, input)
+	key, _ := args.Get(0).(*models.Key)
+	return key, args.Error(1)
+}
+
+func (m *MockKMSService) DestroyKey(ctx context.Context, input services.KeyActionInput) (*models.Key, error) {
+	args := m.Called(ctx, input)
+	key, _ := args.Get(0).(*models.Key)
+	return key, args.Error(1)
+}
+
+func (m *MockKMSService) CheckKey(ctx context.Context, input services.CheckKeyInput) (*services.CheckKeyOutput, error) {
+	args := m.Called(ctx, input)
+	out, _ := args.Get(0).(*services.CheckKeyOutput)
+	return out, args.Error(1)
+}
+
+func (m *MockKMSService) GetKeyAttributes(ctx context.Context, input services.GetKeyAttributesInput) (*services.KeyAttributes, error) {
+	args := m.Called(ctx, input)
+	out, _ := args.Get(0).(*services.KeyAttributes)
+	return out, args.Error(1)
 }

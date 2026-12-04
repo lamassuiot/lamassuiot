@@ -26,6 +26,8 @@ type Check struct {
 	Name string
 	// Covers lists the migrations whose abort conditions the check reports, e.g. "va/20261111120000_crl_settings".
 	Covers []string
+	// Warning marks a check whose problems do not stop the migrations: they report what the upgrade changes.
+	Warning bool
 	// Run returns the problems found, each naming the offending objects, or an error if the check could not run.
 	Run func(ctx context.Context, env *Env) (problems []string, err error)
 }
@@ -48,14 +50,14 @@ func RunChecks(ctx context.Context, env *Env, checks []Check) []Result {
 }
 
 // ExitCode is 0 when every check ran with no problem, 1 when every check ran and one found a problem, and 2 when
-// a check could not run: then the absence of problems proves nothing.
+// a check could not run: then the absence of problems proves nothing. Warnings do not count as problems.
 func ExitCode(results []Result) int {
 	code := 0
 	for _, r := range results {
 		if r.Err != nil {
 			return 2
 		}
-		if len(r.Problems) > 0 {
+		if len(r.Problems) > 0 && !r.Check.Warning {
 			code = 1
 		}
 	}
@@ -73,6 +75,10 @@ func Report(w io.Writer, results []Result) {
 			fmt.Fprintf(w, "[%s] ok\n", r.Check.Name)
 		}
 		for _, p := range r.Problems {
+			if r.Check.Warning {
+				fmt.Fprintf(w, "[%s] warning: %s\n", r.Check.Name, p)
+				continue
+			}
 			fmt.Fprintf(w, "[%s] %s\n", r.Check.Name, p)
 		}
 		for _, m := range r.Check.Covers {

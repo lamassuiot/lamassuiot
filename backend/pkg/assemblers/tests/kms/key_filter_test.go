@@ -132,8 +132,8 @@ func TestGetKeysFilterByMetadataJsonPath(t *testing.T) {
 	if len(found) != 1 {
 		t.Fatalf("expected 1 key with environment=production, got %d", len(found))
 	}
-	if found[0].KeyID != key1.KeyID {
-		t.Fatalf("expected key1, got %s", found[0].KeyID)
+	if found[0].ID != key1.ID {
+		t.Fatalf("expected key1, got %s", found[0].ID)
 	}
 
 	// Test 2: Boolean matching - critical equals true

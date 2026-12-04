@@ -1,0 +1,43 @@
+<html><body>
+<h1><a name="_Toc1"></a>11<span>&nbsp;&nbsp;</span>Enumerations</h1>
+<h2><a name="_Toc2"></a>11.34 Object Type Enumeration</h2>
+<table>
+ <tr><td colspan=2><p>Object Type</p></td></tr>
+ <tr><td><p><b>Name</b></p></td><td><p><b>Value</b></p></td></tr>
+ <tr><td><p>Certificate</p></td><td><p><span>00000001</span></p></td></tr>
+ <tr><td><p>Symmetric Key</p></td><td><p><span>00000002</span></p></td></tr>
+ <tr><td><p>(Reserved)</p></td><td><p>00000005</p></td></tr>
+ <tr><td><p>Extensions</p></td><td><p>8XXXXXXX</p></td></tr>
+</table>
+<h2>11.38 PKCS#11 Function Enumeration</h2>
+<p>The PKCS#11 Function enumerations are the 1-based offset count of the function.</p>
+<h2>11.54 Split Key Method Enumeration</h2>
+<table>
+ <tr><td>Name</td><td>Value</td></tr>
+ <tr><td>Polynomial Sharing GF (2<sup>16</sup>)</td><td>00000002</td></tr>
+ <tr><td>Polynomial Sharing GF (2<sup>8</sup>)</td><td>00000004</td></tr>
+</table>
+<h2>11.56 Tag Enumeration</h2>
+<table>
+ <tr><td>Tag</td></tr>
+ <tr><td>Name</td><td>Value</td></tr>
+ <tr><td>(Unused)</td><td>000000 - 420000</td></tr>
+ <tr><td>Activation Date</td><td>420001</td></tr>
+ <tr><td>(Reserved)</td><td>420009</td></tr>
+ <tr><td>Rotate Interval</td><td>0x42016A</td></tr>
+ <tr><td>Extensions</td><td>540000 &#8211; 54FFFF</td></tr>
+</table>
+<h1>12 Bit Masks</h1>
+<h2>12.1 Cryptographic Usage Mask</h2>
+<table>
+ <tr><td>Value</td><td>Description</td></tr>
+ <tr><td>Sign</td><td>Allow for signing.</td></tr>
+</table>
+<table>
+ <tr><td>Name</td><td>Value</td></tr>
+ <tr><td>Sign</td><td>00000001</td></tr>
+ <tr><td>(Reserved)</td><td>00000040</td></tr>
+ <tr><td>Certificate Sign</td><td>00001000</td></tr>
+ <tr><td>Extensions</td><td>XXX00000</td></tr>
+</table>
+</body></html>

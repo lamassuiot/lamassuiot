@@ -24,7 +24,7 @@ const defaultEngine, otherEngine = "filesystem-1", "vault-1"
 func importKeyInto(t *testing.T, key *ecdsa.PrivateKey, engineIDs ...string) {
 	t.Helper()
 	for _, engineID := range engineIDs {
-		_, err := serverTest.KMS.Service.ImportKey(context.Background(), services.ImportKeyInput{PrivateKey: key, EngineID: engineID, Name: "import-key-test"})
+		_, err := serverTest.KMS.Service.ImportKey(context.Background(), services.ImportKeyInput{PrivateKey: key, EngineID: engineID}) // no name: names are unique
 		require.NoError(t, err)
 	}
 }
@@ -71,7 +71,7 @@ func TestImportCAWithKey(t *testing.T) {
 		ca, err := caSDK.ImportCA(ctx, services.ImportCAInput{ProfileID: profile.ID, Key: key, CACertificate: (*models.X509Certificate)(cert), EngineID: defaultEngine})
 		require.NoError(t, err)
 		require.Equal(t, defaultEngine, ca.Certificate.EngineID)
-		require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), ca.Certificate.KeyID)
+		require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), keyDigest(t, ca.Certificate.KeyID))
 	})
 }
 
@@ -158,7 +158,7 @@ func TestImportCAWithoutKeyFindsItsKeyByPublicKey(t *testing.T) {
 				return
 			}
 			require.Equal(t, models.CertificateTypeManaged, ca.Certificate.Type)
-			require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), ca.Certificate.KeyID)
+			require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), keyDigest(t, ca.Certificate.KeyID))
 		})
 	}
 }
@@ -192,7 +192,7 @@ func TestSignCertificateLinksAKeyHeldBySeveralEngines(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.CertificateTypeManaged, cert.Type)
 	require.Equal(t, defaultEngine, cert.EngineID)
-	require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), cert.KeyID)
+	require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), keyDigest(t, cert.KeyID))
 }
 
 // subCAIssuedOutsideLamassu returns an intermediate CA certificate whose issuer is not in Lamassu.
@@ -352,7 +352,7 @@ func TestReimportingADeletedKeylessCALinksTheKey(t *testing.T) {
 		require.NoError(t, err)
 
 		require.Equal(t, models.CertificateTypeImportedWithKey, ca.Certificate.Type)
-		require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), ca.Certificate.KeyID)
+		require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), keyDigest(t, ca.Certificate.KeyID))
 		require.Equal(t, ca.Certificate.KeyID, storedKeyID(t, ca.Certificate.SerialNumber))
 		requireKeyInUse(t, &ca.Certificate)
 		requireSigns(t, ca, "reimport-with-key-leaf")
@@ -367,7 +367,7 @@ func TestReimportingADeletedKeylessCALinksTheKey(t *testing.T) {
 
 		require.Equal(t, models.CertificateTypeManaged, ca.Certificate.Type)
 		require.Equal(t, defaultEngine, ca.Certificate.EngineID)
-		require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), ca.Certificate.KeyID)
+		require.Equal(t, kmsKeyIDOf(t, &key.PublicKey), keyDigest(t, ca.Certificate.KeyID))
 		requireSigns(t, ca, "reimport-key-in-kms-leaf")
 	})
 }

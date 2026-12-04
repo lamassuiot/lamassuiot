@@ -237,7 +237,7 @@ func setupStatsTestData(t *testing.T, ctx context.Context, kmsTest *tests.KMSTes
 			t.Fatalf("failed to create test key %s: %s", testKey.name, err)
 		}
 		t.Logf("Created test key: %s (ID: %s, Engine: %s, Algorithm: %s)",
-			key.Name, key.KeyID, key.EngineID, key.Algorithm)
+			key.Name, key.ID, key.EngineID, key.Algorithm)
 	}
 
 	t.Logf("Successfully created %d test keys for statistics tests", len(testKeys))

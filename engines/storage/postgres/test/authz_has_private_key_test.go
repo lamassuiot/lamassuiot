@@ -40,10 +40,7 @@ func newHasPrivateKeyFixture(t *testing.T) hasPrivateKeyFixture {
 	require.NoError(t, err)
 
 	insertTestKey(t, kms, "engine", "private")
-	_, err = kms.Insert(context.Background(), &models.Key{
-		KeyID: "public", EngineID: "engine", Name: "public", Algorithm: "ECDSA", Size: 256, PublicKey: "pub-public", Digest: fakeDigest("public"),
-		HasPrivateKey: false, Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{},
-	})
+	insertTestPublicKey(t, kms, "engine", "public")
 	require.NoError(t, err)
 
 	f := hasPrivateKeyFixture{db: db, certs: certs, cas: cas, caWithKey: "ca-with-key", caWithoutKey: "ca-without-key",

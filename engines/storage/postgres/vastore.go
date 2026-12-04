@@ -97,8 +97,8 @@ func notActive(status models.CRLSettingsStatus) bool { return status != models.C
 
 func (db *PostgresCRLSettingsStore) UpdateOptions(ctx context.Context, caID string, options models.CRLSettingsOptions, signer models.CRLSignerKey) (*models.CRLSettings, error) {
 	tx := db.db.WithContext(ctx).Table("crl_settings").Where("ca_id = ? AND status = ?", caID, models.CRLSettingsActive).
-		Select("refresh_interval", "validity", "signer_serial_number", "regenerate_on_revoke", "signer_engine_id", "signer_key_id").
-		Updates(&models.CRLSettings{Options: options, SignerEngineID: nullable(signer.EngineID), SignerKeyID: nullable(signer.KeyID)})
+		Select("refresh_interval", "validity", "signer_serial_number", "regenerate_on_revoke", "signer_key_id").
+		Updates(&models.CRLSettings{Options: options, SignerKeyID: nullable(signer.KeyID)})
 	if err := signerError(tx.Error); err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func (db *PostgresCRLSettingsStore) MarkFinal(ctx context.Context, caID string, 
 	if latestVersion != nil {
 		q = q.Where("latest_crl_version = ?", latestVersion.String())
 	}
-	tx := q.Updates(map[string]any{"status": models.CRLSettingsFinal, "signer_engine_id": nil, "signer_key_id": nil})
+	tx := q.Updates(map[string]any{"status": models.CRLSettingsFinal, "signer_key_id": nil})
 	if tx.Error != nil {
 		return tx.Error
 	}
@@ -146,7 +146,7 @@ func (db *PostgresCRLSettingsStore) MarkFinal(ctx context.Context, caID string, 
 func (db *PostgresCRLSettingsStore) MarkArchived(ctx context.Context, caID string) error {
 	tx := db.db.WithContext(ctx).Table("crl_settings").
 		Where("ca_id = ? AND status IN ?", caID, []models.CRLSettingsStatus{models.CRLSettingsActive, models.CRLSettingsFinal}).
-		Updates(map[string]any{"status": models.CRLSettingsArchived, "signer_serial_number": nil, "signer_engine_id": nil, "signer_key_id": nil})
+		Updates(map[string]any{"status": models.CRLSettingsArchived, "signer_serial_number": nil, "signer_key_id": nil})
 	if tx.Error != nil {
 		return tx.Error
 	}

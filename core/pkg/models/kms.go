@@ -12,7 +12,8 @@ import (
 // CertificateKey identifies the KMS key of a certificate and carries only its public material:
 // reading a certificate does not grant access to the key's aliases, tags or metadata.
 type CertificateKey struct {
-	KeyID     string `json:"key_id"`
+	ID        string `json:"id"`
+	Digest    string `json:"digest"`
 	EngineID  string `json:"engine_id"`
 	PKCS11URI string `json:"pkcs11_uri"`
 	Algorithm string `json:"algorithm"`
@@ -20,37 +21,51 @@ type CertificateKey struct {
 	PublicKey string `json:"public_key"`
 }
 
-// KMS
+// Key is one key as REST shows it: a row of kms.kms_keys_view, which joins the private object of a pair with its
+// public object, or shows a public object that has no private one (C2, KMIP managed objects).
 type Key struct {
-	PKCS11URI string `json:"pkcs11_uri" gorm:"-"`
-	// ID is a UUID the database assigns when the key is stored; Digest is the hex SHA-256 of the DER
-	// SubjectPublicKeyInfo of its public key. Either one finds the key, as does an alias.
-	//
-	// The primary key of the table is still (key_id, engine_id), and the model says so: otherwise gorm takes the
-	// field called ID for it, and saving a key without an id would insert it instead of updating it.
-	ID            string         `json:"id" gorm:"column:id;default:gen_random_uuid()"`
-	Digest        string         `json:"digest" gorm:"column:digest"`
-	KeyID         string         `json:"key_id" gorm:"primaryKey"`
-	Name          string         `json:"name"`
-	Aliases       []string       `json:"aliases" gorm:"serializer:json"`
-	EngineID      string         `json:"engine_id" gorm:"primaryKey"`
-	HasPrivateKey bool           `json:"has_private_key"`
-	Algorithm     string         `json:"algorithm"`
-	Size          int            `json:"size"`
-	PublicKey     string         `json:"public_key"`
-	CreationTS    time.Time      `json:"creation_ts"`
-	Tags          []string       `json:"tags" gorm:"serializer:json"`
-	Metadata      map[string]any `json:"metadata" gorm:"serializer:json"`
+	// ID is the KMIP Unique Identifier of the key's private object (of its public object when it has no private one):
+	// a UUID the KMS assigns, which never changes. PublicKeyID is the id of the public object (equal to ID when the key
+	// has no private object). Digest is the hex SHA-256 of the DER SubjectPublicKeyInfo of the public key.
+	ID          string `json:"id" gorm:"column:id;primaryKey"`
+	PublicKeyID string `json:"public_key_id" gorm:"column:public_key_id"`
+	Digest      string `json:"digest" gorm:"column:digest"`
+	EngineID    string `json:"engine_id" gorm:"column:engine_id;serializer:nullstring"`
+	// EngineKeyID is the backend's own reference to the key (the engine's digest name today, the provider's identifier
+	// for a native engine). Internal: no API, event or authz filter carries it.
+	EngineKeyID            string         `json:"-" gorm:"column:engine_key_id;serializer:nullstring"`
+	PKCS11URI              string         `json:"pkcs11_uri" gorm:"-"`
+	Name                   string         `json:"name" gorm:"column:name;serializer:nullstring"`
+	Aliases                []string       `json:"aliases" gorm:"serializer:json"`
+	HasPrivateKey          bool           `json:"has_private_key"`
+	ObjectType             string         `json:"object_type"`
+	State                  string         `json:"state"`
+	CryptographicUsageMask int            `json:"cryptographic_usage_mask"`
+	Algorithm              string         `json:"algorithm"`
+	Size                   int            `json:"size"`
+	PublicKey              string         `json:"public_key"`
+	CreationTS             time.Time      `json:"creation_ts"`
+	Tags                   []string       `json:"tags" gorm:"serializer:json"`
+	Metadata               map[string]any `json:"metadata" gorm:"serializer:json"`
 }
 
+// AfterFind sets the PKCS#11 URI of a key held by an engine: pkcs11:token-id=<engine>;id=<id>;type=<private|public>.
 func (k *Key) AfterFind(tx *gorm.DB) (err error) {
+	k.SetPKCS11URI()
+	return nil
+}
+
+// SetPKCS11URI sets PKCS11URI from EngineID, ID and HasPrivateKey; a key without engine has none.
+func (k *Key) SetPKCS11URI() {
+	if k.EngineID == "" {
+		k.PKCS11URI = ""
+		return
+	}
 	keyType := "public"
 	if k.HasPrivateKey {
 		keyType = "private"
 	}
-
-	k.PKCS11URI = fmt.Sprintf("pkcs11:token-id=%s;id=%s;type=%s", k.EngineID, k.KeyID, keyType)
-	return nil
+	k.PKCS11URI = fmt.Sprintf("pkcs11:token-id=%s;id=%s;type=%s", k.EngineID, k.ID, keyType)
 }
 
 type Signature []byte

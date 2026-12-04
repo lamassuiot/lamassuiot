@@ -12,9 +12,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCryptoEngines(t *testing.T) {
@@ -132,7 +135,7 @@ func TestCreateKey(t *testing.T) {
 			before: func(svc services.KMSService) error { return nil },
 			run: func(kmsSDK services.KMSService) (*models.Key, error) {
 				return kmsSDK.CreateKey(context.Background(), services.CreateKeyInput{
-					Name:      "Test RSA Key",
+					Name:      "Test RSA 2048 Key", // key names are unique: OK/DefaultEngine uses "Test RSA Key"
 					Algorithm: "RSA",
 					Size:      2048,
 					EngineID:  "filesystem-1",
@@ -912,95 +915,47 @@ func TestGetKey(t *testing.T) {
 	}
 }
 
-func TestDeleteKeyByID(t *testing.T) {
+// Removing a key over REST is deactivate, then destroy (C3, decision 10): the material goes, the key and its metadata
+// stay, in state Destroyed, and it no longer signs.
+func TestKeyLifecycleREST(t *testing.T) {
 	kmsTest, err := StartKMSServiceTestServer(t)
 	if err != nil {
-		t.Fatalf("could not create CA test server: %s", err)
+		t.Fatalf("could not create KMS test server: %s", err)
 	}
+	ctx := context.Background()
+	sdk := kmsTest.HttpKMSSDK
 
-	// Helper to import a key and return its ID
-	importKey := func(name string, bits int) string {
-		pem := func(bits int) any {
-			priv, _ := rsa.GenerateKey(rand.Reader, bits)
-			return priv
-		}(bits)
-		key, err := kmsTest.HttpKMSSDK.ImportKey(context.Background(), services.ImportKeyInput{
-			Name:       name,
-			PrivateKey: pem,
-			EngineID:   "filesystem-1",
-		})
-		if err != nil {
-			t.Fatalf("failed to import key for DeleteKeyByID test: %s", err)
-		}
-		return key.PKCS11URI
-	}
+	key, err := sdk.CreateKey(ctx, services.CreateKeyInput{Algorithm: "ECDSA", Size: 256, Name: "lifecycle-key"})
+	require.NoError(t, err)
+	require.Equal(t, "Active", key.State)
+	target := services.KeyActionInput{Identifier: key.ID}
 
-	var validKeyID string
+	_, err = sdk.DestroyKey(ctx, target)
+	require.ErrorIs(t, err, errs.ErrKeyWrongState, "an Active key is deactivated first")
 
-	testcases := []struct {
-		name        string
-		before      func()
-		run         func() error
-		resultCheck func(err error) error
-	}{
-		{
-			name: "OK/DeleteKeyByID-Valid",
-			before: func() {
-				validKeyID = importKey("KeyToDelete", 2048)
-			},
-			run: func() error {
-				return kmsTest.HttpKMSSDK.DeleteKeyByID(context.Background(), services.GetKeyInput{Identifier: validKeyID})
-			},
-			resultCheck: func(err error) error {
-				if err != nil {
-					return fmt.Errorf("should not error on DeleteKeyByIdentifier:%s", err)
-				}
-				// Try to get the key, should not be found
-				_, getErr := kmsTest.HttpKMSSDK.GetKey(context.Background(), services.GetKeyInput{Identifier: validKeyID})
-				if getErr == nil {
-					return fmt.Errorf("expected error when getting deleted key, got nil")
-				}
-				return nil
-			},
-		},
-		{
-			name:   "Error/DeleteKeyByID-NotFound",
-			before: func() {},
-			run: func() error {
-				return kmsTest.HttpKMSSDK.DeleteKeyByID(context.Background(), services.GetKeyInput{Identifier: "nonexistent-key-id"})
-			},
-			resultCheck: func(err error) error {
-				if err == nil {
-					return fmt.Errorf("expected error for not found key, got nil")
-				}
-				return nil
-			},
-		},
-		{
-			name:   "Error/DeleteKeyByID-InvalidContext",
-			before: func() {},
-			run: func() error {
-				return kmsTest.HttpKMSSDK.DeleteKeyByID(nil, services.GetKeyInput{Identifier: "any-id"})
-			},
-			resultCheck: func(err error) error {
-				if err == nil {
-					return fmt.Errorf("expected error for invalid context, got nil")
-				}
-				return nil
-			},
-		},
-	}
+	deactivated, err := sdk.RevokeKey(ctx, services.RevokeKeyInput{KeyActionInput: target, Reason: kmip.RevocationCessationOfOperation})
+	require.NoError(t, err)
+	require.Equal(t, "Deactivated", deactivated.State)
 
-	for _, tc := range testcases {
-		t.Run(tc.name, func(t *testing.T) {
-			tc.before()
-			err := tc.run()
-			err = tc.resultCheck(err)
-			if err != nil {
-				t.Fatalf("unexpected result in test case: %s", err)
-			}
-		})
-	}
+	destroyed, err := sdk.DestroyKey(ctx, target)
+	require.NoError(t, err)
+	require.Equal(t, "Destroyed", destroyed.State)
+
+	stored, err := sdk.GetKey(ctx, services.GetKeyInput{Identifier: key.ID})
+	require.NoError(t, err, "the key stays")
+	require.Equal(t, "Destroyed", stored.State)
+
+	_, err = sdk.SignMessage(ctx, services.SignMessageInput{Identifier: key.ID, Algorithm: "ECDSA_SHA_256",
+		Message: []byte("m"), MessageType: models.Raw})
+	require.ErrorIs(t, err, errs.ErrKeyDestroyed)
+
+	attrs, err := sdk.GetKeyAttributes(ctx, services.GetKeyAttributesInput{KeyActionInput: target, Names: []string{"State", "DestroyDate"}})
+	require.NoError(t, err)
+	require.Len(t, attrs.Attributes, 2)
+	require.Equal(t, "DestroyDate", attrs.Attributes[1].Name)
+
+	_, err = sdk.DestroyKey(ctx, services.KeyActionInput{Identifier: "nonexistent-key"})
+	require.ErrorIs(t, err, errs.ErrKeyNotFound)
 }
 
 func TestSignMessage(t *testing.T) {

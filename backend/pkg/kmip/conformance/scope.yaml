@@ -1,0 +1,108 @@
+# Needs that are out of scope by design, with the reason from the high-level design (Non-goals, Decisions).
+# Widening the scope means removing codes here and moving the affected manifest entries to planned.
+- code: alg:ChaCha20
+  why: 'Non-goals: algorithms other than AES, RSA, ECDSA and EC (ChaCha20, 3DES, HMAC, DSA…)'
+- code: alg:ChaCha20Poly1305
+  why: 'Non-goals: algorithms other than AES, RSA, ECDSA and EC (ChaCha20, 3DES, HMAC, DSA…)'
+- code: alg:DES3
+  why: 'Non-goals: algorithms other than AES, RSA, ECDSA and EC (ChaCha20, 3DES, HMAC, DSA…)'
+- code: alg:DSA
+  why: 'Non-goals: algorithms other than AES, RSA, ECDSA and EC (ChaCha20, 3DES, HMAC, DSA…)'
+- code: alg:ECDH
+  why: 'Non-goals: algorithms other than AES, RSA, ECDSA and EC (ChaCha20, 3DES, HMAC, DSA…)'
+- code: alg:HMAC_SHA1
+  why: 'Non-goals: algorithms other than AES, RSA, ECDSA and EC (ChaCha20, 3DES, HMAC, DSA…)'
+- code: alg:HMAC_SHA256
+  why: 'Non-goals: algorithms other than AES, RSA, ECDSA and EC (ChaCha20, 3DES, HMAC, DSA…)'
+- code: feature:async
+  why: 'Non-goals: asynchronous processing (the Asynchronous Indicator is answered synchronously)'
+- code: feature:login
+  why: 'Non-goals: Login, Logout, Delegated Login and Authentication in messages (identity is mTLS)'
+- code: feature:streaming
+  why: 'Non-goals: multi-part (streaming) cryptographic operations'
+- code: fmt:ECPrivateKey
+  why: Key formats outside the C5 codec (Raw, Transparent Symmetric, PKCS#1, PKCS#8, Transparent RSA, X.509)
+- code: fmt:Opaque
+  why: Key formats outside the C5 codec (Raw, Transparent Symmetric, PKCS#1, PKCS#8, Transparent RSA, X.509)
+- code: fmt:PKCS_12
+  why: Key formats outside the C5 codec (Raw, Transparent Symmetric, PKCS#1, PKCS#8, Transparent RSA, X.509)
+- code: fmt:TransparentDSAPrivateKey
+  why: Key formats outside the C5 codec (Raw, Transparent Symmetric, PKCS#1, PKCS#8, Transparent RSA, X.509)
+- code: fmt:TransparentDSAPublicKey
+  why: Key formats outside the C5 codec (Raw, Transparent Symmetric, PKCS#1, PKCS#8, Transparent RSA, X.509)
+- code: hash:SHA_1
+  why: 'Decision 9: SHA-1 is rejected by the crypto policy'
+- code: mode:AEAD
+  why: 'Non-goals: block cipher modes other than GCM, CBC and ECB (AES-XTS…)'
+- code: mode:NISTKeyWrap
+  why: 'Non-goals: block cipher modes other than GCM, CBC and ECB (AES-XTS…)'
+- code: mode:XTS
+  why: 'Non-goals: block cipher modes other than GCM, CBC and ECB (AES-XTS…)'
+- code: obj:Certificate
+  why: 'Non-goals: object types other than SymmetricKey, PrivateKey and PublicKey'
+- code: obj:OpaqueObject
+  why: 'Non-goals: object types other than SymmetricKey, PrivateKey and PublicKey'
+- code: obj:PGPKey
+  why: 'Non-goals: object types other than SymmetricKey, PrivateKey and PublicKey'
+- code: obj:SecretData
+  why: 'Non-goals: object types other than SymmetricKey, PrivateKey and PublicKey'
+- code: obj:SplitKey
+  why: 'Non-goals: object types other than SymmetricKey, PrivateKey and PublicKey'
+- code: op:Archive
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:Cancel
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:Certify
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:CreateSplitKey
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:DelegatedLogin
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:DeriveKey
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:GetConstraints
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:Hash
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:Import
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:JoinSplitKey
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:Login
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:Logout
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:MAC
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:MACVerify
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:PKCS_11
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:Poll
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:Process
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:QueryAsynchronousRequests
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:RNGRetrieve
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:RNGSeed
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:ReCertify
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:ReKey
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:ReKeyKeyPair
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:Recover
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:SetConstraints
+  why: 'Non-goals: operation not planned in any phase'
+- code: op:SetDefaults
+  why: 'Non-goals: operation not planned in any phase'
+- code: pad:OAEP
+  why: 'Non-goals: padding methods other than None, PKCS5, PSS and PKCS#1 v1.5 (RSA-OAEP…)'
+- code: policy:gcm-client-iv
+  why: 'Decision 3: GCM with a caller-supplied IV stays forbidden'
+- code: policy:sha1
+  why: 'Decision 9: SHA-1 in signatures is rejected by the crypto policy'

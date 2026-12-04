@@ -65,17 +65,25 @@ func kmsGuardRouter(authenticated bool, svc services.KMSService) (*gin.Engine, *
 }
 
 func TestKMSEveryEndpointRunsItsDeclaredGuard(t *testing.T) {
+	const (
+		resolvedID = "0190a6c4-7f3e-4b2a-9c1d-3e5f6a7b8c01"
+		pathID     = "0190a6c4-7f3e-4b2a-9c1d-3e5f6a7b8c02"
+	)
+	// The authz key of a KMS key is its id (C2). An id is the key; any other identifier is resolved to the key first,
+	// so a PKCS#11 URI of a key stored before C2 (its engine name in id=) is authorized on the key it reaches.
 	for _, test := range []struct {
-		name, identifier, engineID string
-		authenticated, alias       bool
+		name, identifier, wantID string
+		authenticated, lookup    bool
 	}{
 		{name: "unauthenticated", identifier: "my-key"},
-		{name: "uri/engine-1", identifier: "pkcs11:token-id=engine-1;id=shared-key", engineID: "engine-1", authenticated: true},
-		{name: "uri/engine-2", identifier: "pkcs11:token-id=engine-2;id=shared-key", engineID: "engine-2", authenticated: true},
-		{name: "alias", identifier: "my-key", engineID: "engine-1", authenticated: true, alias: true},
+		{name: "id", identifier: pathID, wantID: pathID, authenticated: true},
+		{name: "id in uppercase", identifier: strings.ToUpper(pathID), wantID: pathID, authenticated: true},
+		{name: "uri", identifier: "pkcs11:token-id=engine-1;id=" + pathID + ";type=private", wantID: resolvedID, authenticated: true, lookup: true},
+		{name: "uri stored before C2", identifier: "pkcs11:token-id=engine-2;id=shared-key", wantID: resolvedID, authenticated: true, lookup: true},
+		{name: "alias", identifier: "my-key", wantID: resolvedID, authenticated: true, lookup: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			svc := &kmsAliasService{key: &models.Key{KeyID: "shared-key", EngineID: test.engineID}}
+			svc := &kmsAliasService{key: &models.Key{ID: resolvedID, EngineID: "engine-1"}}
 			router, contract, engine := kmsGuardRouter(test.authenticated, svc)
 			require.NoError(t, contract.ValidateRoutes(router.Routes()))
 			for _, route := range contract.Declarations() {
@@ -103,10 +111,10 @@ func TestKMSEveryEndpointRunsItsDeclaredGuard(t *testing.T) {
 					resource := strings.Contains(route.Path, ":id")
 					var expectedKey map[string]string
 					if resource {
-						expectedKey = map[string]string{"key_id": "shared-key", "engine_id": test.engineID}
+						expectedKey = map[string]string{"id": test.wantID}
 					}
-					assert.Equal(t, expectedKey, engine.key, "identical key IDs in different engines must remain distinct")
-					if resource && test.alias {
+					assert.Equal(t, expectedKey, engine.key)
+					if resource && test.lookup {
 						assert.Equal(t, []string{test.identifier}, svc.lookups)
 					} else {
 						assert.Empty(t, svc.lookups)
@@ -131,8 +139,9 @@ func TestKMSResourceResolutionFailuresStopBeforeAuthorization(t *testing.T) {
 		{name: "empty key ID", identifier: "pkcs11:token-id=engine-1;id=", status: http.StatusBadRequest},
 		{name: "empty engine ID", identifier: "pkcs11:token-id=;id=shared-key", status: http.StatusBadRequest},
 		{name: "unknown alias", identifier: "my-key", lookupError: errors.New("key not found"), status: http.StatusForbidden, alias: true},
-		{name: "ambiguous alias", identifier: "my-key", lookupError: errors.New("key exists in multiple engines"), status: http.StatusForbidden, alias: true},
-		{name: "incomplete resolved key", identifier: "my-key", key: &models.Key{KeyID: "shared-key"}, status: http.StatusBadRequest, alias: true},
+		{name: "ambiguous alias", identifier: "my-key", lookupError: errors.New("alias held by several keys"), status: http.StatusForbidden, alias: true},
+		{name: "unknown URI", identifier: "pkcs11:token-id=engine-1;id=shared-key", lookupError: errors.New("key not found"), status: http.StatusForbidden, alias: true},
+		{name: "incomplete resolved key", identifier: "my-key", key: &models.Key{EngineID: "engine-1"}, status: http.StatusBadRequest, alias: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			svc := &kmsAliasService{key: test.key, err: test.lookupError}

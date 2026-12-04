@@ -53,15 +53,39 @@ func TestKMSEventPublisher(t *testing.T) {
 			},
 		},
 		{
-			name: "DeleteKeyByID with errors - Not fire event",
+			name: "ActivateKey with errors - Not fire event",
 			test: func(t *testing.T) {
-				kmsWithErrorsSingleResult(t, "DeleteKeyByID", services.GetKeyInput{}, models.EventDeleteKMSKey)
+				kmsWithErrors(t, "ActivateKey", services.KeyActionInput{}, models.EventActivateKMSKey, &models.Key{})
 			},
 		},
 		{
-			name: "DeleteKeyByID without errors - fire event",
+			name: "ActivateKey without errors - fire event",
 			test: func(t *testing.T) {
-				kmsWithoutErrorsSingleResult(t, "DeleteKeyByID", services.GetKeyInput{}, models.EventDeleteKMSKey)
+				kmsWithoutErrors(t, "ActivateKey", services.KeyActionInput{}, models.EventActivateKMSKey, &models.Key{ID: "k"})
+			},
+		},
+		{
+			name: "RevokeKey with errors - Not fire event",
+			test: func(t *testing.T) {
+				kmsWithErrors(t, "RevokeKey", services.RevokeKeyInput{}, models.EventRevokeKMSKey, &models.Key{})
+			},
+		},
+		{
+			name: "RevokeKey without errors - fire event",
+			test: func(t *testing.T) {
+				kmsWithoutErrors(t, "RevokeKey", services.RevokeKeyInput{}, models.EventRevokeKMSKey, &models.Key{ID: "k"})
+			},
+		},
+		{
+			name: "DestroyKey with errors - Not fire event",
+			test: func(t *testing.T) {
+				kmsWithErrors(t, "DestroyKey", services.KeyActionInput{}, models.EventDestroyKMSKey, &models.Key{})
+			},
+		},
+		{
+			name: "DestroyKey without errors - fire event",
+			test: func(t *testing.T) {
+				kmsWithoutErrors(t, "DestroyKey", services.KeyActionInput{}, models.EventDestroyKMSKey, &models.Key{ID: "k"})
 			},
 		},
 		{

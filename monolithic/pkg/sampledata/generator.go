@@ -1058,7 +1058,7 @@ func importKeyAndCreateCA(ctx context.Context, logger *logrus.Entry, kmsService 
 	if err != nil {
 		return "", fmt.Errorf("failed to import key into KMS: %w", err)
 	}
-	logger.Infof("Successfully imported key into KMS: %s", importedKey.KeyID)
+	logger.Infof("Successfully imported key into KMS: %s", importedKey.ID)
 
 	// Step 2: Create the CA using the imported key
 	logger.Info("Creating CA with imported key...")
@@ -1071,7 +1071,7 @@ func importKeyAndCreateCA(ctx context.Context, logger *logrus.Entry, kmsService 
 			Locality:         "Arrasate",
 		},
 		KeyMetadata: models.KeyMetadata{
-			KeyID: importedKey.KeyID, // Use the imported key
+			KeyID: importedKey.ID, // Use the imported key
 			Type:  models.KeyType(x509.ECDSA),
 			Bits:  256,
 		},

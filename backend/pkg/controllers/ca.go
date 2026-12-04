@@ -31,6 +31,7 @@ func writeCACreationError(ctx *gin.Context, err error) {
 	}{
 		{errs.ErrCAAlreadyExists, http.StatusConflict},
 		{errs.ErrKeyAlreadyExists, http.StatusConflict},
+		{errs.ErrKeyNameExists, http.StatusConflict},
 		{errs.ErrIssuanceProfileNotFound, http.StatusNotFound},
 		{errs.ErrValidateBadRequest, http.StatusBadRequest},
 		{errs.ErrCAType, http.StatusBadRequest},
@@ -767,7 +768,7 @@ func (r *caHttpRoutes) CreateCertificate(ctx *gin.Context) {
 	})
 	if err != nil {
 		switch err {
-		case errs.ErrInvalidKeySpec, errs.ErrValidateBadRequest, errs.ErrCAStatus, errs.ErrKeyEngineRequired, errs.ErrSignAsCANotAllowed:
+		case errs.ErrInvalidKeySpec, errs.ErrValidateBadRequest, errs.ErrCAStatus, errs.ErrKeyEngineRequired, errs.ErrKeyAliasAmbiguous, errs.ErrSignAsCANotAllowed:
 			ctx.JSON(400, gin.H{"err": err.Error()})
 		case errs.ErrCANotFound, errs.ErrKeyNotFound, errs.ErrIssuanceProfileNotFound:
 			ctx.JSON(404, gin.H{"err": err.Error()})

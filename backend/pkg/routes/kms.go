@@ -9,6 +9,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/controllers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
+	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/sirupsen/logrus"
@@ -22,12 +23,16 @@ func NewKMSHTTPLayer(parentRouterGroup *gin.RouterGroup, svc services.KMSService
 func registerKMSRoutes(parentRouterGroup *gin.RouterGroup, svc services.KMSService, engine authzcore.AuthzEngine, logger *logrus.Entry) *middleware.ContractRouter {
 	routes := controllers.NewKMSHttpRoutes(svc)
 
-	// A key is identified by (key_id, engine_id), so the authz entity key can only be built
-	// from a PKCS#11 URI, which carries the engine in token-id, or from an alias, which is
-	// unique across engines but needs a storage lookup to resolve. Same rule as svc.GetKey;
-	// it lives in both places because the authz middleware is bypassed in admin mode.
+	// The authz entity key of a KMS key is its id (C2). An id is used as is. Any other identifier (a PKCS#11 URI,
+	// whose id= may be the engine name of a key stored before C2, a digest or an alias) is resolved with svc.GetKey, so
+	// the key authorized is the key the handler acts on. Same rule as svc.GetKey; it lives in both places because the
+	// authz middleware is bypassed in admin mode.
 	keyIDExtractor := func(c *gin.Context) map[string]string {
 		identifier := c.Param("id")
+
+		if chelpers.IsKeyUUID(identifier) {
+			return map[string]string{"id": strings.ToLower(identifier)}
+		}
 
 		if strings.HasPrefix(identifier, "pkcs11:") {
 			keyUriParts, err := models.ParsePKCS11URI(identifier)
@@ -35,27 +40,18 @@ func registerKMSRoutes(parentRouterGroup *gin.RouterGroup, svc services.KMSServi
 				c.AbortWithStatusJSON(400, gin.H{"err": errs.ErrValidateBadRequest.Error()})
 				return nil
 			}
-
-			return map[string]string{
-				"key_id":    keyUriParts["id"],
-				"engine_id": keyUriParts["token-id"],
-			}
 		}
 
-		// Resolving an alias reads storage before the caller is known to be authorized, so
-		// every failure denies with the same status: distinguishing "no such key" from
-		// "held by several engines" here would tell an unauthorized caller which
-		// identifiers exist and which are mirrored.
+		// Resolving reads storage before the caller is known to be authorized, so every failure denies with the same
+		// status: distinguishing "no such key" from "alias on several keys" here would tell an unauthorized caller
+		// which identifiers exist.
 		key, err := svc.GetKey(c.Request.Context(), services.GetKeyInput{Identifier: identifier})
 		if err != nil {
 			c.AbortWithStatusJSON(403, gin.H{"err": "Access denied"})
 			return nil
 		}
 
-		return map[string]string{
-			"key_id":    key.KeyID,
-			"engine_id": key.EngineID,
-		}
+		return map[string]string{"id": key.ID}
 	}
 
 	kmsAuthzMw := pkiAuthz(engine, "kms", "kms_key", logger)
@@ -75,7 +71,12 @@ func registerKMSRoutes(parentRouterGroup *gin.RouterGroup, svc services.KMSServi
 	rv1.PUT("/keys/:id/name", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.UpdateKeyName)
 	rv1.PUT("/keys/:id/tags", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.UpdateKeyTags)
 	rv1.PUT("/keys/:id/metadata", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.UpdateKeyMetadata)
-	rv1.DELETE("/keys/:id", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DeleteKeyByID)
+	// Lifecycle (C3, D4): removing a key is deactivate, then destroy; the metadata stays.
+	rv1.POST("/keys/:id/activate", kmsAuthzMw.ResourceCustom("update", "id", keyIDExtractor), routes.ActivateKey)
+	rv1.POST("/keys/:id/deactivate", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DeactivateKey)
+	rv1.POST("/keys/:id/revoke", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.RevokeKey)
+	rv1.POST("/keys/:id/destroy", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DestroyKey)
+	rv1.GET("/keys/:id/attributes", kmsAuthzMw.ResourceCustom("read", "id", keyIDExtractor), routes.GetKeyAttributes)
 	rv1.POST("/keys/:id/sign", kmsAuthzMw.ResourceCustom("sign", "id", keyIDExtractor), routes.SignMessage)
 	rv1.POST("/keys/:id/verify", kmsAuthzMw.ResourceCustom("read", "id", keyIDExtractor), routes.VerifySignature)
 	return rv1

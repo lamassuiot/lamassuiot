@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/x509"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ type certSignerImpl struct {
 	ctx      context.Context
 }
 
+// NewCertificateSigner signs with the key of cert (see NewKMSCryptoSigner).
 func NewCertificateSigner(ctx context.Context, cert *models.Certificate, kmsSDK services.KMSService) crypto.Signer {
 	x509Cert := (*x509.Certificate)(cert.Certificate)
 
@@ -48,16 +50,23 @@ func (s *certSignerImpl) Sign(rand io.Reader, digest []byte, opts crypto.SignerO
 	return kmsSigner.Sign(rand, digest, opts)
 }
 
-// findCertificateKey returns the KMS key of a certificate. A key is identified by (keyID, engineID);
-// certificates stored before they recorded their keyID find it by public key instead, since their
-// SKI is whatever their issuer wrote.
+// findCertificateKey returns the KMS key of a certificate. A certificate references its key by id. That id stops
+// addressing a key that can sign when the key had only its public key and its private key was imported since: the pair
+// is a key under the id of its private object, and the certificate still references the public one (C2, D7). Such a
+// key, and a certificate stored before it recorded its key, are found by public key instead.
 func findCertificateKey(ctx context.Context, kms services.KMSService, pub crypto.PublicKey, engineID, keyID string) (*models.Key, error) {
 	if keyID != "" {
-		identifier := keyID
-		if engineID != "" {
-			identifier = buildPKCS11ID(engineID, keyID, "private")
+		key, err := kms.GetKey(ctx, services.GetKeyInput{Identifier: keyID})
+		switch {
+		case err == nil && key.HasPrivateKey:
+			return key, nil
+		case err != nil && !errors.Is(err, errs.ErrKeyNotFound):
+			return nil, err
 		}
-		return kms.GetKey(ctx, services.GetKeyInput{Identifier: identifier})
+		if key := discoverCertificateKey(ctx, logrus.NewEntry(logrus.StandardLogger()), kms, pub, engineID); key != nil {
+			return key, nil
+		}
+		return nil, errs.ErrKeyNotFound
 	}
 
 	keys, err := kms.GetKeysByPublicKey(ctx, services.GetKeysByPublicKeyInput{PublicKey: pub, EngineID: engineID})
@@ -122,4 +131,27 @@ func discoverCertificateKey(ctx context.Context, lFunc *logrus.Entry, kms servic
 		lFunc.Warnf("the key is not in crypto engine %s, linking the copy in crypto engine %s", preferredEngineID, chosen.EngineID)
 	}
 	return chosen
+}
+
+// certificateKey returns the key a certificate references, as it is: also a key with its public key only, and never
+// another engine's copy of the same key material. A certificate that references the public half of a pair completed by
+// a later import (not a key of its own, D7) gets that pair: the copy whose public key object it references. A
+// certificate stored before it recorded its key is found by public key in its engine. Deleting a CA's key and
+// answering for a certificate's key use it; signing uses findCertificateKey, where any copy that can sign will do.
+func certificateKey(ctx context.Context, kms services.KMSService, pub crypto.PublicKey, engineID, keyID string) (*models.Key, error) {
+	if keyID == "" {
+		return findCertificateKey(ctx, kms, pub, engineID, keyID)
+	}
+	key, err := kms.GetKey(ctx, services.GetKeyInput{Identifier: keyID})
+	if !errors.Is(err, errs.ErrKeyNotFound) {
+		return key, err
+	}
+	copies, err := kms.GetKeysByPublicKey(ctx, services.GetKeysByPublicKeyInput{PublicKey: pub})
+	if err != nil {
+		return nil, err
+	}
+	if i := slices.IndexFunc(copies, func(k *models.Key) bool { return k.PublicKeyID == keyID }); i >= 0 {
+		return copies[i], nil
+	}
+	return nil, errs.ErrKeyNotFound
 }

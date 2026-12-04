@@ -3,43 +3,67 @@ package storage
 import (
 	"context"
 
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 )
 
+// KMSKeysRepo stores the keys of the KMS as KMIP managed objects (C2). Reads return rows of kms_keys_view; writes go
+// to the managed object tables in one transaction.
 type KMSKeysRepo interface {
 	Count(ctx context.Context) (int, error)
 	CountWithFilters(ctx context.Context, queryParams *resources.QueryParameters) (int, error)
 	CountByEngineWithFilters(ctx context.Context, engineID string, queryParams *resources.QueryParameters) (int, error)
 	SelectAll(ctx context.Context, req StorageListRequest[models.Key]) (string, error)
-	// SelectExistsByKeyID looks a key up by its full identity. The same keyID can live in
-	// several engines at once (e.g. the private key in an offline HSM and the public key in
-	// an online engine), so engineID is required to address a single row.
-	SelectExistsByKeyID(ctx context.Context, keyID, engineID string) (bool, *models.Key, error)
-	SelectExistsByAlias(ctx context.Context, alias string) (bool, *models.Key, error)
-	// SelectByKeyID returns every engine's copy of the given keyID. A keyID alone is a
-	// search, not an identity: it resolves a key only while a single engine holds it.
-	SelectByKeyID(ctx context.Context, keyID string) ([]*models.Key, error)
-	// SelectExistsByID looks a key up by its id, which names a single row. An id that is not a UUID matches nothing.
-	SelectExistsByID(ctx context.Context, id string) (bool, *models.Key, error)
-	// SelectByDigest returns every engine's copy of the key whose public key has the given digest. As with a
-	// keyID, a digest alone is a search: the same public key can be stored by several engines.
-	SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error)
 
+	// SelectExistsByID looks a key up by the id of its row (in any case). The public half of a pair is not a row.
+	SelectExistsByID(ctx context.Context, id string) (bool, *models.Key, error)
+	// SelectByDigest returns every key whose public key has the digest: the same public key can be held by several
+	// engines. Destroyed keys no longer hold their material and are left out (C3), as in SelectByEngineKeyID; keys destroyed
+	// after a compromise stay, so that their material is never imported again.
+	SelectByDigest(ctx context.Context, digest string) ([]*models.Key, error)
+	// SelectByAlias returns every key with the alias.
+	SelectByAlias(ctx context.Context, alias string) ([]*models.Key, error)
+	// SelectByLegacyID resolves the (engine, key_id) a key had before C2, as old PKCS#11 URIs carry it.
+	SelectByLegacyID(ctx context.Context, engineID, keyID string) (bool, *models.Key, error)
+	// SelectByEngineKeyID looks a key up by its backend reference in an engine.
+	SelectByEngineKeyID(ctx context.Context, engineID, engineKeyID string) (bool, *models.Key, error)
+	SelectExistsByName(ctx context.Context, name string) (bool, *models.Key, error)
+
+	// Insert stores a key: a pair (HasPrivateKey) as a private and a public object, linked both ways, or a public-only
+	// key as one public object. Empty ID or PublicKeyID get a new UUID; an empty Digest is derived from PublicKey. It
+	// fails with errs.ErrKeyNameExists for a taken name and errs.ErrKeyAlreadyExists when the engine already holds the
+	// public key.
 	Insert(ctx context.Context, key *models.Key) (*models.Key, error)
+	// CompletePair adds the private object of a public-only key (RFC-008 §7): the row becomes the pair, under the
+	// private object's id; name, aliases, tags and metadata move to it (the name only when the public-only key had one;
+	// otherwise private.Name).
+	CompletePair(ctx context.Context, publicKeyID string, private *models.Key) (*models.Key, error)
+	// Update writes the name, aliases, tags and metadata of the key's row.
 	Update(ctx context.Context, key *models.Key) (*models.Key, error)
-	// RecordPrivateKey marks that the engine holds the private key of a key and gives the key name when it has none.
-	// Only those two columns are written, so what else changed in the row since it was read is kept. It fails with
-	// errs.ErrKeyNotFound when no key has that key_id in that engine.
-	RecordPrivateKey(ctx context.Context, keyID, engineID, name string) (*models.Key, error)
-	// Delete fails with errs.ErrKeyInUse while a certificate references the key.
-	Delete(ctx context.Context, keyID, engineID string) error
-	// DeleteWith deletes the key and runs fn in the same transaction, after the row is deleted: fn does
-	// not run for a key a certificate references, and an fn error keeps the row. If the commit fails
-	// after fn ran, the row stays without the engine copy fn deleted.
-	DeleteWith(ctx context.Context, keyID, engineID string, fn func() error) error
-	// RenameKey changes the key_id of a key in one engine, keeping the old one as an alias; the
-	// certificates that reference the key follow it. renameInEngine renames the engine copy; the key only
-	// changes if it succeeds. renamed is false, and renameInEngine is not run, if no key has the old key_id.
-	RenameKey(ctx context.Context, engineID, oldKeyID, newKeyID string, renameInEngine func() error) (renamed bool, err error)
+	// SelectObject reads one managed object by its id (in any case), the public half of a pair included.
+	SelectObject(ctx context.Context, id string) (bool, *models.ManagedObject, error)
+	// SelectExistsByObjectID returns the row an object belongs to: the pair's row for either of its halves.
+	SelectExistsByObjectID(ctx context.Context, id string) (bool, *models.Key, error)
+	// UpdateState writes each change's state, lifecycle dates and revocation reason, with a compare-and-set on From
+	// (errs.ErrKeyStateChanged when the stored state is no longer From), and intersects the stored usage mask with the
+	// change's, so that a mask is never widened. With RefuseInUse it first fails with errs.ErrKeyInUse while a CA still
+	// needs the key (kms.key_in_use over the changed objects and their linked ones). fn, when not nil, runs last in the
+	// same transaction; any error rolls everything back.
+	UpdateState(ctx context.Context, changes []StateChange, opts UpdateStateOptions, fn func() error) error
+	// ConsumeUsage locks the object's row, passes the object to consume and writes the usage limits it returns.
+	ConsumeUsage(ctx context.Context, id string, consume func(*models.ManagedObject) (*kmip.UsageLimits, error)) error
+}
+
+// StateChange is the new lifecycle values of one object (state, dates, revocation reason, usage mask) and the state it
+// was read in.
+type StateChange struct {
+	Object *models.ManagedObject
+	From   string
+}
+
+// UpdateStateOptions tune UpdateState.
+type UpdateStateOptions struct {
+	// RefuseInUse refuses the change while a CA still needs the key.
+	RefuseInUse bool
 }

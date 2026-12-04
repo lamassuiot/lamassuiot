@@ -1,11 +1,11 @@
 # RFC-008: KMS Key Identity
 
-| Status | In progress |
+| Status | Implemented |
 |:---|:---|
 | **Date** | 2026-11-24 |
 | **Authors** | Engineering Team |
 | **Focus** | KMS, CA Service, VA, `ca-to-kms-migration` |
-| **Implementation Status** | Phase 1 (migration tool), Phase 2 (schema) and Phase 3a (resolution, aliases, API) done; Phase 3b (references) pending |
+| **Implementation Status** | Phases 1, 2 and 3a done; Phase 3b (references) done by KMIP 2.1 phase C2 (managed objects), which supersedes parts of 5.2 and 7 as noted there |
 
 ## 1. Abstract
 
@@ -46,19 +46,19 @@ A key whose engine object is named by its SKI keeps that name until `NormalizeKe
 
 An identifier resolves, in this order, as:
 
-1. a PKCS#11 URI (`pkcs11:token-id=<engine>;id=<name>;...`);
+1. a PKCS#11 URI (`pkcs11:token-id=<engine>;id=<id>;...`); since C2 `id=` carries the key's `id`, and a URI stored before, with the engine name of the key, resolves through `kms.legacy_key_ids`;
 2. an `id`, when it has the shape of a UUID (any case);
 3. a `digest`, when it has the shape of 64 hexadecimal digits (any case, compared in lowercase);
-4. the name of the key in its engine (`key_id`), while that column exists;
-5. an alias, but only when the identifier has neither of the shapes of steps 2 and 3.
+4. ~~the name of the key in its engine (`key_id`)~~: removed by C2 (D14), the engine's reference is internal;
+5. an alias, but only when the identifier has neither of the shapes of steps 2 and 3. Aliases are unique since C2; an alias two keys share in data from before answers `400` (ambiguous).
 
-A digest or a `key_id` held by several engines does not name a single key: the caller must give the `id` or the PKCS#11 URI, and gets `keyID is held by several engines` otherwise.
+A digest held by several engines does not name a single key: the caller must give the `id` or the PKCS#11 URI, and gets `the public key is held by several engines` otherwise.
 
-An identifier shaped like an id or a digest that matches nothing is "not found". It is never looked up as an alias: an alias of that shape would otherwise answer for a key that does not exist, and a client that asks for the key with a given digest could be handed another key. Step 4 stays for the keys an engine holds under their SKI, until `NormalizeKeyNames` renames them.
+An identifier shaped like an id or a digest that matches nothing is "not found". It is never looked up as an alias: an alias of that shape would otherwise answer for a key that does not exist, and a client that asks for the key with a given digest could be handed another key.
 
 ### 5.2.1 Aliases
 
-`UpdateKeyAliases` refuses (`400`, `alias must not look like a key id (UUID), a key digest (64 hexadecimal digits) or a pkcs11 URI`) an alias that is a UUID, is 64 hexadecimal digits in either case, or starts with `pkcs11:`. It still refuses an alias equal to the `key_id` of any key, and one already in use. A SHA-256 digest has 64 hexadecimal digits; the 40 of a SHA-1 SKI are not a digest, so a SKI is a valid alias, which is how `NormalizeKeyNames` keeps the old name of a key it renames.
+`UpdateKeyAliases` refuses (`400`, `alias must not look like a key id (UUID), a key digest (64 hexadecimal digits) or a pkcs11 URI`) an alias that is a UUID, is 64 hexadecimal digits in either case, or starts with `pkcs11:`. It refuses an alias another key already has (`409` since C2, where aliases are unique and a bare `key_id` is no longer an identifier, so the check against every `key_id` is gone). A SHA-256 digest has 64 hexadecimal digits; the 40 of a SHA-1 SKI are not a digest, so a SKI is a valid alias.
 
 The `kms` migration drops the aliases already stored with an id or a digest shape: they could never be used again.
 
@@ -67,7 +67,7 @@ The `kms` migration drops the aliases already stored with an id or a digest shap
 1. **Migration tool (done).** The tool also looks a key up by the digest of its public key in the engine and skips it when the KMS has it. CAs imported before the KMS are still registered under their SKI. The upgrade order is the tool, then the `kms`, `ca` and `va` migrations, as the Helm chart runs them. The tool therefore works on the `kms` schema of 3.8: without the `digest` column it computes the digest of the stored public keys itself, writes the columns of 3.8, and leaves the digest of what it registers to the `kms` migration. It upgrades a 3.8 database only (3.8.0 and 3.8.1 leave the same schemas): it reads the goose versions of the `ca` and `kms` schemas and runs while `ca` is at its 3.8 version, or past it but short of `20261030120000` (the migration that makes certificates reference their keys, where a `ca` migration run before the tool stops), and `kms` at its 3.8 version or later. Once `ca` has that migration it does nothing, so the Helm hook can stay for later upgrades; any other database, such as a 3.7 one, is refused before anything is written.
 2. **Schema, additive (done).** Migration `kms/20261124100000_kms_key_identity.sql` adds `id` and `digest`, removes the duplicates the earlier tool left (keeping the row named by the digest, moving certificate and CRL-signer references to it, and keeping the aliases and the old name as aliases) and adds `UNIQUE (digest, engine_id)`. It stops, listing them, when it cannot tell which duplicate the engine holds, or when a public key cannot be read. The storage computes `digest` on insert. `id` and `digest` are not in the API yet.
 3. **Resolution, aliases and API (done, 3a).** `GetKey` resolves as in 5.2 through two new storage lookups (`SelectExistsByID`, `SelectByDigest`), alias writes are validated as in 5.2.1, and `id` and `digest` are part of the API (`Key`, `kms-openapi.yaml`, `pki.json`). The HTTP client maps the errors of `GetKey` and `UpdateKeyAliases`.
-4. **References (pending, 3b).** `ca.certificates.key_id` and `va.crl_settings.signer_key_id` become references to `kms_keys.id`; `key_id` is renamed `engine_key_id`; the migration tool follows.
+4. **References (done by KMIP C2, 3b).** C2 goes further than this phase planned: keys become KMIP managed objects (`kms.managed_objects`, a pair being a private key object linked to a public key object), and `ca.certificates.key_id` and `va.crl_settings.signer_key_id` reference `kms.managed_objects(id)` (`signer_engine_id` is dropped). A converted key keeps its `id` and `digest`; `key_id` becomes `engine_key_id`, internal to the KMS, and leaves the API, the events and the authorization schema. `kms.legacy_key_ids` maps every `(engine_id, key_id)` to its object, so PKCS#11 URIs stored before still resolve. A bare `key_id` no longer resolves, aliases are unique, and key names are unique (generated duplicates get a suffix of their id; duplicates set by a person stop the upgrade). `ca-to-kms-migration` keeps writing `kms_keys`, which stays, frozen, until the next release; the `ca` and `va` C2 migrations convert what it added (`kms.convert_pending_keys()`). `NormalizeKeyNames` and `crypto_engines.migrate_keys_format` are retired: a key keeps the reference its engine gives it.
 
 The phases are separate commits of one change so that each leaves the repository passing its tests: renaming the column and moving the references change what the code writes, so they go with the code.
 
@@ -82,7 +82,7 @@ Phase 2 is additive for readers of the table. Removing a duplicate row is not re
 - An id or a digest is never resolved through an alias (5.2), so nobody who can write aliases can make an identifier that names a key by its content answer with another key.
 - The `digest` is derived from the stored public key, never taken from a client, and is not updatable.
 - The migration uses fixed schema names and parameters in the dynamic statements.
-- `POST /keys/import` needs only the global `create` permission. When the engine has a row named by the digest of the imported key whose key it does not hold (a public key only, or a key the engine lost), the private key is added to that row and the row is returned: the caller reads its name, aliases, tags and metadata, and makes it able to sign, without `read` or `update` on it. The `409` for a row under another name likewise gives its `key_id`. This is accepted: only who holds the private key gets there, and they can already sign with it outside Lamassu.
+- `POST /keys/import` needs only the global `create` permission. When the KMS has a key with the public key only for the imported key, the import completes it (since C2: a new private key object linked to that public key object) and returns it: the caller reads its name, aliases, tags and metadata, and makes it able to sign, without `read` or `update` on it. The `409` for a key the engine already holds gives its `id`. This is accepted: only who holds the private key gets there, and they can already sign with it outside Lamassu. A key that records the private key answers `409` without asking the engine: the database says whether the KMS holds a key, so a key the engine lost is not restored by importing it again.
 
 ## 8. Alternatives Considered
 
@@ -92,4 +92,4 @@ Phase 2 is additive for readers of the table. Removing a duplicate row is not re
 
 ## 9. Open Questions
 
-- Does the API keep a `key_id` field next to `id` and `digest` once `key_id` becomes `engine_key_id`, or expose only the new two? `id` and `digest` are already exposed next to `key_id`; this decides what happens to `key_id` in Phase 3b.
+- ~~Does the API keep a `key_id` field next to `id` and `digest` once `key_id` becomes `engine_key_id`?~~ Decided by C2 (D13): no. `engine_key_id` is internal; the API exposes `id`, `public_key_id` and `digest`.
