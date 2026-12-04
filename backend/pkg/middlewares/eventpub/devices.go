@@ -150,10 +150,10 @@ func (mw *deviceEventPublisher) DeleteDevice(ctx context.Context, input services
 
 func (mw *deviceEventPublisher) CreateDeviceGroup(ctx context.Context, input services.CreateDeviceGroupInput) (output *models.DeviceGroup, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventCreateDeviceGroupKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device-group/%s", input.ID))
 
 	defer func() {
 		if err == nil {
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device-group/%s", output.ID))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()

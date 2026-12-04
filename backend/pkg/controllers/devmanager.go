@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"math/rand/v2"
@@ -332,7 +333,14 @@ func (r *devManagerHttpRoutes) CreateDevice(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		ctx.JSON(500, err)
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
+			ctx.JSON(400, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrDeviceAlreadyExists):
+			ctx.JSON(409, gin.H{"err": err.Error()})
+		default:
+			ctx.JSON(500, gin.H{"err": err.Error()})
+		}
 		return
 	}
 
@@ -461,8 +469,22 @@ func (r *devManagerHttpRoutes) DeleteDevice(ctx *gin.Context) {
 
 func (r *devManagerHttpRoutes) CreateDeviceGroup(ctx *gin.Context) {
 	var requestBody resources.CreateDeviceGroupBody
-	if err := ctx.BindJSON(&requestBody); err != nil {
+	if err := ctx.ShouldBindBodyWithJSON(&requestBody); err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+
+	// The service generates the group ID. Reject the formerly required id
+	// so an old client fails here instead of keeping an ID that never exists.
+	var clientID struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&clientID); err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+	if clientID.ID != nil {
+		ctx.JSON(400, gin.H{"err": "id must not be set: the service generates the device group ID"})
 		return
 	}
 
@@ -474,7 +496,6 @@ func (r *devManagerHttpRoutes) CreateDeviceGroup(ctx *gin.Context) {
 	}
 
 	group, err := r.svc.CreateDeviceGroup(ctx.Request.Context(), services.CreateDeviceGroupInput{
-		ID:          requestBody.ID,
 		Name:        requestBody.Name,
 		Description: requestBody.Description,
 		ParentID:    requestBody.ParentID,
@@ -482,13 +503,13 @@ func (r *devManagerHttpRoutes) CreateDeviceGroup(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		switch err {
-		case errs.ErrValidateBadRequest:
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest), errors.Is(err, errs.ErrDeviceGroupCircularReference):
 			ctx.JSON(400, gin.H{"err": err.Error()})
-		case errs.ErrDeviceGroupCircularReference:
-			ctx.JSON(400, gin.H{"err": err.Error()})
-		case errs.ErrDeviceGroupNotFound:
+		case errors.Is(err, errs.ErrDeviceGroupNotFound):
 			ctx.JSON(404, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrDeviceGroupAlreadyExists):
+			ctx.JSON(409, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
 		}

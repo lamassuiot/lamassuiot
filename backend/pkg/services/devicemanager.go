@@ -205,6 +205,15 @@ func (svc DeviceManagerServiceBackend) CreateDevice(ctx context.Context, input s
 		input.Tags = []string{}
 	}
 
+	// The storage engine also reports a duplicate as ErrDeviceAlreadyExists, which covers concurrent creates.
+	if exists, _, err := svc.devicesStorage.SelectExists(ctx, input.ID); err != nil {
+		lFunc.Errorf("could not check if device %s exists in storage engine: %s", input.ID, err)
+		return nil, err
+	} else if exists {
+		lFunc.Errorf("device %s already exists in storage engine", input.ID)
+		return nil, errs.ErrDeviceAlreadyExists
+	}
+
 	lFunc.Debugf("creating %s device", input.ID)
 	now := time.Now()
 
@@ -660,8 +669,10 @@ func (svc DeviceManagerServiceBackend) CreateDeviceGroup(ctx context.Context, in
 		return nil, err
 	}
 
+	id := uuid.NewV7().String()
+
 	// Validate parent reference
-	if err := svc.validateParentReference(ctx, lFunc, input.ID, input.ParentID); err != nil {
+	if err := svc.validateParentReference(ctx, lFunc, id, input.ParentID); err != nil {
 		return nil, err
 	}
 
@@ -670,7 +681,7 @@ func (svc DeviceManagerServiceBackend) CreateDeviceGroup(ctx context.Context, in
 
 	now := time.Now()
 	group := &models.DeviceGroup{
-		ID:          input.ID,
+		ID:          id,
 		Name:        input.Name,
 		Description: input.Description,
 		ParentID:    input.ParentID,
@@ -679,14 +690,15 @@ func (svc DeviceManagerServiceBackend) CreateDeviceGroup(ctx context.Context, in
 		UpdatedAt:   now,
 	}
 
-	lFunc.Debugf("creating device group '%s'", input.ID)
+	lFunc.Debugf("creating device group '%s' named '%s'", id, input.Name)
+	// The name is unique: the storage engine reports a group with the same name as ErrDeviceGroupAlreadyExists.
 	group, err = svc.devicesStorage.DeviceGroups().Insert(ctx, group)
 	if err != nil {
-		lFunc.Errorf("could not insert device group '%s' in storage engine: %s", input.ID, err)
+		lFunc.Errorf("could not insert device group '%s' named '%s' in storage engine: %s", id, input.Name, err)
 		return nil, err
 	}
 
-	lFunc.Infof("device group '%s' created successfully", input.ID)
+	lFunc.Infof("device group '%s' created successfully", id)
 
 	// Enrich with ancestor criteria
 	if err := svc.enrichGroupWithAncestorCriteria(ctx, lFunc, group); err != nil {

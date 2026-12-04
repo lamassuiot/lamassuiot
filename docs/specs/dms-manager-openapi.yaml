@@ -100,6 +100,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/DMS'
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: A DMS with this ID already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                err: "DMS already exists"
         '500': { $ref: '#/components/responses/InternalError' }
 
   /v1/dms/{id}:
