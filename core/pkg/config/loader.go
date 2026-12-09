@@ -151,26 +151,13 @@ func applyPKCS11PINEnv(vp *viper.Viper) error {
 		}
 
 		id, _ := engine["id"].(string)
-		envName := "LAMASSU_PKCS11_PIN_" + credentialSchemaEnvPart(strings.ToUpper(id))
-		rawPIN := engine["pin"]
-		pin, hasPIN := rawPIN.(string)
-		if envPIN, set := os.LookupEnv(envName); id != "" && set {
-			if previousID, exists := overrides[envName]; exists {
-				return fmt.Errorf("PKCS#11 engines %q and %q use the same environment variable %s", previousID, id, envName)
-			}
-			overrides[envName] = id
-			if envPIN != "" {
-				pin, hasPIN = envPIN, true
-			} else if rawPIN != nil && rawPIN != "" {
-				return fmt.Errorf("credential environment variable %s is set but empty while PKCS#11 engine %q has a PIN", envName, id)
-			}
-		}
-		if rawPIN != nil && !hasPIN {
-			return fmt.Errorf("PKCS#11 engine %q: PIN must be a string", id)
+		pin, hasPIN, err := resolvePKCS11PIN(id, engine["pin"], overrides)
+		if err != nil {
+			return err
 		}
 		if hasPIN {
 			engine = maps.Clone(engine)
-			engine["pin"] = Password(pin)
+			engine["pin"] = pin
 			engines[i] = engine
 			changed = true
 		}
@@ -179,6 +166,27 @@ func applyPKCS11PINEnv(vp *viper.Viper) error {
 		vp.Set(enginesKey, engines)
 	}
 	return nil
+}
+
+func resolvePKCS11PIN(id string, rawPIN any, overrides map[string]string) (Password, bool, error) {
+	envName := "LAMASSU_PKCS11_PIN_" + credentialSchemaEnvPart(strings.ToUpper(id))
+	if envPIN, set := os.LookupEnv(envName); id != "" && set {
+		if previousID, exists := overrides[envName]; exists {
+			return "", false, fmt.Errorf("PKCS#11 engines %q and %q use the same environment variable %s", previousID, id, envName)
+		}
+		overrides[envName] = id
+		if envPIN != "" {
+			return Password(envPIN), true, nil
+		}
+		if rawPIN != nil && rawPIN != "" {
+			return "", false, fmt.Errorf("credential environment variable %s is set but empty while PKCS#11 engine %q has a PIN", envName, id)
+		}
+	}
+	pin, hasPIN := rawPIN.(string)
+	if rawPIN != nil && !hasPIN {
+		return "", false, fmt.Errorf("PKCS#11 engine %q: PIN must be a string", id)
+	}
+	return Password(pin), hasPIN, nil
 }
 
 func readConfig[E any](configFilePath string, defaults *E) (*E, error) {
