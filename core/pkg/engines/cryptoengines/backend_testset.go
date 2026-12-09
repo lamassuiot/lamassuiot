@@ -33,7 +33,17 @@ func SharedBackendTests() []BackendTest {
 		{"LoadAndSignECDSA", backendTestLoadAndSignECDSA},
 		{"Destroy", backendTestDestroy},
 		{"LoadUnknown", backendTestLoadUnknown},
+		{"LoadAndDestroyOnlyPrivateKeys", backendTestOnlyPrivateKeys},
 		{"CapabilitiesListSigningKeys", backendTestCapabilities},
+	}
+}
+
+// SharedNativeBackendTests returns the tests a native Backend must pass on top of SharedBackendTests: rules that the
+// legacy adapter cannot keep, because they depend on how the engine stores and destroys keys (N1, N2).
+func SharedNativeBackendTests() []BackendTest {
+	return []BackendTest{
+		{"DestroyTwice", backendTestDestroyTwice},
+		{"GenerateTwiceWithOneID", backendTestGenerateTwiceWithOneID},
 	}
 }
 
@@ -122,6 +132,45 @@ func backendTestDestroy(t *testing.T, b Backend) {
 
 	_, err := b.Load(context.Background(), created.Ref())
 	assert.Error(t, err)
+}
+
+// Destroy is idempotent (N1 D13): once the material is gone, a second Destroy succeeds, so a retried KMIP Destroy
+// reaches Destroyed; the key still does not load.
+func backendTestDestroyTwice(t *testing.T, b Backend) {
+	created := generateSigner(t, b, kmip.ECDSA, 256)
+	require.NoError(t, b.Destroy(context.Background(), created.Ref()))
+	require.NoError(t, b.Destroy(context.Background(), created.Ref()))
+
+	_, err := b.Load(context.Background(), created.Ref())
+	assert.Error(t, err)
+}
+
+// A native backend stores a key under the id the KMS gave it and never overwrites one (N1 D3): a second Generate with
+// the same id fails and the first key stays as it was.
+func backendTestGenerateTwiceWithOneID(t *testing.T, b Backend) {
+	first := generateSigner(t, b, kmip.ECDSA, 256)
+
+	_, err := b.Generate(context.Background(), GenerateSpec{ID: first.Ref().ID, ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256})
+	require.Error(t, err)
+
+	loaded, err := b.Load(context.Background(), first.Ref())
+	require.NoError(t, err)
+	assert.Equal(t, first.Public(), loaded.(Signer).Public())
+}
+
+// Load and Destroy only accept private keys: a reference to anything else that carries the engine reference of a
+// private key must not reach it.
+func backendTestOnlyPrivateKeys(t *testing.T, b Backend) {
+	created := generateSigner(t, b, kmip.ECDSA, 256)
+	public := created.Ref()
+	public.ObjectType = kmip.PublicKey
+
+	_, err := b.Load(context.Background(), public)
+	assert.Error(t, err)
+	assert.Error(t, b.Destroy(context.Background(), public))
+
+	_, err = b.Load(context.Background(), created.Ref())
+	assert.NoError(t, err, "the private key survives a Destroy of its public half")
 }
 
 func backendTestLoadUnknown(t *testing.T, b Backend) {

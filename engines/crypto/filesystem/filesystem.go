@@ -16,11 +16,15 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/softkeys"
 	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	"github.com/sirupsen/logrus"
 )
 
+// FilesystemCryptoEngine keeps keys as PEM files in a directory. It implements cryptoengines.Backend natively through
+// the embedded softkeys.Backend (N1); its CryptoEngine methods stay for the upgrade tool and the upgrade check.
 type FilesystemCryptoEngine struct {
+	*softkeys.Backend
 	softCryptoEngine *software.SoftwareCryptoEngine
 	config           models.CryptoEngineInfo
 	storageDirectory string
@@ -39,8 +43,14 @@ func NewFilesystemPEMEngine(logger *logrus.Entry, conf config.CryptoEngineConfig
 		return nil, err
 	}
 
+	store, err := newFileStore(conf.Config.StorageDirectory)
+	if err != nil {
+		lGo.Errorf("could not open the storage directory: %s", err)
+		return nil, err
+	}
+
 	meta := helpers.MergeMaps(&defaultMeta, &conf.Metadata)
-	return &FilesystemCryptoEngine{
+	engine := &FilesystemCryptoEngine{
 		logger:           lGo,
 		softCryptoEngine: software.NewSoftwareCryptoEngine(lGo),
 		storageDirectory: conf.Config.StorageDirectory,
@@ -73,7 +83,9 @@ func NewFilesystemPEMEngine(logger *logrus.Entry, conf config.CryptoEngineConfig
 				},
 			},
 		},
-	}, nil
+	}
+	engine.Backend = softkeys.New(store, cryptoengines.SigningCapabilities(engine.config), lGo)
+	return engine, nil
 }
 
 func (engine *FilesystemCryptoEngine) GetEngineConfig() models.CryptoEngineInfo {

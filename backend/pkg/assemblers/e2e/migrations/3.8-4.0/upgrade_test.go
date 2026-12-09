@@ -120,9 +120,10 @@ func TestUpgrade38To40(t *testing.T) {
 			for digest, row := range m2 {
 				require.Equal(t, row, m4[digest], "key %s is untouched", row.ID)
 			}
-			e.requireKey(m4, dfx, dfx.Digest, []string{})
-			e.requireKey(m4, efx, efx.Digest, []string{})
-			e.requireKey(m4, fixtureCA{Name: "F", Digest: fDigest}, fDigest, []string{})
+			// The filesystem engine is native since N1: a key added on v4 is stored under its object id, not its digest.
+			e.requireKey(m4, dfx, m4[dfx.Digest].ID, []string{})
+			e.requireKey(m4, efx, m4[efx.Digest].ID, []string{})
+			e.requireKey(m4, fixtureCA{Name: "F", Digest: fDigest}, m4[fDigest].ID, []string{})
 			require.Equal(t, m4[dfx.Digest].ID, dCA.Certificate.KeyID)
 			require.Equal(t, m4[efx.Digest].ID, eCA.Certificate.KeyID)
 			require.Equal(t, m4[fDigest].ID, f.Certificate.KeyID)
@@ -175,8 +176,12 @@ func TestUpgrade38To40(t *testing.T) {
 			for digest, row := range m4 {
 				require.Equal(t, row, m5[digest], "key %s is untouched by the issuance", row.ID)
 			}
-			for _, row := range m5 {
-				if row.Digest != b.Digest {
+			// Keys from 3.8 keep their digest as engine reference (B its SKI); keys added on v4 are stored under their
+			// object id, as the filesystem engine is native since N1.
+			for digest, row := range m5 {
+				if _, from38 := m2[digest]; !from38 {
+					require.Equal(t, row.ID, row.KeyID, "the crypto engine holds key %s under its id", row.ID)
+				} else if row.Digest != b.Digest {
 					require.Equal(t, row.Digest, row.KeyID, "the crypto engine holds key %s under its digest", row.ID)
 				}
 			}

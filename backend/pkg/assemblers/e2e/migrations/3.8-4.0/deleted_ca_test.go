@@ -115,5 +115,7 @@ func TestUpgrade38To40OfAPreKMSCADeletedIn38(t *testing.T) {
 	require.Equal(t, key.ID, after[b.Digest].ID)
 	require.True(t, after[b.Digest].HasPrivateKey)
 	require.Equal(t, orphan.ID, e.certKeyIDBySerial(serial))
-	require.Equal(t, []string{b.Digest}, e.engineFiles())
+	// The filesystem engine is native since N1: the imported private key is stored under its object id.
+	require.Equal(t, key.ID, after[b.Digest].KeyID)
+	require.Equal(t, []string{key.ID}, e.engineFiles())
 }

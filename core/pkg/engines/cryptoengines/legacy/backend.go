@@ -8,7 +8,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
-	"crypto/x509"
 	"errors"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
@@ -32,9 +31,6 @@ var curves = map[int]elliptic.Curve{
 	521: elliptic.P521(),
 }
 
-// engineOperations are the operations a CryptoEngine does for each key type and size it supports.
-var engineOperations = []kmip.Operation{kmip.OpCreateKeyPair, kmip.OpRegister, kmip.OpSign, kmip.OpDestroy}
-
 type backend struct {
 	ce cryptoengines.CryptoEngine
 }
@@ -45,17 +41,7 @@ func Wrap(ce cryptoengines.CryptoEngine) cryptoengines.Backend {
 }
 
 func (b *backend) Capabilities() cryptoengines.Capabilities {
-	caps := cryptoengines.Capabilities{}
-	for _, kt := range b.ce.GetEngineConfig().SupportedKeyTypes {
-		alg, ok := algorithmOf(x509.PublicKeyAlgorithm(kt.Type))
-		if !ok {
-			continue
-		}
-		for _, op := range engineOperations {
-			caps.Items = append(caps.Items, cryptoengines.Capability{Operation: op, Algorithm: alg, Lengths: kt.Sizes})
-		}
-	}
-	return caps
+	return cryptoengines.SigningCapabilities(b.ce.GetEngineConfig())
 }
 
 func (b *backend) Generate(ctx context.Context, spec cryptoengines.GenerateSpec) (cryptoengines.KeyHandle, error) {
@@ -145,15 +131,4 @@ func (b *backend) Destroy(ctx context.Context, ref cryptoengines.KeyRef) error {
 		return ErrUnsupported
 	}
 	return b.ce.DeleteKey(ctx, ref.EngineKeyID)
-}
-
-func algorithmOf(alg x509.PublicKeyAlgorithm) (kmip.CryptographicAlgorithm, bool) {
-	switch alg {
-	case x509.RSA:
-		return kmip.RSA, true
-	case x509.ECDSA:
-		return kmip.ECDSA, true
-	default:
-		return 0, false
-	}
 }

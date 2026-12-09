@@ -35,6 +35,7 @@ type memKMSRepo struct {
 
 	selectErr   error // returned by every select when set
 	completeErr error // returned by CompletePair when set
+	insertErr   error // returned by Insert when set
 
 	objectErr    error                            // returned by SelectObject when set
 	updateErr    error                            // returned by UpdateState when set
@@ -161,6 +162,9 @@ func (r *memKMSRepo) checkUnique(k *models.Key, except string) error {
 }
 
 func (r *memKMSRepo) Insert(_ context.Context, key *models.Key) (*models.Key, error) {
+	if r.insertErr != nil {
+		return nil, r.insertErr
+	}
 	if key.ID == "" {
 		key.ID = uuid.NewString()
 	}

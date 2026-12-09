@@ -40,6 +40,7 @@ type KMSServiceBackend struct {
 	kmsStorage            storage.KMSKeysRepo
 	cryptoEngines         map[string]*cryptoengines.CryptoEngine
 	backends              map[string]cryptoengines.Backend
+	nativeBackends        map[string]bool // engines that implement Backend themselves, not through legacy.Wrap
 	defaultCryptoEngine   *cryptoengines.CryptoEngine
 	defaultCryptoEngineID string
 	logger                *logrus.Entry
@@ -58,6 +59,7 @@ func NewKMSService(builder KMSServiceBuilder) (services.KMSService, error) {
 
 	engines := map[string]*cryptoengines.CryptoEngine{}
 	backends := map[string]cryptoengines.Backend{}
+	nativeBackends := map[string]bool{}
 	var defaultCryptoEngine *cryptoengines.CryptoEngine
 	var defaultCryptoEngineID string
 
@@ -67,6 +69,7 @@ func NewKMSService(builder KMSServiceBuilder) (services.KMSService, error) {
 		// is; any other is wrapped by the legacy adapter.
 		if backend, ok := engineInstance.Service.(cryptoengines.Backend); ok {
 			backends[engineID] = backend
+			nativeBackends[engineID] = true
 		} else {
 			backends[engineID] = legacy.Wrap(engineInstance.Service)
 		}
@@ -83,6 +86,7 @@ func NewKMSService(builder KMSServiceBuilder) (services.KMSService, error) {
 	svc := &KMSServiceBackend{
 		cryptoEngines:         engines,
 		backends:              backends,
+		nativeBackends:        nativeBackends,
 		defaultCryptoEngine:   defaultCryptoEngine,
 		defaultCryptoEngineID: defaultCryptoEngineID,
 		kmsStorage:            builder.KMSStorage,
@@ -517,7 +521,12 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 		Metadata:      metadata,
 	}
 
-	return svc.kmsStorage.Insert(ctx, &kmsKey)
+	stored, err := svc.kmsStorage.Insert(ctx, &kmsKey)
+	if err != nil {
+		svc.discardUnstoredMaterial(ctx, lFunc, engineID, backend, handle.Ref(), err)
+		return nil, err
+	}
+	return stored, nil
 }
 
 func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.ImportKeyInput) (*models.Key, error) {
@@ -621,12 +630,17 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	}
 
 	if publicOnly != nil {
-		return svc.completePair(ctx, lFunc, publicOnly, &models.Key{
+		pair, err := svc.completePair(ctx, lFunc, publicOnly, &models.Key{
 			ID:          id,
 			EngineID:    engineID,
 			EngineKeyID: handle.Ref().EngineKeyID,
 			Name:        name,
 		})
+		if err != nil {
+			svc.discardUnstoredMaterial(ctx, lFunc, engineID, backend, handle.Ref(), err)
+			return nil, err
+		}
+		return pair, nil
 	}
 
 	pemBlockPub := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubBytes})
@@ -660,7 +674,12 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		Metadata:      metadata,
 	}
 
-	return svc.kmsStorage.Insert(ctx, &kmsKey)
+	stored, err := svc.kmsStorage.Insert(ctx, &kmsKey)
+	if err != nil {
+		svc.discardUnstoredMaterial(ctx, lFunc, engineID, backend, handle.Ref(), err)
+		return nil, err
+	}
+	return stored, nil
 }
 
 // completePair links the private key just imported to the public-only key that carries its public key. The pair keeps
@@ -686,6 +705,28 @@ func (svc *KMSServiceBackend) completePair(ctx context.Context, lFunc *logrus.En
 	}
 	lFunc.Infof("key %s now holds the imported private key as %s", publicOnly.ID, pair.ID)
 	return pair, nil
+}
+
+// discardUnstoredMaterial destroys the material a native backend stored under a new id when storing its object failed
+// and the error proves that no row was written (a constraint or validation error), so no orphan is left (N1 D10). Any
+// other error may hide a commit, so the material is kept and only logged as a possible orphan: a dropped connection, a
+// timeout, and also ErrKeyNotFound, which the store returns when it cannot reread a row after committing it. Behind the legacy adapter
+// nothing is destroyed: a legacy engine names keys by digest, so the reference may belong to a committed row.
+func (svc *KMSServiceBackend) discardUnstoredMaterial(ctx context.Context, lFunc *logrus.Entry, engineID string, backend cryptoengines.Backend, ref cryptoengines.KeyRef, storeErr error) {
+	if !svc.nativeBackends[engineID] {
+		return
+	}
+	noRowWritten := errors.Is(storeErr, errs.ErrKeyAlreadyExists) || errors.Is(storeErr, errs.ErrKeyNameExists) ||
+		errors.Is(storeErr, errs.ErrValidateBadRequest)
+	if !noRowWritten {
+		lFunc.Warnf("key %s may be an orphan in engine %s (reference %s): storing it failed and may have committed", ref.ID, engineID, ref.EngineKeyID)
+		return
+	}
+	if err := backend.Destroy(ctx, ref); err != nil {
+		lFunc.Errorf("key %s is an orphan in engine %s (reference %s): storing it failed and destroying its material failed: %s", ref.ID, engineID, ref.EngineKeyID, err)
+		return
+	}
+	lFunc.Infof("key %s was not stored: its material was destroyed in engine %s", ref.ID, engineID)
 }
 
 // keyName is the name a key is stored under: a name of the forms Lamassu generates gets the suffix of the key's id,
