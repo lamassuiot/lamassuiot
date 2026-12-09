@@ -6,11 +6,11 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines/legacy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	laws "github.com/lamassuiot/lamassuiot/v4/shared/aws"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewAWSSecretManagerEngine(t *testing.T) {
@@ -79,12 +79,16 @@ func TestAWSSecretsManagerCryptoEngine(t *testing.T) {
 		{"RenameKey", cryptoengines.SharedRenameKey},
 	}
 
-	// The same engine, through the Backend contract (legacy adapter).
-	for _, bt := range cryptoengines.SharedBackendTests() {
+	// The same engine, through the Backend contract it implements natively (N1).
+	for _, bt := range append(cryptoengines.SharedBackendTests(), cryptoengines.SharedNativeBackendTests()...) {
 		table = append(table, struct {
 			name     string
 			function func(t *testing.T, engine cryptoengines.CryptoEngine)
-		}{"Backend/" + bt.Name, func(t *testing.T, engine cryptoengines.CryptoEngine) { bt.Fn(t, legacy.Wrap(engine)) }})
+		}{"Backend/" + bt.Name, func(t *testing.T, engine cryptoengines.CryptoEngine) {
+			backend, ok := engine.(cryptoengines.Backend)
+			require.True(t, ok, "the AWS Secrets Manager engine implements Backend natively")
+			bt.Fn(t, backend)
+		}})
 	}
 
 	for _, tt := range table {

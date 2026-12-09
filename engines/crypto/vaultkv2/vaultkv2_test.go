@@ -6,12 +6,12 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines/legacy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	vconfig "github.com/lamassuiot/lamassuiot/v4/engines/crypto/vaultkv2/config"
 	keyvaultkv2_test "github.com/lamassuiot/lamassuiot/v4/engines/crypto/vaultkv2/docker"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func testGetEngineConfig(t *testing.T, engine cryptoengines.CryptoEngine) {
@@ -67,12 +67,16 @@ func TestVaultCryptoEngine(t *testing.T) {
 		{"RenameKey", cryptoengines.SharedRenameKey},
 	}
 
-	// The same engine, through the Backend contract (legacy adapter).
-	for _, bt := range cryptoengines.SharedBackendTests() {
+	// The same engine, through the Backend contract it implements natively (N1).
+	for _, bt := range append(cryptoengines.SharedBackendTests(), cryptoengines.SharedNativeBackendTests()...) {
 		table = append(table, struct {
 			name     string
 			function func(t *testing.T, engine cryptoengines.CryptoEngine)
-		}{"Backend/" + bt.Name, func(t *testing.T, engine cryptoengines.CryptoEngine) { bt.Fn(t, legacy.Wrap(engine)) }})
+		}{"Backend/" + bt.Name, func(t *testing.T, engine cryptoengines.CryptoEngine) {
+			backend, ok := engine.(cryptoengines.Backend)
+			require.True(t, ok, "the Vault KV2 engine implements Backend natively")
+			bt.Fn(t, backend)
+		}})
 	}
 
 	for _, tt := range table {
@@ -85,25 +89,36 @@ func TestVaultCryptoEngine(t *testing.T) {
 }
 
 func prepareVaultkv2CryptoEngine(t *testing.T) (func() error, cryptoengines.CryptoEngine, error) {
-	beforeEachCleanup, vCleanup, vaultConfig, _, err := keyvaultkv2_test.RunHashicorpVaultDocker(false)
-	t.Cleanup(func() { _ = vCleanup() })
+	beforeEachCleanup, vaultConfig, _, err := runVault(t)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	logger := logrus.New().WithField("test", "VaultKV2")
-
-	ceConfig := config.CryptoEngineConfigAdapter[vconfig.HashicorpVaultSDK]{
-		ID:       "dockertest-hcpvault-kvv2",
-		Metadata: make(map[string]any),
-		Type:     config.HashicorpVaultProvider,
-		Config:   *vaultConfig,
-	}
-
-	engine, err := NewVaultKV2Engine(logger, ceConfig)
+	engine, err := newTestEngine(*vaultConfig)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	return beforeEachCleanup, engine, nil
+}
+
+// runVault starts a Vault container for the test and returns the cleanup to run before each test, the engine
+// configuration (an AppRole allowed to read, create, delete and list under the mount) and the root token.
+func runVault(t *testing.T) (func() error, *vconfig.HashicorpVaultSDK, string, error) {
+	beforeEachCleanup, vCleanup, vaultConfig, rootToken, err := keyvaultkv2_test.RunHashicorpVaultDocker(false)
+	t.Cleanup(func() {
+		if vCleanup != nil {
+			_ = vCleanup()
+		}
+	})
+	return beforeEachCleanup, vaultConfig, rootToken, err
+}
+
+func newTestEngine(conf vconfig.HashicorpVaultSDK) (cryptoengines.CryptoEngine, error) {
+	return NewVaultKV2Engine(logrus.New().WithField("test", "VaultKV2"), config.CryptoEngineConfigAdapter[vconfig.HashicorpVaultSDK]{
+		ID:       "dockertest-hcpvault-kvv2",
+		Metadata: make(map[string]any),
+		Type:     config.HashicorpVaultProvider,
+		Config:   conf,
+	})
 }

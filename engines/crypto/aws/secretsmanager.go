@@ -17,12 +17,16 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
 	corehelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/softkeys"
 	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/shared/http/pkg/helpers"
 	"github.com/sirupsen/logrus"
 )
 
+// AWSSecretsManagerCryptoEngine keeps keys as Secrets Manager secrets. It implements cryptoengines.Backend natively
+// through the embedded softkeys.Backend (N1); its CryptoEngine methods stay for the upgrade tool and the upgrade check.
 type AWSSecretsManagerCryptoEngine struct {
+	*softkeys.Backend
 	softCryptoEngine *software.SoftwareCryptoEngine
 	config           models.CryptoEngineInfo
 	smngerCli        *secretsmanager.Client
@@ -41,7 +45,7 @@ func NewAWSSecretManagerEngine(logger *logrus.Entry, awsConf aws.Config, metadat
 
 	smCli := secretsmanager.NewFromConfig(awsConf)
 
-	return &AWSSecretsManagerCryptoEngine{
+	engine := &AWSSecretsManagerCryptoEngine{
 		logger:           lAWSSM,
 		softCryptoEngine: software.NewSoftwareCryptoEngine(lAWSSM),
 		smngerCli:        smCli,
@@ -72,7 +76,9 @@ func NewAWSSecretManagerEngine(logger *logrus.Entry, awsConf aws.Config, metadat
 				},
 			},
 		},
-	}, nil
+	}
+	engine.Backend = softkeys.New(&smStore{cli: smCli}, cryptoengines.SigningCapabilities(engine.config), lAWSSM)
+	return engine, nil
 }
 
 func (engine *AWSSecretsManagerCryptoEngine) GetEngineConfig() models.CryptoEngineInfo {

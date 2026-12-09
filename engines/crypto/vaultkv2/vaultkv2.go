@@ -19,13 +19,17 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/softkeys"
 	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	vconfig "github.com/lamassuiot/lamassuiot/v4/engines/crypto/vaultkv2/config"
 	hhelpers "github.com/lamassuiot/lamassuiot/v4/shared/http/pkg/helpers"
 	"github.com/sirupsen/logrus"
 )
 
+// VaultKV2Engine keeps keys as secrets of a KV v2 mount. It implements cryptoengines.Backend natively through the
+// embedded softkeys.Backend (N1); its CryptoEngine methods stay for the upgrade tool and the upgrade check.
 type VaultKV2Engine struct {
+	*softkeys.Backend
 	softCryptoEngine *software.SoftwareCryptoEngine
 	kvv2Client       *api.KVv2
 	mountPath        string
@@ -101,13 +105,16 @@ func NewVaultKV2Engine(logger *logrus.Entry, conf config.CryptoEngineConfigAdapt
 
 	kv2 := vaultClient.KVv2(conf.Config.MountPath)
 
-	return &VaultKV2Engine{
+	engine := &VaultKV2Engine{
 		logger:           lVault,
 		softCryptoEngine: software.NewSoftwareCryptoEngine(lVault),
 		mountPath:        conf.Config.MountPath,
 		vaultClient:      vaultClient,
 		kvv2Client:       kv2,
-	}, nil
+	}
+	store := &kvStore{kv: kv2, mountPath: conf.Config.MountPath}
+	engine.Backend = softkeys.New(store, cryptoengines.SigningCapabilities(engine.GetEngineConfig()), lVault)
+	return engine, nil
 }
 
 func (engine *VaultKV2Engine) GetEngineConfig() models.CryptoEngineInfo {
