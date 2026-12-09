@@ -160,6 +160,14 @@ func (db *PostgresKMSStore) UpdateState(ctx context.Context, changes []storage.S
 	}
 	return db.writeTx(ctx, func(tx *sql.Tx) error {
 		if opts.RefuseInUse {
+			// Lock the objects of the key first (in id order, against deadlocks). A certificate or CRL settings row being
+			// inserted holds a KEY SHARE lock on the object it references (its foreign key), which FOR UPDATE waits for:
+			// once it commits, kms.key_in_use sees it, instead of the reference slipping past the guard (PR review F1).
+			if _, err := tx.ExecContext(ctx, `SELECT id FROM managed_objects WHERE id = ANY (ARRAY(
+				SELECT unnest($1::text[]) UNION SELECT linked_object_id FROM object_links WHERE object_id = ANY ($1::text[])))
+				ORDER BY id FOR UPDATE`, ids); err != nil {
+				return err
+			}
 			var holder sql.NullString
 			err := tx.QueryRowContext(ctx, `SELECT kms.key_in_use(ARRAY(
 				SELECT unnest($1::text[]) UNION SELECT linked_object_id FROM object_links WHERE object_id = ANY ($1::text[])))`,

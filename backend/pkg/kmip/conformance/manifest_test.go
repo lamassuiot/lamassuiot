@@ -53,6 +53,7 @@ func TestManifest(t *testing.T) {
 		return -1
 	}
 	planned, blocked := find("SKLC-M-3-21"), find("CS-BC-M-GCM-1-21")
+	const header = "ResponseMessage[*]/ResponseHeader"
 	broken := map[string]struct {
 		mutate func(es []Entry) []Entry
 		want   string
@@ -82,10 +83,25 @@ func TestManifest(t *testing.T) {
 			return es
 		}, "stale reason"},
 		"bad lenient mode": {func(es []Entry) []Entry {
-			es[planned].Lenient = []Lenient{{Path: "a", Mode: "loose", Why: "x"}}
+			es[planned].Lenient = []Lenient{{Path: header, Mode: "loose", Why: "x"}}
 			return es
 		}, "unknown mode"},
-		"lenient without why": {func(es []Entry) []Entry { es[planned].Lenient = []Lenient{{Path: "a", Mode: LenientType}}; return es }, "need a path and a why"},
+		"lenient without why": {func(es []Entry) []Entry {
+			es[planned].Lenient = []Lenient{{Path: header, Mode: LenientType}}
+			return es
+		}, "need a path and a why"},
+		"lenient path that names nothing": {func(es []Entry) []Entry {
+			es[planned].Lenient = []Lenient{{Path: "ResponseMessage[*]/BatchItem/ResponsePaylod/UniqueIdentifier", Mode: LenientType, Why: "x"}}
+			return es
+		}, "names no element of the vector's expected responses"},
+		"lenient path with an unclosed bracket": {func(es []Entry) []Entry {
+			es[planned].Lenient = []Lenient{{Path: "ResponseMessage[*/ResponseHeader", Mode: LenientType, Why: "x"}}
+			return es
+		}, "malformed"},
+		"lenient path with a bad index": {func(es []Entry) []Entry {
+			es[planned].Lenient = []Lenient{{Path: "ResponseMessage[x]/ResponseHeader", Mode: LenientType, Why: "x"}}
+			return es
+		}, "malformed"},
 	}
 	for name, c := range broken {
 		t.Run(name, func(t *testing.T) {

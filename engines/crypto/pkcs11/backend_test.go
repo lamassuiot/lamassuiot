@@ -35,6 +35,7 @@ func TestPKCS11NativeBackend(t *testing.T) {
 		{"LegacyKeyThroughTheNativeBackend", testLegacyKeyThroughTheNativeBackend},
 		{"KeyReachableOnlyByItsCKAIDIsDestroyedForReal", testKeyReachableOnlyByItsCKAIDIsDestroyedForReal},
 		{"DestroyOfAKeyWithoutCKAIDKeepsOtherPublicObjects", testDestroyOfAKeyWithoutCKAIDKeepsOtherPublicObjects},
+		{"DestroyFindsThePublicObjectByItsLabelToo", testDestroyFindsThePublicObjectByItsLabelToo},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			engine, err := beforeEach()
@@ -174,6 +175,32 @@ func testDestroyOfAKeyWithoutCKAIDKeepsOtherPublicObjects(t *testing.T, e *pkcs1
 	assert.Zero(t, countObjects(t, e, pkcs11.CKO_PRIVATE_KEY, pkcs11.CKA_LABEL, "no-id-target"))
 	assert.Equal(t, 1, countObjects(t, e, pkcs11.CKO_PRIVATE_KEY, pkcs11.CKA_LABEL, "no-id-bystander"))
 	assert.Equal(t, 1, countObjects(t, e, pkcs11.CKO_PUBLIC_KEY, pkcs11.CKA_LABEL, "no-id-bystander"))
+}
+
+// A legacy key whose rename set CKA_LABEL on both halves but CKA_ID only on the private one: Destroy also finds the
+// public object labelled with the reference and leaves no orphan.
+func testDestroyFindsThePublicObjectByItsLabelToo(t *testing.T, e *pkcs11EngineContext) {
+	session := openTestSession(t, e)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	_, pubErr, err := e.createECDSAObjects(session, key, []byte("split-private-id"), []byte("split-label"))
+	require.NoError(t, err)
+	if pubErr != nil {
+		t.Skipf("the token refuses public key objects: %s", pubErr)
+	}
+	publics, err := findAllObjects(*e.lowApi, session, []*pkcs11.Attribute{
+		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PUBLIC_KEY),
+		pkcs11.NewAttribute(pkcs11.CKA_LABEL, []byte("split-label")),
+	})
+	require.NoError(t, err)
+	require.Len(t, publics, 1)
+	require.NoError(t, e.lowApi.SetAttributeValue(session, publics[0], []*pkcs11.Attribute{pkcs11.NewAttribute(pkcs11.CKA_ID, []byte("split-public-id"))}))
+
+	ref := cryptoengines.KeyRef{ID: "obj-split", EngineKeyID: "split-label", ObjectType: kmip.PrivateKey, Algorithm: kmip.ECDSA, Length: 256}
+	require.NoError(t, e.Destroy(context.Background(), ref))
+
+	requireNoObject(t, e, pkcs11.CKA_LABEL, "split-label")
+	requireNoObject(t, e, pkcs11.CKA_ID, "split-public-id")
 }
 
 // requireNamedPair checks that exactly one private and one public object carry CKA_ID = CKA_LABEL = id.

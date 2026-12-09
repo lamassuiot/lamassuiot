@@ -31,4 +31,8 @@ func TestRESTCreateAESStartsActive(t *testing.T) {
 		}
 	}
 	assert.True(t, listed, "an engine over a secret store lists AES")
+
+	stats, err := kmsTest.HttpKMSSDK.GetKeyStats(context.Background(), services.GetKeyStatsInput{})
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, stats.KeysDistributionPerAlgorithm["AES"], 1, "the per-algorithm counts include AES")
 }

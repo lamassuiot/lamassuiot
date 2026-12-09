@@ -280,3 +280,55 @@ func TestDestroyedCompromisedKeyKeepsItsMaterial(t *testing.T) {
 	_, err = kms.Insert(ctx, again)
 	assert.ErrorIs(t, err, errs.ErrKeyAlreadyExists)
 }
+
+// A PKCS#11 URI stored before C2 is an engine reference too: it no longer finds a destroyed key (PR review F8).
+func TestLegacyIDDoesNotFindADestroyedKey(t *testing.T) {
+	suite, kms, _ := newKMSAndCertStores(t)
+	ctx := context.Background()
+	key, err := kms.Insert(ctx, newPairKey("e1", "legacy-dead"))
+	require.NoError(t, err)
+	require.NoError(t, suite.DB[postgres.KMS_SCHEMA].Exec(`INSERT INTO legacy_key_ids (engine_id, key_id, object_id) VALUES ('e1', 'old-ski-dead', ?)`, key.ID).Error)
+	found, _, err := kms.SelectByLegacyID(ctx, "e1", "old-ski-dead")
+	require.NoError(t, err)
+	require.True(t, found)
+
+	for _, id := range []string{key.ID, key.PublicKeyID} {
+		_, o, err := kms.SelectObject(ctx, id)
+		require.NoError(t, err)
+		o.State = "Destroyed"
+		require.NoError(t, kms.UpdateState(ctx, []storage.StateChange{change(o, "Active")}, storage.UpdateStateOptions{}, nil))
+	}
+	found, _, err = kms.SelectByLegacyID(ctx, "e1", "old-ski-dead")
+	require.NoError(t, err)
+	assert.False(t, found)
+}
+
+// A certificate insert takes a KEY SHARE lock on the key's object (its foreign key). UpdateState with the CA guard waits
+// for it, so a certificate that commits meanwhile is seen by kms.key_in_use instead of slipping past it (PR review F1).
+func TestGuardedStateChangeWaitsForAConcurrentReference(t *testing.T) {
+	suite, kms, _ := newKMSAndCertStores(t)
+	ctx := context.Background()
+	key, err := kms.Insert(ctx, newPairKey("e1", "raced"))
+	require.NoError(t, err)
+
+	tx := suite.DB[postgres.KMS_SCHEMA].Begin()
+	require.NoError(t, tx.Exec(`SELECT 1 FROM managed_objects WHERE id = ? FOR KEY SHARE`, key.PublicKeyID).Error)
+
+	done := make(chan error, 1)
+	go func() {
+		_, o, err := kms.SelectObject(ctx, key.ID)
+		if err != nil {
+			done <- err
+			return
+		}
+		o.State = "Deactivated"
+		done <- kms.UpdateState(ctx, []storage.StateChange{change(o, "Active")}, storage.UpdateStateOptions{RefuseInUse: true}, nil)
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("UpdateState did not wait for the transaction referencing the key: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	require.NoError(t, tx.Commit().Error)
+	require.NoError(t, <-done)
+}

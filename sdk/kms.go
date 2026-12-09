@@ -179,6 +179,9 @@ func (cli *httpKMSClient) UpdateKeyTags(ctx context.Context, input services.Upda
 }
 
 func (cli *httpKMSClient) SignMessage(ctx context.Context, input services.SignMessageInput) (*models.MessageSignature, error) {
+	if input.ObjectID != "" || input.Identifier == "" {
+		return nil, fmt.Errorf("%w: REST addresses a key by its identifier", errs.ErrValidateBadRequest)
+	}
 	response, err := cli.post[*models.MessageSignature](ctx, "/v1/keys/"+input.Identifier+"/sign", resources.SignMessageBody{
 		Algorithm:   input.Algorithm,
 		Message:     input.Message,
@@ -256,6 +259,9 @@ func (cli *httpKMSClient) DecryptMessage(ctx context.Context, input services.Dec
 }
 
 func (cli *httpKMSClient) VerifySignature(ctx context.Context, input services.VerifySignInput) (*models.MessageValidation, error) {
+	if input.ObjectID != "" || input.Identifier == "" {
+		return nil, fmt.Errorf("%w: REST addresses a key by its identifier", errs.ErrValidateBadRequest)
+	}
 	response, err := cli.post[*models.MessageValidation](ctx, "/v1/keys/"+input.Identifier+"/verify", resources.VerifySignBody{
 		Algorithm:   input.Algorithm,
 		Message:     input.Message,

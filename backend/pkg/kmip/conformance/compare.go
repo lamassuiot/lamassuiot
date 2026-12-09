@@ -191,15 +191,38 @@ func hasSymbol(n *ttlv.Node) bool {
 	return false
 }
 
-// unordered matches children as a multiset. Concrete children are matched before those with symbols, so a symbol
-// takes what is left; each candidate is tried on a copy of the bindings, committed only when it matches.
+// lenientWithin reports whether path, or the path of any descendant of n, has a lenient mode.
+func (m *comparer) lenientWithin(path []step, n *ttlv.Node) bool {
+	if m.mode(path) != "" {
+		return true
+	}
+	for i, p := range childSteps(path, n) {
+		if m.lenientWithin(p, n.Children[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// unordered matches children as a multiset. Strict concrete children are matched first, then those with symbols,
+// then those with a lenient mode on themselves or a descendant, so the looser a child the later it takes what is
+// left; each candidate is tried on a copy of the bindings, committed only when it matches.
 func (m *comparer) unordered(path []step, expected, actual *ttlv.Node) *Diff {
 	expPaths, actPaths := childSteps(path, expected), childSteps(path, actual)
 	used := make([]bool, len(actual.Children))
+	rank := make([]int, len(expected.Children))
+	for i, e := range expected.Children {
+		switch {
+		case m.lenientWithin(expPaths[i], e):
+			rank[i] = 2
+		case hasSymbol(e):
+			rank[i] = 1
+		}
+	}
 	var order []int
-	for _, symbolic := range []bool{false, true} {
-		for i, e := range expected.Children {
-			if hasSymbol(e) == symbolic {
+	for r := 0; r <= 2; r++ {
+		for i := range expected.Children {
+			if rank[i] == r {
 				order = append(order, i)
 			}
 		}

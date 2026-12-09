@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -291,4 +292,38 @@ func TestLifecycleErrorsDoNotCarryEngineOrStorageText(t *testing.T) {
 
 func signInput(id string) services.SignMessageInput {
 	return services.SignMessageInput{Identifier: id, Algorithm: "ECDSA_SHA_256", Message: []byte("m"), MessageType: models.Raw}
+}
+
+// The revocation message has the same 255-character bound on every path, KMIP included (PR review F4).
+func TestRevokeMessageIsBounded(t *testing.T) {
+	svc, _, _, key := lifecycleKMS(t)
+	in := cessation(key.ID)
+	in.Message = strings.Repeat("x", 256)
+	_, err := svc.RevokeKey(ctx, in)
+	assert.ErrorIs(t, err, errs.ErrValidateBadRequest)
+	in.Message = strings.Repeat("x", 255)
+	_, err = svc.RevokeKey(ctx, in)
+	assert.NoError(t, err)
+}
+
+// A KMIP client may destroy the public half of a pair alone; REST calls on the key then act on the half that is left
+// instead of failing for good (PR review F6).
+func TestRESTLifecycleAfterKMIPDestroyedThePublicHalf(t *testing.T) {
+	svc, repo, _, key := lifecycleKMS(t)
+	byObject := services.KeyActionInput{ObjectID: key.PublicKeyID}
+	_, err := svc.RevokeKey(ctx, services.RevokeKeyInput{KeyActionInput: byObject, Reason: kmip.RevocationCessationOfOperation})
+	require.NoError(t, err)
+	_, err = svc.DestroyKey(ctx, byObject)
+	require.NoError(t, err)
+
+	_, err = svc.RevokeKey(ctx, cessation(key.ID))
+	require.NoError(t, err)
+	assert.Equal(t, "Deactivated", repo.object(key.ID).State)
+	_, err = svc.DestroyKey(ctx, byKey(key.ID))
+	require.NoError(t, err)
+	assert.Equal(t, "Destroyed", repo.object(key.ID).State)
+	assert.Equal(t, "Destroyed", repo.object(key.PublicKeyID).State)
+
+	_, err = svc.DestroyKey(ctx, byKey(key.ID))
+	assert.ErrorIs(t, err, errs.ErrKeyDestroyed, "with both halves destroyed the call still fails")
 }

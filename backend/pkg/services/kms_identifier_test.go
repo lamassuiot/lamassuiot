@@ -47,20 +47,23 @@ func TestGetKeyResolvesIdentifiers(t *testing.T) {
 		wantID     string
 		wantErr    error
 	}{
-		"an id":                                 {idOne, idOne, nil},
-		"an id in uppercase":                    {strings.ToUpper(idOne), idOne, nil},
-		"an id nobody has":                      {"0190a6c4-7f3e-4b2a-9c1d-3e5f6a7b8c99", "", errs.ErrKeyNotFound},
-		"a digest held by one engine and ...":   {digestOne, "", errs.ErrKeyEngineRequired},
-		"a digest held by two engines":          {digestShared, "", errs.ErrKeyEngineRequired},
-		"a PKCS#11 URI with the id":             {"pkcs11:token-id=e1;id=" + idOne + ";type=private", idOne, nil},
-		"a PKCS#11 URI of another engine":       {"pkcs11:token-id=e2;id=" + idOne + ";type=private", "", errs.ErrKeyNotFound},
-		"a PKCS#11 URI stored before C2":        {"pkcs11:token-id=e1;id=" + skiNamed + ";type=private", idOne, nil},
-		"a PKCS#11 URI with the engine name":    {"pkcs11:token-id=e2;id=other;type=private", idFour, nil},
-		"a PKCS#11 URI that does not parse":     {"pkcs11:id=x", "", errs.ErrValidateBadRequest},
-		"a bare engine name no longer resolves": {skiNamed, "", errs.ErrKeyNotFound},
-		"an alias":                              {"alias-one", idOne, nil},
-		"an alias on two keys":                  {"twice", "", errs.ErrKeyAliasAmbiguous},
-		"nothing":                               {"nothing", "", errs.ErrKeyNotFound},
+		"an id":                               {idOne, idOne, nil},
+		"an id in uppercase":                  {strings.ToUpper(idOne), idOne, nil},
+		"an id nobody has":                    {"0190a6c4-7f3e-4b2a-9c1d-3e5f6a7b8c99", "", errs.ErrKeyNotFound},
+		"a digest held by one engine and ...": {digestOne, "", errs.ErrKeyEngineRequired},
+		"a digest held by two engines":        {digestShared, "", errs.ErrKeyEngineRequired},
+		"a PKCS#11 URI with the id":           {"pkcs11:token-id=e1;id=" + idOne + ";type=private", idOne, nil},
+		"a PKCS#11 URI of another engine":     {"pkcs11:token-id=e2;id=" + idOne + ";type=private", "", errs.ErrKeyNotFound},
+		"a PKCS#11 URI stored before C2":      {"pkcs11:token-id=e1;id=" + skiNamed + ";type=private", idOne, nil},
+		"a PKCS#11 URI with the engine name":  {"pkcs11:token-id=e2;id=other;type=private", idFour, nil},
+		// A native engine (N1, N2) holds a key under its object id, not its digest: the digest in id= still names the copy
+		// of that engine, as the digest of a URI stored before C2 did.
+		"a PKCS#11 URI with the digest of the engine's copy": {"pkcs11:token-id=e2;id=" + digestOne + ";type=private", idFour, nil},
+		"a PKCS#11 URI that does not parse":                  {"pkcs11:id=x", "", errs.ErrValidateBadRequest},
+		"a bare engine name no longer resolves":              {skiNamed, "", errs.ErrKeyNotFound},
+		"an alias":                                           {"alias-one", idOne, nil},
+		"an alias on two keys":                               {"twice", "", errs.ErrKeyAliasAmbiguous},
+		"nothing":                                            {"nothing", "", errs.ErrKeyNotFound},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

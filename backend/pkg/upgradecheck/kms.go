@@ -58,6 +58,7 @@ type kmsKey struct {
 	Created       time.Time
 	digest        string
 	generated     bool // the name is one Lamassu generated (C2, "Names")
+	badAliases    bool // the aliases are not a JSON array of strings
 }
 
 func (k kmsKey) String() string {
@@ -107,7 +108,7 @@ func keysReachingC2(db *gorm.DB) ([]kmsKey, error) {
 	if err := db.Raw(`SELECT COALESCE(key_id, '') AS key_id, COALESCE(engine_id, '') AS engine_id, COALESCE(name, '') AS name,
 			COALESCE(algorithm, '') AS algorithm, COALESCE(size, 0) AS size, COALESCE(public_key, '') AS public_key,
 			COALESCE(has_private_key, true) AS has_private_key,
-			CASE WHEN jsonb_typeof(aliases) = 'array' THEN aliases::text ELSE '[]' END AS aliases, creation_ts
+			COALESCE(aliases, '[]'::jsonb)::text AS aliases, creation_ts
 		FROM kms.kms_keys ORDER BY engine_id, key_id`).Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("read kms keys: %w", err)
 	}
@@ -126,7 +127,8 @@ func keysReachingC2(db *gorm.DB) ([]kmsKey, error) {
 			k.Created = *r.CreationTS
 		}
 		if err := json.Unmarshal([]byte(r.Aliases), &k.Aliases); err != nil {
-			k.Aliases = nil
+			// The C2 migration reads the aliases as a JSON array of strings and stops on anything else (PR review F10).
+			k.Aliases, k.badAliases = nil, true
 		}
 		// The key identity migration drops the aliases shaped like an id or a digest before C2 reads them.
 		k.Aliases = slices.DeleteFunc(k.Aliases, func(a string) bool { return chelpers.IsKeyUUID(a) || chelpers.IsKeyDigest(a) })
@@ -293,6 +295,12 @@ func engineProblems(keys []kmsKey) []string {
 
 // sharedAliasProblems is K3: an alias that several keys have. Aliases shaped like a pkcs11 URI are dropped (W1).
 func sharedAliasProblems(keys []kmsKey) []string {
+	var problems []string
+	for _, k := range keys {
+		if k.badAliases {
+			problems = append(problems, fmt.Sprintf("key %s: its aliases are not a JSON array of strings: fix them before upgrading", k))
+		}
+	}
 	owners := map[string][]string{}
 	for _, k := range keys {
 		for _, a := range k.Aliases {
@@ -301,7 +309,6 @@ func sharedAliasProblems(keys []kmsKey) []string {
 			}
 		}
 	}
-	var problems []string
 	for _, alias := range slices.Sorted(maps.Keys(owners)) {
 		if len(owners[alias]) > 1 {
 			problems = append(problems, fmt.Sprintf("alias %q is shared by keys %s: give each key its own alias before upgrading",
@@ -364,6 +371,17 @@ func renamedKeyWarnings(keys []kmsKey) []string {
 			continue // K4
 		}
 		sort.SliceStable(machine, func(i, j int) bool { return machine[i].Created.Before(machine[j].Created) })
+		if len(people) == 0 && len(machine) > 1 && machine[0].Created.Equal(machine[1].Created) {
+			// The migration breaks the tie with the id it assigns during the upgrade (gen_random_uuid()): the keeper
+			// cannot be named before (PR review F11).
+			all := make([]string, len(machine))
+			for i, k := range machine {
+				all[i] = k.String()
+			}
+			warnings = append(warnings, fmt.Sprintf("key name %q is shared by keys %s, created at the same time: one keeps it, chosen by the id the upgrade gives it; the others are renamed %q followed by the first 8 characters of their id",
+				name, strings.Join(all, ", "), name+" · "))
+			continue
+		}
 		keeper := ""
 		switch {
 		case len(people) == 1:

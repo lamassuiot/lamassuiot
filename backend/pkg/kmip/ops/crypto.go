@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/kmip/dispatch"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
@@ -100,7 +101,11 @@ func (h handlers) encrypt(ctx context.Context, item dispatch.Item) (*ttlv.Node, 
 	if err != nil {
 		return nil, resultError(err)
 	}
-	return respond(encryptResponse{UniqueIdentifier: target.ObjectID, Data: out.Ciphertext, IV: out.IV, Tag: out.Tag})
+	iv := out.IV
+	if req.IV != nil {
+		iv = nil // returned only when the server generated it (§6.1.19)
+	}
+	return respond(encryptResponse{UniqueIdentifier: target.ObjectID, Data: out.Ciphertext, IV: iv, Tag: out.Tag})
 }
 
 func (h handlers) decrypt(ctx context.Context, item dispatch.Item) (*ttlv.Node, error) {
@@ -132,6 +137,9 @@ func (h handlers) signatureInput(ctx context.Context, req cryptoRequest, target 
 		if v, ok := a.Value.(kmip.CryptographicAlgorithm); ok && a.Name == "CryptographicAlgorithm" {
 			keyAlg = v
 		}
+	}
+	if keyAlg == kmip.AES {
+		return "", nil, "", resultError(fmt.Errorf("%w: a symmetric key does not sign", errs.ErrKeyUsageNotAllowed))
 	}
 	alg, err := cryptopolicy.SignatureAlgorithm(params, keyAlg)
 	if err != nil {

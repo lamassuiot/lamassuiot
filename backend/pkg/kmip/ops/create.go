@@ -46,6 +46,7 @@ type createAttributes struct {
 	params     *kmip.CryptographicParameters
 	limits     *kmip.UsageLimits
 	groups     []string
+	curve      bool // the length came from a Recommended Curve
 }
 
 // curveLengths maps the Recommended Curves the KMS offers to their length in bits.
@@ -82,6 +83,9 @@ func parseAttributes(n *ttlv.Node) (createAttributes, error) {
 			v, ok := c.Value.(int32)
 			if !ok || v <= 0 {
 				return a, wrong
+			}
+			if a.curve {
+				return a, invalidAttribute("give either a Cryptographic Length or a Recommended Curve")
 			}
 			l := int(v)
 			a.length = &l
@@ -133,7 +137,10 @@ func parseAttributes(n *ttlv.Node) (createAttributes, error) {
 			if !ok {
 				return a, invalidAttribute("%s: curve %s is not supported", attr, curveName)
 			}
-			a.length = &l
+			if a.length != nil {
+				return a, invalidAttribute("give either a Cryptographic Length or a Recommended Curve")
+			}
+			a.length, a.curve = &l, true
 		default:
 			return a, invalidAttribute("attribute %s cannot be set on create", attr)
 		}
@@ -158,6 +165,9 @@ func (h handlers) create(ctx context.Context, item dispatch.Item) (*ttlv.Node, e
 	}
 	if a.algorithm == nil || *a.algorithm != kmip.AES {
 		return nil, invalidField("Create makes AES keys only")
+	}
+	if a.curve {
+		return nil, invalidAttribute("CryptographicDomainParameters: an AES key has no curve")
 	}
 	if a.length == nil {
 		return nil, invalidField("Cryptographic Length required")

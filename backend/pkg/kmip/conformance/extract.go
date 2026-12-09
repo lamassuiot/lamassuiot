@@ -88,8 +88,8 @@ func Needs(pairs []Pair) NeedSet {
 			}
 		})
 		walk(p.Response, func(n *ttlv.Node) {
-			if n.Tag == ttlv.TagExtractable && n.Value == true {
-				needs.add("attr:Extractable") // the server is expected to make the key extractable
+			if n.Tag == ttlv.TagAttributes && extractableKey(n) {
+				needs.add("attr:Extractable") // the server is expected to make a private or symmetric key extractable
 			}
 			if n.Tag == ttlv.TagAsynchronousCorrelationValue {
 				needs.add("feature:async")
@@ -100,6 +100,17 @@ func Needs(pairs []Pair) NeedSet {
 		})
 	}
 	return needs
+}
+
+// extractableKey reports whether an Attributes structure says Extractable=true for a private or symmetric key: a public
+// key is extractable on any server.
+func extractableKey(attrs *ttlv.Node) bool {
+	e := attrs.Child(ttlv.TagExtractable)
+	if e == nil || e.Value != true {
+		return false
+	}
+	t := attrs.Child(ttlv.TagObjectType)
+	return t != nil && (t.Value == uint32(kmip.PrivateKey) || t.Value == uint32(kmip.SymmetricKey))
 }
 
 func walk(n *ttlv.Node, f func(*ttlv.Node)) {

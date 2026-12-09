@@ -132,3 +132,15 @@ func TestCreateKeyPairEC(t *testing.T) {
 	assert.Equal(t, "EC", in.Algorithm)
 	assert.Equal(t, 256, in.Size)
 }
+
+// A curve on an AES key, or a curve and a length together, is refused: nothing is silently dropped (D21).
+func TestCreateRefusesMisplacedCurve(t *testing.T) {
+	p256, ok := ttlv.EnumByName(tag("RecommendedCurve"), "P_256")
+	require.True(t, ok)
+	curve := structure("CryptographicDomainParameters", enumLeaf("RecommendedCurve", p256))
+	svc := new(svcmock.MockKMSService)
+	assertReason(t, send(svc, kmip.OpCreate, symmetricType(), aesAttributes(curve)), kmip.ReasonInvalidAttribute)
+	assertReason(t, send(svc, kmip.OpCreateKeyPair, structure("CommonAttributes", enumLeaf("CryptographicAlgorithm", uint32(kmip.EC)),
+		leaf("CryptographicLength", ttlv.TypeInteger, int32(384)), curve)), kmip.ReasonInvalidAttribute)
+	svc.AssertNotCalled(t, "CreateKey", mock.Anything, mock.Anything)
+}

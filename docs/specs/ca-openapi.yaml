@@ -535,6 +535,12 @@ paths:
                 $ref: '#/components/schemas/Certificate'
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The key's state, usage mask or usage limits do not allow the signature
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500': { $ref: '#/components/responses/InternalError' }
 
   /cas/{id}/certificates/{sn}:
@@ -615,6 +621,12 @@ paths:
                 $ref: '#/components/schemas/Certificate'
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The key's state, usage mask or usage limits do not allow the signature
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500': { $ref: '#/components/responses/InternalError' }
 
   /certificates/status/{status}:

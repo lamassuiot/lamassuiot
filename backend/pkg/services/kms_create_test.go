@@ -207,3 +207,21 @@ func TestCreateKeyWithoutName(t *testing.T) {
 	require.NoError(t, err, "two keys without name do not collide")
 	assert.NotEqual(t, key.ID, second.ID)
 }
+
+// A default no Encrypt could ever use is refused at creation, before any material is generated (final review, minor).
+func TestCreateAESRefusesUnusableDefault(t *testing.T) {
+	svc, repo := newAESKMS(t, cryptopolicy.Policy{AllowCBC: true})
+	sha := kmip.HashSHA256
+	oaep := kmip.PaddingMethod(0x02)
+	cbc := kmip.ModeCBC
+	rsa := kmip.RSA
+	for name, p := range map[string]*kmip.CryptographicParameters{
+		"a hashing algorithm":        {HashingAlgorithm: &sha},
+		"an unknown padding":         {BlockCipherMode: &cbc, PaddingMethod: &oaep},
+		"another algorithm than AES": {CryptographicAlgorithm: &rsa},
+	} {
+		_, err := svc.CreateKey(ctx, services.CreateKeyInput{Algorithm: "AES", Size: 128, Name: "k-" + name, Parameters: p})
+		assert.ErrorIs(t, err, errs.ErrBadCryptographicParameters, name)
+	}
+	assert.Empty(t, repo.rows)
+}

@@ -85,6 +85,11 @@ func TestCompare(t *testing.T) {
 			resp(uid("k")), resp(uid("x")), payload + "UniqueIdentifier"},
 		{"lenient unordered", ctx(Lenient{Path: "ResponseMessage[*]/BatchItem/ResponsePayload", Mode: LenientUnordered, Why: "w"}),
 			resp(uid("k"), length), resp(length, uid("k")), ""},
+		{"a lenient sibling leaves the strict one its match", ctx(Lenient{Path: payload + "Attributes/CryptographicLength[0]", Mode: LenientType, Why: "w"}),
+			resp(attrs(integer(ttlv.TagCryptographicLength, 999), length)), resp(attrs(length, integer(ttlv.TagCryptographicLength, 128))), ""},
+		{"a sibling with a lenient descendant leaves the strict one its match", ctx(Lenient{Path: payload + "Attributes/Name[0]/NameValue", Mode: LenientType, Why: "w"}),
+			resp(attrs(s(ttlv.TagName, text(ttlv.TagNameValue, "x")), s(ttlv.TagName, text(ttlv.TagNameValue, "a")))),
+			resp(attrs(s(ttlv.TagName, text(ttlv.TagNameValue, "a")), s(ttlv.TagName, text(ttlv.TagNameValue, "b")))), ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

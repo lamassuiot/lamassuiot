@@ -53,6 +53,18 @@ var kmsScenarios = []kmsScenario{
 		return map[string][]string{kmsSharedAliases: {`alias "shared" is shared by keys (engine fs, key k-1), (engine fs, key k-2): give each key its own alias before upgrading`}},
 			[]string{`alias "shared" is shared by keys`, "(engine fs, key k-1)", "(engine fs, key k-2)"}
 	}},
+	{"K3 aliases that are not an array (object)", func(f *fixture) (map[string][]string, []string) {
+		f.kmsKey("k-odd", "fs", "odd", "ECDSA", 256, f.newPublicKey())
+		f.exec(`UPDATE kms.kms_keys SET aliases = '{"a":"b"}'::jsonb WHERE key_id = 'k-odd'`)
+		return map[string][]string{kmsSharedAliases: {"key (engine fs, key k-odd): its aliases are not a JSON array of strings: fix them before upgrading"}},
+			[]string{"(engine fs, key k-odd): aliases are not a JSON array of strings"}
+	}},
+	{"K3 aliases that are not strings", func(f *fixture) (map[string][]string, []string) {
+		f.kmsKey("k-num", "fs", "num", "ECDSA", 256, f.newPublicKey())
+		f.exec(`UPDATE kms.kms_keys SET aliases = '[1,2]'::jsonb WHERE key_id = 'k-num'`)
+		return map[string][]string{kmsSharedAliases: {"key (engine fs, key k-num): its aliases are not a JSON array of strings: fix them before upgrading"}},
+			[]string{"(engine fs, key k-num): aliases are not a JSON array of strings"}
+	}},
 	{"K4 name two people chose", func(f *fixture) (map[string][]string, []string) {
 		f.kmsKey("k-1", "fs", "payments", "ECDSA", 256, f.newPublicKey())
 		f.kmsKey("k-2", "fs", "payments", "ECDSA", 256, f.newPublicKey())
@@ -63,6 +75,12 @@ var kmsScenarios = []kmsScenario{
 		f.kmsKey("k-old", "fs", "Key For CA CN=X", "ECDSA", 256, f.newPublicKey())
 		f.kmsKey("k-new", "fs", "Key For CA CN=X", "ECDSA", 256, f.newPublicKey())
 		return map[string][]string{kmsRenamedKeys: {`key name "Key For CA CN=X" is shared: key (engine fs, key k-old) keeps it; keys (engine fs, key k-new) are renamed "Key For CA CN=X · " followed by the first 8 characters of their id`}}, nil
+	}},
+	{"generated names created at the same time", func(f *fixture) (map[string][]string, []string) {
+		f.kmsKey("k-a", "fs", "Key For CA CN=T", "ECDSA", 256, f.newPublicKey())
+		f.kmsKey("k-b", "fs", "Key For CA CN=T", "ECDSA", 256, f.newPublicKey())
+		f.exec(`UPDATE kms.kms_keys SET creation_ts = '2025-01-01T00:00:00Z' WHERE key_id IN ('k-a', 'k-b')`)
+		return map[string][]string{kmsRenamedKeys: {`key name "Key For CA CN=T" is shared by keys (engine fs, key k-a), (engine fs, key k-b), created at the same time: one keeps it, chosen by the id the upgrade gives it; the others are renamed "Key For CA CN=T · " followed by the first 8 characters of their id`}}, nil
 	}},
 	{"a person-set name keeps it over a generated one", func(f *fixture) (map[string][]string, []string) {
 		f.cert("root", "fs") // the 3.8 tool named the key of CA "root" after its CN

@@ -297,7 +297,7 @@ func (svc *KMSServiceBackend) GetKey(ctx context.Context, input services.GetKeyI
 
 // keyOfPKCS11URI resolves pkcs11:token-id=<engine>;id=<id>;type=<type>. The id is the key's id since C2; a URI stored
 // before carries the key_id the engine held the key under, which the migration recorded in legacy_key_ids. A key the
-// engine holds under the same reference it reported is found by it too.
+// engine holds under the same reference it reported is found by it too, and so is the engine's copy of a digest.
 func (svc *KMSServiceBackend) keyOfPKCS11URI(ctx context.Context, lFunc *logrus.Entry, uri string) (*models.Key, error) {
 	engineID, id, _, err := parsePKCS11ID(uri)
 	if err != nil {
@@ -330,11 +330,26 @@ func (svc *KMSServiceBackend) keyOfPKCS11URI(ctx context.Context, lFunc *logrus.
 		lFunc.Errorf("something went wrong while looking up key '%s' of engine '%s': %s", id, engineID, err)
 		return nil, err
 	}
-	if !exists {
-		lFunc.Infof("key %s can not be found in engine %s", id, engineID)
-		return nil, errs.ErrKeyNotFound
+	if exists {
+		return key, nil
 	}
-	return key, nil
+
+	// A native engine (N1, N2) holds a key under its object id, not under its digest as the legacy engines did: the
+	// digest in id= still names that engine's copy, the engine making it unambiguous.
+	if chelpers.IsKeyDigest(id) {
+		copies, err := svc.kmsStorage.SelectByDigest(ctx, strings.ToLower(id))
+		if err != nil {
+			lFunc.Errorf("something went wrong while looking up the digest '%s' in engine '%s': %s", id, engineID, err)
+			return nil, err
+		}
+		for _, k := range copies {
+			if k.EngineID == engineID && k.HasPrivateKey {
+				return k, nil
+			}
+		}
+	}
+	lFunc.Infof("key %s can not be found in engine %s", id, engineID)
+	return nil, errs.ErrKeyNotFound
 }
 
 // singleCopy returns the key a digest found in the storage. The same public key can live in several engines at once,
@@ -408,7 +423,7 @@ func (svc *KMSServiceBackend) GetKeyStats(ctx context.Context, input services.Ge
 	}
 
 	// Count keys per algorithm
-	algorithms := []string{"RSA", "ECDSA", "Ed25519"}
+	algorithms := []string{"RSA", "ECDSA", "Ed25519", "AES"}
 	for _, algorithm := range algorithms {
 		// Create a combined filter with algorithm
 		combinedParams := &resources.QueryParameters{}
@@ -621,6 +636,11 @@ func (svc *KMSServiceBackend) keyCreation(input services.CreateKeyInput, symmetr
 		}
 		if input.Parameters != nil {
 			if err := svc.policy.Allowed(*input.Parameters); err != nil {
+				return out, policyError(err)
+			}
+			// A default no encryption could use (a hash, another algorithm, an unknown padding) is refused here, before
+			// any material is generated, rather than leaving a key that never encrypts.
+			if _, err := svc.policy.Resolve(nil, input.Parameters, kmip.AES, kmip.OpEncrypt, nil); err != nil {
 				return out, policyError(err)
 			}
 			out.in.Parameters = input.Parameters

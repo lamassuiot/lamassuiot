@@ -23,7 +23,26 @@ func NewCAHttpRoutes(svc services.CAService) *caHttpRoutes {
 	}
 }
 
+// keyLifecycleErrors are the KMS refusals a CA operation surfaces when its key's state, usage mask or usage limits do
+// not allow the signature: the client's to solve, answered 409 as the KMS does.
+var keyLifecycleErrors = []error{errs.ErrKeyWrongState, errs.ErrKeyDestroyed, errs.ErrKeyUsageNotAllowed,
+	errs.ErrKeyUsageLimitExceeded, errs.ErrKeyStateChanged}
+
+// writeKeyLifecycleError answers 409 when err is a key lifecycle refusal, and reports whether it did.
+func writeKeyLifecycleError(ctx *gin.Context, err error) bool {
+	for _, known := range keyLifecycleErrors {
+		if errors.Is(err, known) {
+			ctx.JSON(http.StatusConflict, gin.H{"err": err.Error()})
+			return true
+		}
+	}
+	return false
+}
+
 func writeCACreationError(ctx *gin.Context, err error) {
+	if writeKeyLifecycleError(ctx, err) {
+		return
+	}
 	status := http.StatusInternalServerError
 	for _, response := range []struct {
 		err    error
@@ -729,6 +748,9 @@ func (r *caHttpRoutes) SignCertificate(ctx *gin.Context) {
 		IssuanceProfileID: requestBody.ProfileID,
 	})
 	if err != nil {
+		if writeKeyLifecycleError(ctx, err) {
+			return
+		}
 		switch err {
 		case errs.ErrCANotFound:
 			ctx.JSON(404, gin.H{"err": err.Error()})
@@ -767,6 +789,9 @@ func (r *caHttpRoutes) CreateCertificate(ctx *gin.Context) {
 		Metadata:          requestBody.Metadata,
 	})
 	if err != nil {
+		if writeKeyLifecycleError(ctx, err) {
+			return
+		}
 		switch err {
 		case errs.ErrInvalidKeySpec, errs.ErrValidateBadRequest, errs.ErrCAStatus, errs.ErrKeyEngineRequired, errs.ErrKeyAliasAmbiguous, errs.ErrSignAsCANotAllowed:
 			ctx.JSON(400, gin.H{"err": err.Error()})

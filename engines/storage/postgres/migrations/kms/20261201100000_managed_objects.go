@@ -422,7 +422,8 @@ BEGIN
 	FOR r IN
 		SELECT k.* FROM kms.kms_keys k
 		WHERE NOT EXISTS (SELECT 1 FROM kms.legacy_key_ids l WHERE l.engine_id = k.engine_id AND l.key_id = k.key_id)
-		ORDER BY k.engine_id, k.key_id
+		-- person-set names first: a generated name that meets one in this batch is the one suffixed (the C2 name rule)
+		ORDER BY (COALESCE(k.name, '') ~ '^Key For (CA|Cert) CN=' OR NOT COALESCE(k.has_private_key, true)), k.engine_id, k.key_id
 	LOOP
 		nm := NULLIF(r.name, '');
 		IF nm IS NOT NULL AND EXISTS (SELECT 1 FROM kms.managed_objects WHERE name = nm) THEN

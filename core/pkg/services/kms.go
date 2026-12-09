@@ -175,7 +175,7 @@ type KeyActionInput struct {
 type RevokeKeyInput struct {
 	KeyActionInput
 	Reason                   kmip.RevocationReasonCode `validate:"required"`
-	Message                  string
+	Message                  string                    `validate:"max=255"` // the REST bound, on every path
 	CompromiseOccurrenceDate *time.Time
 }
 

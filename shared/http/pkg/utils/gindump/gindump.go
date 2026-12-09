@@ -14,9 +14,15 @@ func Dump() gin.HandlerFunc {
 }
 
 // SensitiveBody reports whether the body of a request to path, and of its response, must stay out of dumps: the KMS
-// encrypt and decrypt endpoints carry plaintext (KMIP C4 anti-goal: no plaintext in logs).
+// encrypt and decrypt endpoints carry plaintext (KMIP C4 anti-goal: no plaintext in logs), the KMS and CA imports carry
+// private keys, and the EST server-side key generation returns one.
 func SensitiveBody(path string) bool {
-	return strings.HasSuffix(path, "/encrypt") || strings.HasSuffix(path, "/decrypt")
+	for _, suffix := range []string{"/encrypt", "/decrypt", "/keys/import", "/cas/import", "/serverkeygen"} {
+		if strings.HasSuffix(path, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func DumpWithOptions(showReq bool, showResp bool, showBody bool, showHeaders bool, cb func(dumpStr string)) gin.HandlerFunc {

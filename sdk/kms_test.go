@@ -204,3 +204,12 @@ func TestKMSSDKCipherErrors(t *testing.T) {
 		}
 	}
 }
+
+// REST addresses keys, not objects: Sign and Verify refuse an ObjectID instead of posting to /v1/keys//sign.
+func TestKMSSDKSignRefusesObjectID(t *testing.T) {
+	c := NewHttpKMSClient(http.DefaultClient, "http://127.0.0.1:1")
+	_, err := c.SignMessage(context.Background(), services.SignMessageInput{ObjectID: "o", Algorithm: "ECDSA_SHA_256", Message: []byte("m"), MessageType: models.Raw})
+	require.ErrorIs(t, err, errs.ErrValidateBadRequest)
+	_, err = c.VerifySignature(context.Background(), services.VerifySignInput{ObjectID: "o", Algorithm: "ECDSA_SHA_256", Message: []byte("m"), Signature: []byte("s"), MessageType: models.Raw})
+	require.ErrorIs(t, err, errs.ErrValidateBadRequest)
+}

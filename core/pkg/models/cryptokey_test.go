@@ -36,3 +36,13 @@ func TestSymmetricKeyJSONOmitsPublicFields(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(out), `"public_key_id":"p"`)
 }
+
+// RFC 7512 names a symmetric key's type secret-key.
+func TestPKCS11URIOfASymmetricKey(t *testing.T) {
+	k := Key{ID: "k", EngineID: "e1", ObjectType: "SymmetricKey"}
+	k.SetPKCS11URI()
+	assert.Equal(t, "pkcs11:token-id=e1;id=k;type=secret-key", k.PKCS11URI)
+	pair := Key{ID: "p", EngineID: "e1", HasPrivateKey: true, ObjectType: "PrivateKey"}
+	pair.SetPKCS11URI()
+	assert.Equal(t, "pkcs11:token-id=e1;id=p;type=private", pair.PKCS11URI)
+}

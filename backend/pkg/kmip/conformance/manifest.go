@@ -6,8 +6,10 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip/ttlv"
 	"gopkg.in/yaml.v3"
 )
 
@@ -247,6 +249,12 @@ func CheckManifest(entries []Entry, vectors []VectorData, scope map[string]strin
 			}
 			if strings.TrimSpace(l.Path) == "" || strings.TrimSpace(l.Why) == "" {
 				fail(e.ID, "lenient entries need a path and a why")
+				continue
+			}
+			if !wellFormedPath(l.Path) {
+				fail(e.ID, "lenient %s: malformed path: tag names separated by /, each optionally followed by [n] or [*]", l.Path)
+			} else if v, ok := byID[e.ID]; ok && !namesExpectedElement(l.Path, v.Pairs) {
+				fail(e.ID, "lenient %s: names no element of the vector's expected responses", l.Path)
 			}
 		}
 	}
@@ -256,4 +264,52 @@ func CheckManifest(entries []Entry, vectors []VectorData, scope map[string]strin
 		}
 	}
 	return errs
+}
+
+// wellFormedPath reports whether a lenient path is tag names separated by "/", each optionally followed by "[n]" or
+// "[*]". matchPath reads anything else as a path that never matches, which would silently disable the waiver.
+func wellFormedPath(pattern string) bool {
+	for _, part := range strings.Split(pattern, "/") {
+		name, idx, hasIdx := strings.Cut(part, "[")
+		if name == "" || strings.ContainsAny(name, "]*") {
+			return false
+		}
+		if !hasIdx {
+			continue
+		}
+		idx, closed := strings.CutSuffix(idx, "]")
+		if !closed {
+			return false
+		}
+		if idx == "*" {
+			continue
+		}
+		if n, err := strconv.Atoi(idx); err != nil || n < 0 || strconv.Itoa(n) != idx {
+			return false
+		}
+	}
+	return true
+}
+
+// namesExpectedElement reports whether pattern matches the path of an element of one of the expected responses, named
+// as Compare names it.
+func namesExpectedElement(pattern string, pairs []Pair) bool {
+	var walk func(path []step, n *ttlv.Node) bool
+	walk = func(path []step, n *ttlv.Node) bool {
+		if matchPath(pattern, path) {
+			return true
+		}
+		for i, p := range childSteps(path, n) {
+			if walk(p, n.Children[i]) {
+				return true
+			}
+		}
+		return false
+	}
+	for i, p := range pairs {
+		if walk([]step{{name: p.Response.Tag.String(), index: i, printIndex: true}}, p.Response) {
+			return true
+		}
+	}
+	return false
 }

@@ -137,7 +137,7 @@ func (r *memKMSRepo) SelectByLegacyID(_ context.Context, engineID, keyID string)
 	if !ok {
 		return false, nil, nil
 	}
-	return r.one(func(k *models.Key) bool { return k.ID == object || k.PublicKeyID == object })
+	return r.one(func(k *models.Key) bool { return (k.ID == object || k.PublicKeyID == object) && !destroyed(k) })
 }
 func (r *memKMSRepo) SelectByEngineKeyID(_ context.Context, engineID, engineKeyID string) (bool, *models.Key, error) {
 	return r.one(func(k *models.Key) bool {

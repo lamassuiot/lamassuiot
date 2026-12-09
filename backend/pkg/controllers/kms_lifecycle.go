@@ -1,7 +1,9 @@
 package controllers
 
 import (
+	"errors"
 	"fmt"
+	"io"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
@@ -31,6 +33,9 @@ func bindOptionalJSON(ctx *gin.Context, v any) bool {
 		return true
 	}
 	if err := ctx.ShouldBindJSON(v); err != nil {
+		if errors.Is(err, io.EOF) {
+			return true // an empty body sent chunked (ContentLength -1)
+		}
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return false
 	}

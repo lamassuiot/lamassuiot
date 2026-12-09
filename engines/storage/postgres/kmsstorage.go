@@ -113,9 +113,10 @@ func (db *PostgresKMSStore) SelectByAlias(ctx context.Context, alias string) ([]
 
 func (db *PostgresKMSStore) SelectByLegacyID(ctx context.Context, engineID, keyID string) (bool, *models.Key, error) {
 	// the legacy entry names the private object of a pair, or a public-only object that a re-imported private key may
-	// since have completed into a pair (then it is the public half of the row)
-	return db.selectOne(ctx, `id = (SELECT object_id FROM legacy_key_ids WHERE engine_id = ? AND key_id = ?)
-		OR public_key_id = (SELECT object_id FROM legacy_key_ids WHERE engine_id = ? AND key_id = ?)`,
+	// since have completed into a pair (then it is the public half of the row). It is an engine reference: a destroyed key
+	// is not found by it (C3 D11, as SelectByEngineKeyID).
+	return db.selectOne(ctx, `(id = (SELECT object_id FROM legacy_key_ids WHERE engine_id = ? AND key_id = ?)
+		OR public_key_id = (SELECT object_id FROM legacy_key_ids WHERE engine_id = ? AND key_id = ?)) AND `+notDestroyed,
 		engineID, keyID, engineID, keyID)
 }
 

@@ -27,7 +27,10 @@ func TestEveryOpenAPISpecHasAnAssignedSuite(t *testing.T) {
 			return err
 		}
 		if entry.IsDir() {
-			if entry.Name() == ".git" || entry.Name() == "node_modules" || entry.Name() == "vendor" {
+			// Hidden directories (.git, and local tool state such as .claude/worktrees with copies of the repository) and
+			// dependency trees hold no spec of this repository.
+			hidden := path != root && strings.HasPrefix(entry.Name(), ".")
+			if hidden || entry.Name() == "node_modules" || entry.Name() == "vendor" {
 				return filepath.SkipDir
 			}
 			return nil

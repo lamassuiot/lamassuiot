@@ -10,6 +10,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
@@ -203,16 +204,30 @@ func (hsmContext *pkcs11EngineContext) Destroy(ctx context.Context, ref cryptoen
 	if err != nil {
 		return fmt.Errorf("could not read the CKA_ID of key %s: %w", ref.ID, err)
 	}
-	// The public objects of a key are those sharing its CKA_ID. An empty CKA_ID pairs with nothing (crypto11 cannot load
-	// such a key either), and searching for it would match the public objects of other keys.
-	var publics []pkcs11.ObjectHandle
+	// The public objects of a key are those sharing its CKA_ID, and those labelled with its reference: the legacy rename
+	// sets CKA_LABEL before CKA_ID and goes on when the token refuses the CKA_ID of the public half. An empty CKA_ID
+	// pairs with nothing (crypto11 cannot load such a key either), and searching for it would match the public objects
+	// of other keys.
+	searches := [][]*pkcs11.Attribute{{
+		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PUBLIC_KEY),
+		pkcs11.NewAttribute(pkcs11.CKA_LABEL, []byte(ref.EngineKeyID)),
+	}}
 	if len(attrs[0].Value) > 0 {
-		publics, err = findAllObjects(*hsmContext.lowApi, session, []*pkcs11.Attribute{
+		searches = append(searches, []*pkcs11.Attribute{
 			pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PUBLIC_KEY),
 			pkcs11.NewAttribute(pkcs11.CKA_ID, attrs[0].Value),
 		})
+	}
+	var publics []pkcs11.ObjectHandle
+	for _, template := range searches {
+		found, err := findAllObjects(*hsmContext.lowApi, session, template)
 		if err != nil {
 			return fmt.Errorf("could not look up the public objects of key %s: %w", ref.ID, err)
+		}
+		for _, h := range found {
+			if !slices.Contains(publics, h) {
+				publics = append(publics, h)
+			}
 		}
 	}
 	for _, public := range publics {

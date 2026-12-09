@@ -790,8 +790,8 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 		}
 		// Only a key pair signs for a CA (C4 D15): a symmetric key, or a key with its public key only, is refused here
 		// rather than when the signer first uses it.
-		if key.ObjectType == kmip.SymmetricKey.String() {
-			return nil, fmt.Errorf("%w: key %s is a symmetric key, a CA needs a signing key", errs.ErrValidateBadRequest, key.ID)
+		if !key.HasPrivateKey {
+			return nil, fmt.Errorf("%w: key %s has no private key (a %s), a CA needs a signing key", errs.ErrValidateBadRequest, key.ID, key.ObjectType)
 		}
 	}
 
@@ -2364,8 +2364,8 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 			}
 			return nil, err
 		}
-		if key.ObjectType == kmip.SymmetricKey.String() {
-			lFunc.Errorf("key %s is a symmetric key, a certificate needs a key pair", key.ID)
+		if !key.HasPrivateKey {
+			lFunc.Errorf("key %s has no private key (a %s), a certificate needs a key pair", key.ID, key.ObjectType)
 			return nil, errs.ErrInvalidKeySpec
 		}
 	} else {

@@ -97,3 +97,16 @@ func TestKMSHandleErrorMapsLifecycleErrors(t *testing.T) {
 		})
 	}
 }
+
+// An empty chunked body (ContentLength -1) deactivates with the default reason, as an empty body does (PR review F12).
+func TestDeactivateWithAnEmptyChunkedBody(t *testing.T) {
+	svc := new(svcmock.MockKMSService)
+	svc.On("RevokeKey", mock.Anything, services.RevokeKeyInput{KeyActionInput: services.KeyActionInput{Identifier: "k"},
+		Reason: kmip.RevocationCessationOfOperation}).Return(key, nil)
+	req := httptest.NewRequest("POST", "/keys/k/deactivate", strings.NewReader(""))
+	req.ContentLength = -1
+	req.TransferEncoding = []string{"chunked"}
+	rec := httptest.NewRecorder()
+	lifecycleRouter(svc).ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+}

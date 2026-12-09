@@ -132,6 +132,11 @@ func objectRef(o *models.ManagedObject) cryptoengines.KeyRef {
 	return cryptoengines.KeyRef{ID: o.ID, EngineKeyID: o.EngineKeyID, ObjectType: objectType, Algorithm: alg, Length: o.Length}
 }
 
+// isDestroyedState reports whether s is one of the destroyed states, from which no REST operation moves an object.
+func isDestroyedState(s kmip.State) bool {
+	return s == kmip.StateDestroyed || s == kmip.StateDestroyedCompromised
+}
+
 // applyEvent runs ev on every target object and writes the result in one transaction.
 func (svc *KMSServiceBackend) applyEvent(ctx context.Context, in services.KeyActionInput, ev lifecycle.Event) (*models.Key, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
@@ -143,6 +148,7 @@ func (svc *KMSServiceBackend) applyEvent(ctx context.Context, in services.KeyAct
 	now := time.Now().UTC()
 	changes := make([]storage.StateChange, 0, len(objects))
 	var destroy func() error
+	var refused error
 	for _, o := range objects {
 		current, err := lifecycleObject(o)
 		if err != nil {
@@ -150,6 +156,13 @@ func (svc *KMSServiceBackend) applyEvent(ctx context.Context, in services.KeyAct
 		}
 		next, err := lifecycle.Apply(current, ev, now)
 		if err != nil {
+			// A KMIP client may have destroyed one half of a pair alone: a REST call on the key then acts on the half
+			// that is left (PR review F6). It fails when no object can take the transition.
+			if in.Identifier != "" && len(objects) > 1 && isDestroyedState(lifecycle.Effective(current, now)) {
+				lFunc.Infof("object %s is already %s: the operation acts on the rest of the key", o.ID, o.State)
+				refused = err
+				continue
+			}
 			lFunc.Infof("lifecycle operation refused on object %s (%s): %s", o.ID, o.State, err)
 			return nil, lifecycleError(err)
 		}
@@ -163,6 +176,10 @@ func (svc *KMSServiceBackend) applyEvent(ctx context.Context, in services.KeyAct
 			ref := objectRef(o)
 			destroy = func() error { return backend.Destroy(ctx, ref) }
 		}
+	}
+
+	if len(changes) == 0 {
+		return nil, lifecycleError(refused)
 	}
 
 	// D1: every Revoke and Destroy is refused while a CA still needs the key.

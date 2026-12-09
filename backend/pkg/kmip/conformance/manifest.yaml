@@ -25,9 +25,6 @@
     - path: ResponseMessage[*]/BatchItem/ResponsePayload/Attributes/Digest
       mode: optional
       why: 'the KMIP Digest comes with the key format codec in C5 (C3 D10); a generated key''s digest cannot match anyway'
-    - path: ResponseMessage[*]/BatchItem/ResponsePayload/Attributes/KeyFormatType
-      mode: optional
-      why: 'Key Format Type comes with the key format codec in C5 (C3 D10)'
     - path: ResponseMessage[*]/BatchItem/ResponsePayload/Attributes/RandomNumberGenerator
       mode: optional
       why: 'the Random Number Generator attribute comes in C5 (C3 D10)'

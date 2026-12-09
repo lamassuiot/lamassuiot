@@ -113,3 +113,13 @@ func TestCreateKeyRouteNeedsAName(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	svc.AssertNotCalled(t, "CreateKey", mock.Anything, mock.Anything)
 }
+
+// The body is bounded before it is decoded (final review, minor): a huge AAD, which the 64 KiB payload cap does not
+// cover, is refused without reaching the service.
+func TestCipherRoutesBoundTheBody(t *testing.T) {
+	svc := new(svcmock.MockKMSService)
+	svc.On("EncryptMessage", mock.Anything, mock.Anything).Return(&models.EncryptOutput{Mode: kmip.ModeGCM}, nil)
+	rec := call(cipherRouter(svc), "POST", "/keys/k/encrypt", fmt.Sprintf(`{"plaintext":"aGk=","aad":%q}`, b64(make([]byte, 300*1024))))
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	svc.AssertNotCalled(t, "EncryptMessage", mock.Anything, mock.Anything)
+}

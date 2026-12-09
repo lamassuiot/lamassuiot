@@ -50,7 +50,7 @@ type Key struct {
 	Metadata               map[string]any `json:"metadata" gorm:"serializer:json"`
 }
 
-// AfterFind sets the PKCS#11 URI of a key held by an engine: pkcs11:token-id=<engine>;id=<id>;type=<private|public>.
+// AfterFind sets the PKCS#11 URI of a key held by an engine: pkcs11:token-id=<engine>;id=<id>;type=<private|public|secret-key>.
 func (k *Key) AfterFind(tx *gorm.DB) (err error) {
 	k.SetPKCS11URI()
 	return nil
@@ -63,8 +63,11 @@ func (k *Key) SetPKCS11URI() {
 		return
 	}
 	keyType := "public"
-	if k.HasPrivateKey {
+	switch {
+	case k.HasPrivateKey:
 		keyType = "private"
+	case k.ObjectType == "SymmetricKey":
+		keyType = "secret-key" // RFC 7512
 	}
 	k.PKCS11URI = fmt.Sprintf("pkcs11:token-id=%s;id=%s;type=%s", k.EngineID, k.ID, keyType)
 }

@@ -127,3 +127,23 @@ func TestGetAttributesEncodesCryptographicParameters(t *testing.T) {
 	require.NotNil(t, params)
 	assert.EqualValues(t, kmip.ModeECB, params.Child(tag("BlockCipherMode")).Value)
 }
+
+// Sign or Signature Verify on an AES object is a usage mismatch, as Encrypt on an RSA object is (final review, minor).
+func TestSignOnAnAESObjectIsIncompatibleUsage(t *testing.T) {
+	for _, op := range []kmip.Operation{kmip.OpSign, kmip.OpSignatureVerify} {
+		svc := new(svcmock.MockKMSService)
+		keyAlgorithm(svc, kmip.AES)
+		assertReason(t, send(svc, op, uid(), bytesLeaf("Data", []byte("m")), bytesLeaf("SignatureData", []byte("s"))),
+			kmip.ReasonIncompatibleCryptographicUsageMask)
+		svc.AssertNotCalled(t, "SignMessage", mock.Anything, mock.Anything)
+		svc.AssertNotCalled(t, "VerifySignature", mock.Anything, mock.Anything)
+	}
+}
+
+// The IV/Counter/Nonce is returned only when the server generated it (§6.1.19): a caller IV is not echoed.
+func TestEncryptDoesNotEchoTheCallerIV(t *testing.T) {
+	svc := new(svcmock.MockKMSService)
+	svc.On("EncryptMessage", mock.Anything, mock.Anything).Return(&models.EncryptOutput{Ciphertext: []byte("ct"), IV: []byte("caller-iv-16byte"), Mode: kmip.ModeCBC}, nil)
+	payload := assertSuccess(t, send(svc, kmip.OpEncrypt, uid(), bytesLeaf("Data", make([]byte, 16)), bytesLeaf("IVCounterNonce", []byte("caller-iv-16byte"))))
+	assert.Nil(t, payload.Child(tag("IVCounterNonce")))
+}

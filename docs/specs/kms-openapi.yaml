@@ -892,6 +892,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '413':
+          description: Request body larger than 256 KiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Key not found
           content:
@@ -945,6 +951,12 @@ paths:
           description: >-
             Bad request: invalid input, a payload over 64 KiB, bad cryptographic parameters, a mode not offered, or a
             cryptographic failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request body larger than 256 KiB
           content:
             application/json:
               schema:
@@ -1029,8 +1041,8 @@ components:
         pkcs11_uri:
           type: string
           description: >-
-            PKCS#11 URI of the key, pkcs11:token-id=<engine>;id=<id>;type=<private|public>. Empty for a key whose
-            public key only is stored and that no crypto engine holds.
+            PKCS#11 URI of the key, pkcs11:token-id=<engine>;id=<id>;type=<private|public|secret-key> (secret-key for an
+            AES key). Empty for a key whose public key only is stored and that no crypto engine holds.
           example: "pkcs11:token-id=engine1;id=0190a6c4-7f3e-7b2a-9c1d-3e5f6a7b8c9d;type=private"
         id:
           type: string

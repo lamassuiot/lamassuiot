@@ -93,3 +93,12 @@ func TestDumpHidesCipherBodies(t *testing.T) {
 	assert.True(t, SensitiveBody("/api/kms/v1/keys/x/encrypt"))
 	assert.False(t, SensitiveBody("/v1/keys/x/sign"))
 }
+
+// Private keys travel in the bodies of the KMS and CA imports and of the EST server-side key generation: the trace dump
+// leaves them out too.
+func TestDumpHidesPrivateKeyBodies(t *testing.T) {
+	for _, path := range []string{"/v1/keys/import", "/v1/cas/import", "/.well-known/est/serverkeygen", "/.well-known/est/aps-1/serverkeygen"} {
+		assert.True(t, SensitiveBody(path), path)
+	}
+	assert.False(t, SensitiveBody("/v1/certificates/import"), "a certificate import carries no private key")
+}

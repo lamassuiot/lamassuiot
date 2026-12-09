@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
@@ -367,8 +368,12 @@ func (r *kmsHttpRoutes) SignMessage(ctx *gin.Context) {
 }
 
 // maxCipherPayload caps the plaintext and ciphertext of the REST encrypt and decrypt (C4 D18): the KMS protects keys
-// and small payloads (envelope encryption), not bulk data.
-const maxCipherPayload = 64 * 1024
+// and small payloads (envelope encryption), not bulk data. maxCipherBody bounds the whole JSON body before it is
+// decoded: the payload in base64 plus room for the AAD, IV, tag and field names.
+const (
+	maxCipherPayload = 64 * 1024
+	maxCipherBody    = 4 * maxCipherPayload
+)
 
 // cipherParameters turns the mode and padding of a REST body (KMIP names) into Cryptographic Parameters, nil when
 // neither is given.
@@ -394,6 +399,16 @@ func cipherParameters(mode, padding string) (*kmip.CryptographicParameters, erro
 	return p, nil
 }
 
+// writeBindError answers 413 for a body over maxCipherBody and 400 for any other body that does not bind.
+func writeBindError(ctx *gin.Context, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		ctx.JSON(http.StatusRequestEntityTooLarge, gin.H{"err": fmt.Sprintf("request body larger than %d bytes", maxCipherBody)})
+		return
+	}
+	ctx.JSON(http.StatusBadRequest, gin.H{"err": errs.ErrValidateBadRequest.Error()})
+}
+
 func (r *kmsHttpRoutes) EncryptMessage(ctx *gin.Context) {
 	type uriParams struct {
 		ID string `uri:"id" binding:"required"`
@@ -403,9 +418,10 @@ func (r *kmsHttpRoutes) EncryptMessage(ctx *gin.Context) {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
 	}
+	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, maxCipherBody)
 	var body resources.EncryptBody
-	if err := ctx.BindJSON(&body); err != nil {
-		ctx.JSON(400, gin.H{"err": errs.ErrValidateBadRequest.Error()})
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		writeBindError(ctx, err)
 		return
 	}
 	if len(body.Plaintext) > maxCipherPayload {
@@ -440,9 +456,10 @@ func (r *kmsHttpRoutes) DecryptMessage(ctx *gin.Context) {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
 	}
+	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, maxCipherBody)
 	var body resources.DecryptBody
-	if err := ctx.BindJSON(&body); err != nil {
-		ctx.JSON(400, gin.H{"err": errs.ErrValidateBadRequest.Error()})
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		writeBindError(ctx, err)
 		return
 	}
 	if len(body.Ciphertext) > maxCipherPayload {

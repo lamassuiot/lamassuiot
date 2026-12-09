@@ -406,3 +406,23 @@ func TestObjectLinksOnePerKind(t *testing.T) {
 	err = con.Exec(`INSERT INTO object_links (object_id, link_type, linked_object_id) VALUES (?, 'PublicKeyLink', ?)`, id2, publicOfOne).Error
 	assert.ErrorContains(t, err, "object_links_one_public_idx", "a private key object has one public key object")
 }
+
+// When a person-set name and a generated one first meet among the pending rows, the person-set name wins whatever the
+// rows' order: the generated one is suffixed (PR review F9).
+func TestConvertPendingKeysPersonNameWinsInTheSameBatch(t *testing.T) {
+	logger, con, cleanup := kmsAtKeyIdentity(t)
+	defer cleanup()
+	require.NoError(t, upToManagedObjects(t, logger, con))
+
+	// the public-only row sorts first by (engine_id, key_id)
+	pubPub, pubDigest := kmsKeyFixture(t)
+	pubID := insertV4Key(t, con, v4Key{KeyID: "aaa-public", EngineID: "e1", Name: "MyCA", PublicKey: pubPub, Digest: pubDigest})
+	personPub, personDigest := kmsKeyFixture(t)
+	personID := insertV4Key(t, con, v4Key{KeyID: "zzz-person", EngineID: "e1", Name: "MyCA", PublicKey: personPub, Digest: personDigest, HasPrivateKey: true})
+
+	var converted int
+	require.NoError(t, con.Raw(`SELECT kms.convert_pending_keys()`).Scan(&converted).Error)
+	assert.Equal(t, 2, converted)
+	assert.Equal(t, str("MyCA"), object(t, con, personID).Name, "the person-set name is kept")
+	assert.Equal(t, str(chelpers.SuffixKeyName("MyCA", pubID)), object(t, con, pubID).Name)
+}

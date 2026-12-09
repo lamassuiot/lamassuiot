@@ -125,3 +125,20 @@ func TestNeedsC4Attributes(t *testing.T) {
 	assert.Equal(t, "C6", PlannedPhase(NeedSet{"op:Create": {}, "attr:vendor": {}}, nil))
 	assert.Equal(t, "C5", PlannedPhase(NeedSet{"op:Create": {}, "attr:Extractable": {}}, nil))
 }
+
+// A public key is extractable on any server: only an extractable private or symmetric key asks for C5 (final review,
+// minor).
+func TestNeedsExtractableIgnoresPublicKeys(t *testing.T) {
+	attributes := func(objectType kmip.ObjectType) *ttlv.Node {
+		return &ttlv.Node{Tag: ttlv.TagResponseMessage, Type: ttlv.TypeStructure, Children: []*ttlv.Node{
+			{Tag: ttlv.TagAttributes, Type: ttlv.TypeStructure, Children: []*ttlv.Node{
+				{Tag: ttlv.TagObjectType, Type: ttlv.TypeEnumeration, Value: uint32(objectType)},
+				{Tag: ttlv.TagExtractable, Type: ttlv.TypeBoolean, Value: true},
+			}},
+		}}
+	}
+	request := &ttlv.Node{Tag: ttlv.TagRequestMessage, Type: ttlv.TypeStructure}
+	assert.NotContains(t, Needs([]Pair{{Request: request, Response: attributes(kmip.PublicKey)}}).Sorted(), "attr:Extractable")
+	assert.Contains(t, Needs([]Pair{{Request: request, Response: attributes(kmip.PrivateKey)}}).Sorted(), "attr:Extractable")
+	assert.Contains(t, Needs([]Pair{{Request: request, Response: attributes(kmip.SymmetricKey)}}).Sorted(), "attr:Extractable")
+}
