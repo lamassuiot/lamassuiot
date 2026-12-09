@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -132,6 +134,53 @@ func credentialSchemaEnvIsSet(envPrefix string) bool {
 	return false
 }
 
+func applyPKCS11PINEnv(vp *viper.Viper) error {
+	const enginesKey = "crypto_engines::engines"
+	engines, ok := vp.Get(enginesKey).([]any)
+	if !ok {
+		return nil
+	}
+	// Viper treats lists as whole values, so apply overrides to a copy of the list.
+	engines = slices.Clone(engines)
+	overrides := make(map[string]string)
+	changed := false
+	for i, entry := range engines {
+		engine, ok := entry.(map[string]any)
+		if !ok || engine["type"] != string(PKCS11Provider) {
+			continue
+		}
+
+		id, _ := engine["id"].(string)
+		envName := "LAMASSU_PKCS11_PIN_" + credentialSchemaEnvPart(strings.ToUpper(id))
+		rawPIN := engine["pin"]
+		pin, hasPIN := rawPIN.(string)
+		if envPIN, set := os.LookupEnv(envName); id != "" && set {
+			if previousID, exists := overrides[envName]; exists {
+				return fmt.Errorf("PKCS#11 engines %q and %q use the same environment variable %s", previousID, id, envName)
+			}
+			overrides[envName] = id
+			if envPIN != "" {
+				pin, hasPIN = envPIN, true
+			} else if rawPIN != nil && rawPIN != "" {
+				return fmt.Errorf("credential environment variable %s is set but empty while PKCS#11 engine %q has a PIN", envName, id)
+			}
+		}
+		if rawPIN != nil && !hasPIN {
+			return fmt.Errorf("PKCS#11 engine %q: PIN must be a string", id)
+		}
+		if hasPIN {
+			engine = maps.Clone(engine)
+			engine["pin"] = Password(pin)
+			engines[i] = engine
+			changed = true
+		}
+	}
+	if changed {
+		vp.Set(enginesKey, engines)
+	}
+	return nil
+}
+
 func readConfig[E any](configFilePath string, defaults *E) (*E, error) {
 	vp := viper.NewWithOptions(viper.KeyDelimiter("::"))
 	defaultsMap := map[string]any{}
@@ -163,6 +212,9 @@ func readConfig[E any](configFilePath string, defaults *E) (*E, error) {
 	}
 
 	if err := bindCredentialEnv(vp); err != nil {
+		return nil, fmt.Errorf("could not configure credential environment overrides: %w", &credentialEnvError{err: err})
+	}
+	if err := applyPKCS11PINEnv(vp); err != nil {
 		return nil, fmt.Errorf("could not configure credential environment overrides: %w", &credentialEnvError{err: err})
 	}
 
