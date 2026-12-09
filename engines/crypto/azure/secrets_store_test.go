@@ -167,6 +167,15 @@ func TestKVSecretsDeleteWithoutSoftDeleteIsFinal(t *testing.T) {
 	assert.Zero(t, fake.count("Purge"))
 }
 
+// A deleted secret that Key Vault lists without a recovery level is still purged: only a level that says so skips the
+// purge.
+func TestKVSecretsDeletePurgesWhenTheRecoveryLevelIsMissing(t *testing.T) {
+	fake := &fakeVault{}
+
+	require.NoError(t, newFakeStore(fake).Delete(context.Background(), "obj"))
+	assert.Equal(t, 1, fake.count("Purge"))
+}
+
 // A refused purge is a misconfiguration: Destroy fails and names the missing permission. A refused delete fails too.
 func TestKVSecretsDeleteFailsWithoutPermissions(t *testing.T) {
 	fake := &fakeVault{delLevel: softDelete, purge: []error{respErr(403)}}

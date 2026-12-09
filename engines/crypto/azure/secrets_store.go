@@ -123,11 +123,15 @@ func (s *kvSecretsStore) Delete(ctx context.Context, ref string) error {
 		if !strings.Contains(level, "Purgeable") && level != "" {
 			return s.purgeProtected(ref, level)
 		}
-		if level, err = s.waitForDeletion(ctx, ref, level); err != nil {
+		listed, listedLevel, err := s.waitForDeletion(ctx, ref, level)
+		if err != nil {
 			return err
 		}
-		if level == "" {
+		if !listed {
 			return nil // no soft delete: the deletion is final
+		}
+		if listedLevel != "" && !strings.Contains(listedLevel, "Purgeable") {
+			return s.purgeProtected(ref, listedLevel)
 		}
 	case isNotFound(err):
 		gone, err := s.cli.GetDeletedSecret(ctx, ref, nil)
@@ -147,29 +151,27 @@ func (s *kvSecretsStore) Delete(ctx context.Context, ref string) error {
 	return s.purge(ctx, ref)
 }
 
-// waitForDeletion polls until Key Vault lists ref as deleted, and returns its recovery level. A recovery level without
-// soft delete ("Purgeable") leaves nothing to list: it returns "" once the secret is not listed.
-func (s *kvSecretsStore) waitForDeletion(ctx context.Context, ref, level string) (string, error) {
+// waitForDeletion polls until Key Vault lists ref as deleted, and returns true with the recovery level it lists. A
+// recovery level without soft delete ("Purgeable") leaves nothing to list: it returns false once the secret is not
+// listed. Only a listed level that says so skips the purge; a missing one does not.
+func (s *kvSecretsStore) waitForDeletion(ctx context.Context, ref, level string) (bool, string, error) {
 	deadline := time.Now().Add(s.wait)
 	interval := s.poll
 	for {
 		gone, err := s.cli.GetDeletedSecret(ctx, ref, nil)
 		switch {
 		case err == nil:
-			if l := recoveryLevel(gone.Attributes); l != "" {
-				level = l
-			}
-			return level, nil
+			return true, recoveryLevel(gone.Attributes), nil
 		case !isNotFound(err):
-			return "", fmt.Errorf("could not read deleted secret %s: %w", ref, err)
+			return false, "", fmt.Errorf("could not read deleted secret %s: %w", ref, err)
 		case level != "" && !strings.Contains(level, "Recoverable"):
-			return "", nil
+			return false, "", nil
 		}
 		if time.Now().After(deadline) {
-			return "", fmt.Errorf("the deletion of secret %s did not complete in %s; destroying the key again purges it", ref, s.wait)
+			return false, "", fmt.Errorf("the deletion of secret %s did not complete in %s; destroying the key again purges it", ref, s.wait)
 		}
 		if err := sleep(ctx, interval); err != nil {
-			return "", err
+			return false, "", err
 		}
 		interval = min(2*interval, time.Second)
 	}

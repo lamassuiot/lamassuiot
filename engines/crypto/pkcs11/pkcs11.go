@@ -422,45 +422,13 @@ func (hsmContext *pkcs11EngineContext) ImportRSAPrivateKey(ctx context.Context, 
 		return "", nil, loginErr
 	}
 
-	key.Precompute()
-
-	privTemplate := []*pkcs11.Attribute{
-		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PRIVATE_KEY),
-		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, pkcs11.CKK_RSA),
-		pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
-		pkcs11.NewAttribute(pkcs11.CKA_PRIVATE, true),
-		pkcs11.NewAttribute(pkcs11.CKA_SENSITIVE, true),
-		pkcs11.NewAttribute(pkcs11.CKA_SIGN, true),
-		pkcs11.NewAttribute(pkcs11.CKA_DECRYPT, true),
-		pkcs11.NewAttribute(pkcs11.CKA_ID, []byte(keyID)),
-		pkcs11.NewAttribute(pkcs11.CKA_LABEL, []byte(keyID)),
-		pkcs11.NewAttribute(pkcs11.CKA_MODULUS, key.N.Bytes()),
-		pkcs11.NewAttribute(pkcs11.CKA_PUBLIC_EXPONENT, intToBytes(key.PublicKey.E)),
-		pkcs11.NewAttribute(pkcs11.CKA_PRIVATE_EXPONENT, key.D.Bytes()),
-		pkcs11.NewAttribute(pkcs11.CKA_PRIME_1, key.Primes[0].Bytes()),
-		pkcs11.NewAttribute(pkcs11.CKA_PRIME_2, key.Primes[1].Bytes()),
-		pkcs11.NewAttribute(pkcs11.CKA_EXPONENT_1, key.Precomputed.Dp.Bytes()),
-		pkcs11.NewAttribute(pkcs11.CKA_EXPONENT_2, key.Precomputed.Dq.Bytes()),
-		pkcs11.NewAttribute(pkcs11.CKA_COEFFICIENT, key.Precomputed.Qinv.Bytes()),
-	}
-	if _, err = hsmContext.lowApi.CreateObject(hsmSession, privTemplate); err != nil {
+	_, pubErr, err := hsmContext.createRSAObjects(hsmSession, key, []byte(keyID), []byte(keyID))
+	if err != nil {
 		lFunc.Errorf("could not import RSA private key: %s", err)
 		return "", nil, fmt.Errorf("could not import RSA private key: %w", err)
 	}
-
-	pubTemplate := []*pkcs11.Attribute{
-		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PUBLIC_KEY),
-		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, pkcs11.CKK_RSA),
-		pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
-		pkcs11.NewAttribute(pkcs11.CKA_VERIFY, true),
-		pkcs11.NewAttribute(pkcs11.CKA_ENCRYPT, true),
-		pkcs11.NewAttribute(pkcs11.CKA_ID, []byte(keyID)),
-		pkcs11.NewAttribute(pkcs11.CKA_LABEL, []byte(keyID)),
-		pkcs11.NewAttribute(pkcs11.CKA_MODULUS, key.N.Bytes()),
-		pkcs11.NewAttribute(pkcs11.CKA_PUBLIC_EXPONENT, intToBytes(key.PublicKey.E)),
-	}
-	if _, err = hsmContext.lowApi.CreateObject(hsmSession, pubTemplate); err != nil {
-		lFunc.Warnf("could not import RSA public key object (non-fatal): %s", err)
+	if pubErr != nil {
+		lFunc.Warnf("could not import RSA public key object (non-fatal): %s", pubErr)
 	}
 
 	signer, err := hsmContext.GetPrivateKeyByID(ctx, keyID)
@@ -474,17 +442,9 @@ func (hsmContext *pkcs11EngineContext) ImportRSAPrivateKey(ctx context.Context, 
 func (hsmContext *pkcs11EngineContext) ImportECDSAPrivateKey(ctx context.Context, key *ecdsa.PrivateKey) (string, crypto.Signer, error) {
 	lFunc := helpers.ConfigureLogger(ctx, hsmContext.logger)
 
-	ecParams, err := marshalEcParamsForCurve(key.Curve)
-	if err != nil {
+	if _, err := marshalEcParamsForCurve(key.Curve); err != nil {
 		lFunc.Errorf("unsupported elliptic curve: %s", err)
 		return "", nil, err
-	}
-
-	rawPoint := elliptic.Marshal(key.Curve, key.PublicKey.X, key.PublicKey.Y)
-	ecPoint, err := asn1.Marshal(rawPoint)
-	if err != nil {
-		lFunc.Errorf("could not marshal EC point: %s", err)
-		return "", nil, fmt.Errorf("could not marshal EC point: %w", err)
 	}
 
 	keyID, err := hsmContext.softCryptoEngine.EncodePKIXPublicKeyDigest(ctx, key.Public())
@@ -507,35 +467,13 @@ func (hsmContext *pkcs11EngineContext) ImportECDSAPrivateKey(ctx context.Context
 		return "", nil, loginErr
 	}
 
-	privTemplate := []*pkcs11.Attribute{
-		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PRIVATE_KEY),
-		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, pkcs11.CKK_EC),
-		pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
-		pkcs11.NewAttribute(pkcs11.CKA_PRIVATE, true),
-		pkcs11.NewAttribute(pkcs11.CKA_SENSITIVE, true),
-		pkcs11.NewAttribute(pkcs11.CKA_SIGN, true),
-		pkcs11.NewAttribute(pkcs11.CKA_ID, []byte(keyID)),
-		pkcs11.NewAttribute(pkcs11.CKA_LABEL, []byte(keyID)),
-		pkcs11.NewAttribute(pkcs11.CKA_EC_PARAMS, ecParams),
-		pkcs11.NewAttribute(pkcs11.CKA_VALUE, key.D.Bytes()),
-	}
-	if _, err = hsmContext.lowApi.CreateObject(hsmSession, privTemplate); err != nil {
+	_, pubErr, err := hsmContext.createECDSAObjects(hsmSession, key, []byte(keyID), []byte(keyID))
+	if err != nil {
 		lFunc.Errorf("could not import ECDSA private key: %s", err)
 		return "", nil, fmt.Errorf("could not import ECDSA private key: %w", err)
 	}
-
-	pubTemplate := []*pkcs11.Attribute{
-		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PUBLIC_KEY),
-		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, pkcs11.CKK_EC),
-		pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
-		pkcs11.NewAttribute(pkcs11.CKA_VERIFY, true),
-		pkcs11.NewAttribute(pkcs11.CKA_ID, []byte(keyID)),
-		pkcs11.NewAttribute(pkcs11.CKA_LABEL, []byte(keyID)),
-		pkcs11.NewAttribute(pkcs11.CKA_EC_PARAMS, ecParams),
-		pkcs11.NewAttribute(pkcs11.CKA_EC_POINT, ecPoint),
-	}
-	if _, err = hsmContext.lowApi.CreateObject(hsmSession, pubTemplate); err != nil {
-		lFunc.Warnf("could not import ECDSA public key object (non-fatal): %s", err)
+	if pubErr != nil {
+		lFunc.Warnf("could not import ECDSA public key object (non-fatal): %s", pubErr)
 	}
 
 	signer, err := hsmContext.GetPrivateKeyByID(ctx, keyID)
@@ -588,6 +526,91 @@ func (hsmContext *pkcs11EngineContext) DeleteKey(ctx context.Context, keyID stri
 		}
 	}
 	return nil
+}
+
+// createRSAObjects creates the private and public objects of key with the given CKA_ID and CKA_LABEL. err reports a
+// private object that could not be created (nothing was created); pubErr a public object that could not be created
+// after the private one was.
+func (hsmContext *pkcs11EngineContext) createRSAObjects(session pkcs11.SessionHandle, key *rsa.PrivateKey, id, label []byte) (private pkcs11.ObjectHandle, pubErr error, err error) {
+	key.Precompute()
+
+	privTemplate := []*pkcs11.Attribute{
+		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PRIVATE_KEY),
+		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, pkcs11.CKK_RSA),
+		pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
+		pkcs11.NewAttribute(pkcs11.CKA_PRIVATE, true),
+		pkcs11.NewAttribute(pkcs11.CKA_SENSITIVE, true),
+		pkcs11.NewAttribute(pkcs11.CKA_SIGN, true),
+		pkcs11.NewAttribute(pkcs11.CKA_DECRYPT, true),
+		pkcs11.NewAttribute(pkcs11.CKA_ID, id),
+		pkcs11.NewAttribute(pkcs11.CKA_LABEL, label),
+		pkcs11.NewAttribute(pkcs11.CKA_MODULUS, key.N.Bytes()),
+		pkcs11.NewAttribute(pkcs11.CKA_PUBLIC_EXPONENT, intToBytes(key.PublicKey.E)),
+		pkcs11.NewAttribute(pkcs11.CKA_PRIVATE_EXPONENT, key.D.Bytes()),
+		pkcs11.NewAttribute(pkcs11.CKA_PRIME_1, key.Primes[0].Bytes()),
+		pkcs11.NewAttribute(pkcs11.CKA_PRIME_2, key.Primes[1].Bytes()),
+		pkcs11.NewAttribute(pkcs11.CKA_EXPONENT_1, key.Precomputed.Dp.Bytes()),
+		pkcs11.NewAttribute(pkcs11.CKA_EXPONENT_2, key.Precomputed.Dq.Bytes()),
+		pkcs11.NewAttribute(pkcs11.CKA_COEFFICIENT, key.Precomputed.Qinv.Bytes()),
+	}
+	if private, err = hsmContext.lowApi.CreateObject(session, privTemplate); err != nil {
+		return 0, nil, err
+	}
+
+	pubTemplate := []*pkcs11.Attribute{
+		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PUBLIC_KEY),
+		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, pkcs11.CKK_RSA),
+		pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
+		pkcs11.NewAttribute(pkcs11.CKA_VERIFY, true),
+		pkcs11.NewAttribute(pkcs11.CKA_ENCRYPT, true),
+		pkcs11.NewAttribute(pkcs11.CKA_ID, id),
+		pkcs11.NewAttribute(pkcs11.CKA_LABEL, label),
+		pkcs11.NewAttribute(pkcs11.CKA_MODULUS, key.N.Bytes()),
+		pkcs11.NewAttribute(pkcs11.CKA_PUBLIC_EXPONENT, intToBytes(key.PublicKey.E)),
+	}
+	_, pubErr = hsmContext.lowApi.CreateObject(session, pubTemplate)
+	return private, pubErr, nil
+}
+
+// createECDSAObjects is createRSAObjects for an ECDSA key.
+func (hsmContext *pkcs11EngineContext) createECDSAObjects(session pkcs11.SessionHandle, key *ecdsa.PrivateKey, id, label []byte) (private pkcs11.ObjectHandle, pubErr error, err error) {
+	ecParams, err := marshalEcParamsForCurve(key.Curve)
+	if err != nil {
+		return 0, nil, err
+	}
+	ecPoint, err := asn1.Marshal(elliptic.Marshal(key.Curve, key.PublicKey.X, key.PublicKey.Y))
+	if err != nil {
+		return 0, nil, fmt.Errorf("could not marshal EC point: %w", err)
+	}
+
+	privTemplate := []*pkcs11.Attribute{
+		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PRIVATE_KEY),
+		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, pkcs11.CKK_EC),
+		pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
+		pkcs11.NewAttribute(pkcs11.CKA_PRIVATE, true),
+		pkcs11.NewAttribute(pkcs11.CKA_SENSITIVE, true),
+		pkcs11.NewAttribute(pkcs11.CKA_SIGN, true),
+		pkcs11.NewAttribute(pkcs11.CKA_ID, id),
+		pkcs11.NewAttribute(pkcs11.CKA_LABEL, label),
+		pkcs11.NewAttribute(pkcs11.CKA_EC_PARAMS, ecParams),
+		pkcs11.NewAttribute(pkcs11.CKA_VALUE, key.D.Bytes()),
+	}
+	if private, err = hsmContext.lowApi.CreateObject(session, privTemplate); err != nil {
+		return 0, nil, err
+	}
+
+	pubTemplate := []*pkcs11.Attribute{
+		pkcs11.NewAttribute(pkcs11.CKA_CLASS, pkcs11.CKO_PUBLIC_KEY),
+		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, pkcs11.CKK_EC),
+		pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
+		pkcs11.NewAttribute(pkcs11.CKA_VERIFY, true),
+		pkcs11.NewAttribute(pkcs11.CKA_ID, id),
+		pkcs11.NewAttribute(pkcs11.CKA_LABEL, label),
+		pkcs11.NewAttribute(pkcs11.CKA_EC_PARAMS, ecParams),
+		pkcs11.NewAttribute(pkcs11.CKA_EC_POINT, ecPoint),
+	}
+	_, pubErr = hsmContext.lowApi.CreateObject(session, pubTemplate)
+	return private, pubErr, nil
 }
 
 func findKeyWithAttributes(ctx pkcs11.Ctx, sh pkcs11.SessionHandle, template []*pkcs11.Attribute) (handle *pkcs11.ObjectHandle, err error) {
