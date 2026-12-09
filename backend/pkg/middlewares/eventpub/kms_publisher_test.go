@@ -1,11 +1,14 @@
 package eventpub
 
 import (
+	"context"
 	"testing"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	svcmock "github.com/lamassuiot/lamassuiot/v4/core/pkg/services/mock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 )
 
 // KMS test configuration
@@ -129,4 +132,19 @@ func TestKMSEventPublisher(t *testing.T) {
 	for _, tc := range testcases {
 		t.Run(tc.name, tc.test)
 	}
+}
+
+// Encrypt and Decrypt publish no event-bus event (C4 D17): they would carry nothing but volume.
+func TestKMSEncryptDecryptPublishNoEvent(t *testing.T) {
+	next := new(svcmock.MockKMSService)
+	next.On("EncryptMessage", mock.Anything, mock.Anything).Return(&models.EncryptOutput{}, nil)
+	next.On("DecryptMessage", mock.Anything, mock.Anything).Return(&models.DecryptOutput{}, nil)
+	pub := new(CloudEventPublisherMock)
+	svc := NewKMSEventBusPublisher(pub)(next)
+
+	_, err := svc.EncryptMessage(context.Background(), services.EncryptInput{})
+	assert.NoError(t, err)
+	_, err = svc.DecryptMessage(context.Background(), services.DecryptInput{})
+	assert.NoError(t, err)
+	pub.AssertNotCalled(t, "PublishCloudEvent", mock.Anything, mock.Anything)
 }

@@ -78,6 +78,9 @@ func registerKMSRoutes(parentRouterGroup *gin.RouterGroup, svc services.KMSServi
 	rv1.POST("/keys/:id/destroy", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DestroyKey)
 	rv1.GET("/keys/:id/attributes", kmsAuthzMw.ResourceCustom("read", "id", keyIDExtractor), routes.GetKeyAttributes)
 	rv1.POST("/keys/:id/sign", kmsAuthzMw.ResourceCustom("sign", "id", keyIDExtractor), routes.SignMessage)
+	// AES (C4): encrypting and decrypting are separate actions, so a client may encrypt without being able to decrypt.
+	rv1.POST("/keys/:id/encrypt", kmsAuthzMw.ResourceCustom("encrypt", "id", keyIDExtractor), routes.EncryptMessage)
+	rv1.POST("/keys/:id/decrypt", kmsAuthzMw.ResourceCustom("decrypt", "id", keyIDExtractor), routes.DecryptMessage)
 	rv1.POST("/keys/:id/verify", kmsAuthzMw.ResourceCustom("read", "id", keyIDExtractor), routes.VerifySignature)
 	return rv1
 }

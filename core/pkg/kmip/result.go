@@ -29,8 +29,11 @@ const (
 	ReasonInvalidMessage                     ResultReason = 0x04
 	ReasonOperationNotSupported              ResultReason = 0x05
 	ReasonInvalidField                       ResultReason = 0x07
+	ReasonFeatureNotSupported                ResultReason = 0x08
+	ReasonCryptographicFailure               ResultReason = 0x0A
 	ReasonPermissionDenied                   ResultReason = 0x0C
 	ReasonUsageLimitExceeded                 ResultReason = 0x1A
+	ReasonBadCryptographicParameters         ResultReason = 0x24
 	ReasonIncompatibleCryptographicUsageMask ResultReason = 0x29
 	ReasonInvalidAttribute                   ResultReason = 0x2C
 	ReasonObjectDestroyed                    ResultReason = 0x36
@@ -44,8 +47,11 @@ var resultReasonNames = map[ResultReason]string{
 	ReasonInvalidMessage:                     "InvalidMessage",
 	ReasonOperationNotSupported:              "OperationNotSupported",
 	ReasonInvalidField:                       "InvalidField",
+	ReasonFeatureNotSupported:                "FeatureNotSupported",
+	ReasonCryptographicFailure:               "CryptographicFailure",
 	ReasonPermissionDenied:                   "PermissionDenied",
 	ReasonUsageLimitExceeded:                 "UsageLimitExceeded",
+	ReasonBadCryptographicParameters:         "BadCryptographicParameters",
 	ReasonIncompatibleCryptographicUsageMask: "IncompatibleCryptographicUsageMask",
 	ReasonInvalidAttribute:                   "InvalidAttribute",
 	ReasonObjectDestroyed:                    "ObjectDestroyed",

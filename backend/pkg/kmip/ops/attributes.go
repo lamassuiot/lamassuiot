@@ -63,6 +63,8 @@ func attributeNode(a kmip.Attribute) (*ttlv.Node, error) {
 		return ttlv.Marshal(tag, revocationReason{Code: v.Code, Message: v.Message})
 	case kmip.UsageLimits:
 		return ttlv.Marshal(tag, usageLimitsValue{Total: v.Total, Count: v.Count, Unit: v.Unit})
+	case kmip.CryptographicParameters:
+		return ttlv.Marshal(tag, v)
 	}
 	return nil, fmt.Errorf("attribute %s: unsupported value %T", a.Name, a.Value)
 }

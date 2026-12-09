@@ -34,6 +34,35 @@ func TestAllowMatrix(t *testing.T) {
 	}
 }
 
+func symmetricObject(s kmip.State) Object {
+	o := object(s)
+	o.Type, o.Mask = kmip.SymmetricKey, kmip.UsageEncrypt|kmip.UsageDecrypt
+	return o
+}
+
+// Encrypt applies protection: Active only. Decrypt processes: Active or Deactivated; Compromised loses it (decision 15).
+func TestAllowEncryptDecrypt(t *testing.T) {
+	encryptOK := map[kmip.State]error{
+		kmip.StatePreActive: ErrWrongState, kmip.StateActive: nil, kmip.StateDeactivated: ErrWrongState,
+		kmip.StateCompromised: ErrWrongState, kmip.StateDestroyed: ErrObjectDestroyed, kmip.StateDestroyedCompromised: ErrObjectDestroyed,
+	}
+	decryptOK := map[kmip.State]error{
+		kmip.StatePreActive: ErrWrongState, kmip.StateActive: nil, kmip.StateDeactivated: nil,
+		kmip.StateCompromised: ErrWrongState, kmip.StateDestroyed: ErrObjectDestroyed, kmip.StateDestroyedCompromised: ErrObjectDestroyed,
+	}
+	for _, s := range allStates {
+		t.Run(s.String(), func(t *testing.T) {
+			assertErr(t, encryptOK[s], Allow(symmetricObject(s), kmip.OpEncrypt, now))
+			assertErr(t, decryptOK[s], Allow(symmetricObject(s), kmip.OpDecrypt, now))
+		})
+	}
+	o := symmetricObject(kmip.StateActive)
+	o.Mask = kmip.UsageDecrypt
+	assert.ErrorIs(t, Allow(o, kmip.OpEncrypt, now), ErrIncompatibleUsageMask)
+	o.Mask = kmip.UsageEncrypt
+	assert.ErrorIs(t, Allow(o, kmip.OpDecrypt, now), ErrIncompatibleUsageMask)
+}
+
 func assertErr(t *testing.T, want, got error) {
 	t.Helper()
 	if want == nil {

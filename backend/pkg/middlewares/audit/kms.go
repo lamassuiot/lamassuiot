@@ -5,6 +5,7 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
@@ -108,6 +109,47 @@ func (mw KMSAuditEventPublisher) VerifySignature(ctx context.Context, input serv
 	}()
 
 	return mw.next.VerifySignature(ctx, input)
+}
+
+// cipherAudit is what an Encrypt or Decrypt audit record carries: never the data, the IV, the tag or the AAD (C4 D17).
+type cipherAudit struct {
+	Identifier string `json:"identifier,omitempty"`
+	ObjectID   string `json:"object_id,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	Length     int    `json:"length"`
+}
+
+func requestedMode(p *kmip.CryptographicParameters) string {
+	if p == nil || p.BlockCipherMode == nil {
+		return ""
+	}
+	return p.BlockCipherMode.String()
+}
+
+func (mw KMSAuditEventPublisher) EncryptMessage(ctx context.Context, input services.EncryptInput) (output *models.EncryptOutput, err error) {
+	defer func() {
+		record := cipherAudit{Identifier: input.Identifier, ObjectID: input.ObjectID, Mode: requestedMode(input.Parameters), Length: len(input.Plaintext)}
+		var out any
+		if output != nil {
+			out = cipherAudit{Mode: output.Mode.String(), Length: len(output.Ciphertext)}
+		}
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventEncryptKMSKey, record, err, out)
+	}()
+
+	return mw.next.EncryptMessage(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) DecryptMessage(ctx context.Context, input services.DecryptInput) (output *models.DecryptOutput, err error) {
+	defer func() {
+		record := cipherAudit{Identifier: input.Identifier, ObjectID: input.ObjectID, Mode: requestedMode(input.Parameters), Length: len(input.Ciphertext)}
+		var out any
+		if output != nil {
+			out = cipherAudit{Length: len(output.Plaintext)}
+		}
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDecryptKMSKey, record, err, out)
+	}()
+
+	return mw.next.DecryptMessage(ctx, input)
 }
 
 func (mw KMSAuditEventPublisher) ActivateKey(ctx context.Context, input services.KeyActionInput) (output *models.Key, err error) {

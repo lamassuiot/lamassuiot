@@ -22,6 +22,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip/cryptopolicy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -37,6 +38,7 @@ type Engine struct {
 
 type KMSServiceBackend struct {
 	service               services.KMSService
+	policy                cryptopolicy.Policy // AES compatibility modes (C4 D3)
 	kmsStorage            storage.KMSKeysRepo
 	cryptoEngines         map[string]*cryptoengines.CryptoEngine
 	backends              map[string]cryptoengines.Backend
@@ -50,6 +52,8 @@ type KMSServiceBuilder struct {
 	Logger        *logrus.Entry
 	CryptoEngines map[string]*Engine
 	KMSStorage    storage.KMSKeysRepo
+	// Policy turns on the AES compatibility modes (ECB, CBC); the zero value offers GCM only.
+	Policy cryptopolicy.Policy
 }
 
 var kmsValidator *validator.Validate
@@ -91,6 +95,7 @@ func NewKMSService(builder KMSServiceBuilder) (services.KMSService, error) {
 		defaultCryptoEngineID: defaultCryptoEngineID,
 		kmsStorage:            builder.KMSStorage,
 		logger:                builder.Logger,
+		policy:                builder.Policy,
 	}
 
 	svc.service = svc
@@ -111,6 +116,17 @@ func (svc *KMSServiceBackend) GetCryptoEngineProvider(ctx context.Context) ([]*m
 	for engineID, engine := range svc.cryptoEngines {
 		engineInstance := *engine
 		engineInfo := engineInstance.GetEngineConfig()
+		// AES is not an x509 key type: listed from the backend's capabilities (C4 D11), on a copy of the engine's list.
+		var aesSizes []int
+		for _, length := range []int{128, 192, 256} {
+			if backend, ok := svc.backends[engineID]; ok && backend.Capabilities().Supports(kmip.OpCreate, kmip.AES, length) {
+				aesSizes = append(aesSizes, length)
+			}
+		}
+		if len(aesSizes) > 0 {
+			engineInfo.SupportedKeyTypes = append(slices.Clone(engineInfo.SupportedKeyTypes),
+				models.SupportedKeyTypeInfo{Type: models.KeyTypeAES, Sizes: aesSizes})
+		}
 		info = append(info, &models.CryptoEngineProvider{
 			CryptoEngineInfo: engineInfo,
 			ID:               engineID,
@@ -437,6 +453,9 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 		lFunc.Error("algorithm and size are required")
 		return nil, errs.ErrValidateBadRequest
 	}
+	if input.Algorithm == kmip.EC.String() {
+		input.Algorithm = kmip.ECDSA.String() // KMIP's EC is stored as ECDSA (C4 D13)
+	}
 
 	engineID := input.EngineID
 	if engineID == "" {
@@ -448,7 +467,12 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 		return nil, fmt.Errorf("crypto engine not found")
 	}
 
-	err = svc.checkKeySpecEngineCompliance(kmip.OpCreateKeyPair, input.Algorithm, input.Size, engineID, backend)
+	symmetric := input.Algorithm == kmip.AES.String()
+	op := kmip.OpCreateKeyPair
+	if symmetric {
+		op = kmip.OpCreate
+	}
+	err = svc.checkKeySpecEngineCompliance(op, input.Algorithm, input.Size, engineID, backend)
 	if err != nil {
 		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
 		return nil, err
@@ -464,34 +488,42 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 		return nil, errors.New("invalid ECDSA key size")
 	}
 
-	id := uuid.NewString() // the KMS assigns the object id before calling the backend (C2)
-	name := keyName(input.Name, id)
-	if err := svc.checkNameFree(ctx, lFunc, name, ""); err != nil {
+	creation, err := svc.keyCreation(input, symmetric)
+	if err != nil {
+		lFunc.Errorf("invalid key attributes: %s", err)
 		return nil, err
 	}
 
-	handle, err := backend.Generate(ctx, cryptoengines.GenerateSpec{ID: id, ObjectType: kmip.PrivateKey, Algorithm: alg, Length: input.Size})
+	id := uuid.NewString() // the KMS assigns the object id before calling the backend (C2)
+	name := ""
+	if input.Name != "" {
+		name = keyName(input.Name, id)
+		if err := svc.checkNameFree(ctx, lFunc, name, ""); err != nil {
+			return nil, err
+		}
+	}
+	if input.PublicName != "" {
+		if input.PublicName == name {
+			return nil, fmt.Errorf("%w: %s", errs.ErrKeyNameExists, input.PublicName)
+		}
+		if err := svc.checkNameFree(ctx, lFunc, input.PublicName, ""); err != nil {
+			return nil, err
+		}
+	}
+
+	objectType := kmip.PrivateKey
+	if symmetric {
+		objectType = kmip.SymmetricKey
+	}
+	handle, err := backend.Generate(ctx, cryptoengines.GenerateSpec{ID: id, ObjectType: objectType, Algorithm: alg, Length: input.Size})
 	if err != nil {
-		lFunc.Errorf("error creating %s private key: %s", input.Algorithm, err)
+		lFunc.Errorf("error creating %s key: %s", input.Algorithm, err)
 		if alg == kmip.RSA {
 			return nil, errors.New("failed to create RSA private key")
 		}
 		return nil, err
 	}
-	signer, ok := handle.(cryptoengines.Signer)
-	if !ok {
-		lFunc.Errorf("engine %s returned a private key that cannot sign", engineID)
-		return nil, errors.New("unknown or unsupported algorithm")
-	}
-	publicKey := signer.Public()
-	pubBytes, err := x509.MarshalPKIXPublicKey(publicKey)
-	if err != nil {
-		lFunc.Errorf("marshal public key error: %s", err)
-		return nil, errors.New("failed to marshal public key")
-	}
-
-	pemBlock := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubBytes})
-	base64PEM := base64.StdEncoding.EncodeToString(pemBlock)
+	defer cryptoengines.Close(handle)
 
 	// Initialize tags and metadata with defaults if not provided
 	tags := input.Tags
@@ -505,28 +537,117 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 	}
 
 	kmsKey := models.Key{
-		ID:            id,
-		PublicKeyID:   uuid.NewString(),
-		Digest:        chelpers.SPKIDigest(pubBytes),
-		EngineID:      engineID,
-		EngineKeyID:   handle.Ref().EngineKeyID,
-		Name:          name,
-		Aliases:       []string{},
-		HasPrivateKey: true,
-		Algorithm:     input.Algorithm,
-		Size:          input.Size,
-		PublicKey:     base64PEM,
-		CreationTS:    time.Now(),
-		Tags:          tags,
-		Metadata:      metadata,
+		ID:          id,
+		EngineID:    engineID,
+		EngineKeyID: handle.Ref().EngineKeyID,
+		Name:        name,
+		Aliases:     []string{},
+		Algorithm:   input.Algorithm,
+		Size:        input.Size,
+		CreationTS:  creation.now,
+		Tags:        tags,
+		Metadata:    metadata,
+	}
+	if !symmetric {
+		signer, ok := handle.(cryptoengines.Signer)
+		if !ok {
+			lFunc.Errorf("engine %s returned a private key that cannot sign", engineID)
+			return nil, errors.New("unknown or unsupported algorithm")
+		}
+		pubBytes, err := x509.MarshalPKIXPublicKey(signer.Public())
+		if err != nil {
+			lFunc.Errorf("marshal public key error: %s", err)
+			return nil, errors.New("failed to marshal public key")
+		}
+		pemBlock := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubBytes})
+		kmsKey.PublicKeyID = uuid.NewString()
+		kmsKey.Digest = chelpers.SPKIDigest(pubBytes)
+		kmsKey.HasPrivateKey = true
+		kmsKey.PublicKey = base64.StdEncoding.EncodeToString(pemBlock)
 	}
 
-	stored, err := svc.kmsStorage.Insert(ctx, &kmsKey)
+	creation.in.Key = &kmsKey
+	creation.in.ObjectType = objectType
+	creation.in.PublicName = input.PublicName
+	stored, err := svc.kmsStorage.InsertKey(ctx, creation.in)
 	if err != nil {
 		svc.discardUnstoredMaterial(ctx, lFunc, engineID, backend, handle.Ref(), err)
 		return nil, err
 	}
 	return stored, nil
+}
+
+// keyCreationInput is what CreateKey stores besides the key's identity and material.
+type keyCreationInput struct {
+	in  storage.KeyCreation
+	now time.Time
+}
+
+// Usage mask bits each object type can use (C4): what the KMS enforces by the operation itself.
+const (
+	symmetricUsageBits = kmip.UsageEncrypt | kmip.UsageDecrypt
+	privateUsageBits   = kmip.UsageSign | kmip.UsageCertificateSign | kmip.UsageCRLSign
+	publicUsageBits    = kmip.UsageVerify
+)
+
+// keyCreation checks the KMIP attributes of a creation (masks, parameters) and computes the activation date: the
+// request's, or now unless the key is to start Pre-Active (C4 D8).
+func (svc *KMSServiceBackend) keyCreation(input services.CreateKeyInput, symmetric bool) (keyCreationInput, error) {
+	now := time.Now()
+	out := keyCreationInput{now: now, in: storage.KeyCreation{UsageLimits: input.UsageLimits}}
+	switch {
+	case input.ActivationDate != nil:
+		out.in.ActivationDate = input.ActivationDate
+	case !input.PreActive:
+		out.in.ActivationDate = &now
+	}
+
+	mask := func(given *kmip.UsageMask, def, allowed kmip.UsageMask) (int, error) {
+		if given == nil {
+			return int(def), nil
+		}
+		if *given == 0 || *given&^allowed != 0 {
+			return 0, fmt.Errorf("%w: usage mask %v is not allowed for this object type", errs.ErrValidateBadRequest, given.Names())
+		}
+		return int(*given), nil
+	}
+	var err error
+	if symmetric {
+		if input.PublicUsageMask != nil || input.PublicName != "" {
+			return out, fmt.Errorf("%w: a symmetric key has no public object", errs.ErrValidateBadRequest)
+		}
+		if out.in.UsageMask, err = mask(input.UsageMask, symmetricUsageBits, symmetricUsageBits); err != nil {
+			return out, err
+		}
+		if input.Parameters != nil {
+			if err := svc.policy.Allowed(*input.Parameters); err != nil {
+				return out, policyError(err)
+			}
+			out.in.Parameters = input.Parameters
+		}
+		return out, nil
+	}
+	if input.Parameters != nil {
+		return out, fmt.Errorf("%w: only symmetric keys keep Cryptographic Parameters", errs.ErrValidateBadRequest)
+	}
+	if out.in.UsageMask, err = mask(input.UsageMask, privateUsageBits, privateUsageBits); err != nil {
+		return out, err
+	}
+	if out.in.PublicUsageMask, err = mask(input.PublicUsageMask, publicUsageBits, publicUsageBits); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// policyError maps the errors of the crypto policy to the KMS errors.
+func policyError(err error) error {
+	switch {
+	case errors.Is(err, cryptopolicy.ErrFeatureNotSupported):
+		return errs.ErrFeatureNotSupported
+	case errors.Is(err, cryptopolicy.ErrBadParameters):
+		return errs.ErrBadCryptographicParameters
+	}
+	return err
 }
 
 func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.ImportKeyInput) (*models.Key, error) {

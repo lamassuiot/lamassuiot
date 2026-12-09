@@ -37,12 +37,12 @@ func TestManifest(t *testing.T) {
 	entries, scope := loadManifestFiles(t)
 
 	t.Run("manifest on disk", func(t *testing.T) {
-		for _, err := range CheckManifest(entries, vectors, scope, Capabilities{}) {
+		for _, err := range CheckManifest(entries, vectors, scope, c4Capabilities()) {
 			t.Error(err)
 		}
 	})
 
-	// Each rule, broken on purpose on SKLC-M-1-21 (planned) or CS-BC-M-GCM-1-21 (blocked).
+	// Each rule, broken on purpose on SKLC-M-3-21 (planned) or CS-BC-M-GCM-1-21 (blocked).
 	find := func(id string) int {
 		for i, e := range entries {
 			if e.ID == id {
@@ -52,7 +52,7 @@ func TestManifest(t *testing.T) {
 		t.Fatalf("%s not in the manifest", id)
 		return -1
 	}
-	planned, blocked := find("SKLC-M-1-21"), find("CS-BC-M-GCM-1-21")
+	planned, blocked := find("SKLC-M-3-21"), find("CS-BC-M-GCM-1-21")
 	broken := map[string]struct {
 		mutate func(es []Entry) []Entry
 		want   string
@@ -95,7 +95,7 @@ func TestManifest(t *testing.T) {
 				e.BlockedBy = append([]string(nil), e.BlockedBy...)
 				es[i] = e
 			}
-			errs := CheckManifest(c.mutate(es), vectors, scope, Capabilities{})
+			errs := CheckManifest(c.mutate(es), vectors, scope, c4Capabilities())
 			require.Len(t, errs, 1, "%v", errs)
 			assert.Contains(t, errs[0].Error(), c.want)
 		})
@@ -139,8 +139,8 @@ func TestInitialManifestMatchesRollout(t *testing.T) {
 		}
 		return b.String() + "blocked=" + strconv.Itoa(c.blocked)
 	}
-	assert.Equal(t, "C3=0 C4=13 C5=31 C6=42 C7=51 blocked=42", cumulative(got["profiles"]), "profile vectors")
-	assert.Equal(t, "C3=0 C4=2 C5=7 C6=13 C7=23 blocked=87", cumulative(got["testcases"]), "Test Cases")
+	assert.Equal(t, "C3=0 C4=10 C5=30 C6=41 C7=50 blocked=43", cumulative(got["profiles"]), "profile vectors")
+	assert.Equal(t, "C3=0 C4=1 C5=5 C6=13 C7=23 blocked=87", cumulative(got["testcases"]), "Test Cases")
 }
 
 // Every xfail entry on disk carries the classification -init computes today: a rule change cannot leave the

@@ -65,6 +65,12 @@ var (
 	ErrKeyUsageLimitExceeded error = errors.New("the key's usage limit is exceeded")
 	// Another request changed the key's state between reading and writing it.
 	ErrKeyStateChanged error = errors.New("the key changed state concurrently: retry")
+	// ErrBadCryptographicParameters: the parameters of an operation are invalid for the key or forbidden by policy.
+	ErrBadCryptographicParameters error = errors.New("bad cryptographic parameters")
+	// ErrFeatureNotSupported: a cryptographic mode the KMS or the key's engine does not offer.
+	ErrFeatureNotSupported error = errors.New("the requested cryptographic feature is not supported")
+	// ErrCryptographicFailure: a decryption that does not authenticate. Its text never says why.
+	ErrCryptographicFailure error = errors.New("cryptographic failure")
 
 	// CreateCertificate
 	ErrInvalidKeySpec error = errors.New("invalid key spec: exactly one of (Type+Bits) or KeyIdentifier must be provided")

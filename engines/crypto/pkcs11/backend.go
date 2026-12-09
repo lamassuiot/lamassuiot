@@ -22,8 +22,8 @@ import (
 // before N2 keep their reference (the digest label, or the CKA_ID). The CryptoEngine methods stay for the upgrade tool
 // and the upgrade check.
 
-// ErrUnsupported is returned for what the engine cannot do: objects other than private keys, algorithms or lengths
-// the token does not declare.
+// ErrUnsupported is returned for what the engine cannot do: objects other than private and secret keys, algorithms or
+// lengths the token does not declare.
 var ErrUnsupported = errors.New("unsupported by the PKCS#11 engine")
 
 var _ cryptoengines.Backend = (*pkcs11EngineContext)(nil)
@@ -35,14 +35,20 @@ var curvesByLength = map[int]elliptic.Curve{
 	521: elliptic.P521(),
 }
 
+// Capabilities lists the signing keys the token declares and, when it has CKM_AES_KEY_GEN and CKM_AES_GCM, AES (C4).
 func (hsmContext *pkcs11EngineContext) Capabilities() cryptoengines.Capabilities {
-	return cryptoengines.SigningCapabilities(hsmContext.engineInfo)
+	caps := cryptoengines.SigningCapabilities(hsmContext.engineInfo)
+	caps.Items = append(caps.Items, cryptoengines.SymmetricCapabilities(hsmContext.aesLengths).Items...)
+	return caps
 }
 
 // Generate creates the key pair in the token, with CKA_ID and CKA_LABEL set to spec.ID on both objects.
 func (hsmContext *pkcs11EngineContext) Generate(ctx context.Context, spec cryptoengines.GenerateSpec) (cryptoengines.KeyHandle, error) {
 	if spec.ID == "" {
 		return nil, cryptoengines.ErrIDRequired
+	}
+	if spec.ObjectType == kmip.SymmetricKey {
+		return hsmContext.generateAES(ctx, spec)
 	}
 	if spec.ObjectType != kmip.PrivateKey || !hsmContext.Capabilities().Supports(kmip.OpCreateKeyPair, spec.Algorithm, spec.Length) {
 		return nil, ErrUnsupported
@@ -141,11 +147,14 @@ func (hsmContext *pkcs11EngineContext) Import(ctx context.Context, spec cryptoen
 // Load finds the key pair by CKA_LABEL, then by CKA_ID: native keys and digest-labelled keys by label, keys whose
 // label could not be set by their CKA_ID.
 func (hsmContext *pkcs11EngineContext) Load(ctx context.Context, ref cryptoengines.KeyRef) (cryptoengines.KeyHandle, error) {
-	if ref.ObjectType != kmip.PrivateKey {
+	if ref.ObjectType != kmip.PrivateKey && ref.ObjectType != kmip.SymmetricKey {
 		return nil, ErrUnsupported
 	}
 	if ref.EngineKeyID == "" {
 		return nil, fmt.Errorf("key %s has no engine reference", ref.ID)
+	}
+	if ref.ObjectType == kmip.SymmetricKey {
+		return hsmContext.loadAES(ref)
 	}
 	keys, err := hsmContext.api.FindKeyPairs(nil, []byte(ref.EngineKeyID))
 	if err == nil && len(keys) == 0 {
@@ -164,11 +173,14 @@ func (hsmContext *pkcs11EngineContext) Load(ctx context.Context, ref cryptoengin
 // (CKA_LABEL, then CKA_ID); when there is none, the key cannot be loaded either, and Destroy succeeds with a warning
 // (N1 D13). The public objects go first: if the private one then fails, a retry still finds and destroys it.
 func (hsmContext *pkcs11EngineContext) Destroy(ctx context.Context, ref cryptoengines.KeyRef) error {
-	if ref.ObjectType != kmip.PrivateKey {
+	if ref.ObjectType != kmip.PrivateKey && ref.ObjectType != kmip.SymmetricKey {
 		return ErrUnsupported
 	}
 	if ref.EngineKeyID == "" {
 		return fmt.Errorf("key %s has no engine reference", ref.ID)
+	}
+	if ref.ObjectType == kmip.SymmetricKey {
+		return hsmContext.destroyAES(ctx, ref)
 	}
 	lFunc := helpers.ConfigureLogger(ctx, hsmContext.logger)
 
@@ -215,8 +227,8 @@ func (hsmContext *pkcs11EngineContext) Destroy(ctx context.Context, ref cryptoen
 	return nil
 }
 
-// refuseTakenID fails when a private or public object already has id as CKA_ID or CKA_LABEL: two objects with one id
-// would make the lookup ambiguous.
+// refuseTakenID fails when a private, public or secret key object already has id as CKA_ID or CKA_LABEL: two objects
+// with one id would make the lookup ambiguous.
 func (hsmContext *pkcs11EngineContext) refuseTakenID(ctx context.Context, id string) error {
 	session, err := hsmContext.openLoggedInSession()
 	if err != nil {
@@ -224,7 +236,7 @@ func (hsmContext *pkcs11EngineContext) refuseTakenID(ctx context.Context, id str
 	}
 	defer hsmContext.lowApi.CloseSession(session)
 
-	for _, class := range []uint{pkcs11.CKO_PRIVATE_KEY, pkcs11.CKO_PUBLIC_KEY} {
+	for _, class := range []uint{pkcs11.CKO_PRIVATE_KEY, pkcs11.CKO_PUBLIC_KEY, pkcs11.CKO_SECRET_KEY} {
 		for _, attr := range []uint{pkcs11.CKA_ID, pkcs11.CKA_LABEL} {
 			handles, err := findAllObjects(*hsmContext.lowApi, session, []*pkcs11.Attribute{
 				pkcs11.NewAttribute(pkcs11.CKA_CLASS, class),

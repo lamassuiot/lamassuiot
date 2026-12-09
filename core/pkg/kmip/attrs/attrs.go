@@ -43,7 +43,8 @@ var supported = []Rule{
 	server("ObjectType"),
 	client("CryptographicAlgorithm", false),
 	client("CryptographicLength", false),
-	client("CryptographicUsageMask", false), // set by the server when the key is created
+	client("CryptographicUsageMask", false),  // set by the server when the key is created
+	client("CryptographicParameters", false), // the key's default for Encrypt and Decrypt (C4)
 	server("State"),
 	multi(client("Name", true)),
 	multi(client("AlternativeName", true)),

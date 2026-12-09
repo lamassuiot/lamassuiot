@@ -12,9 +12,15 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
 
-// Register adds the handlers of the C3 operations to d.
+// Register adds the handlers of the C3 and C4 operations to d.
 func Register(d *dispatch.Dispatcher, svc services.KMSService) {
 	h := handlers{svc: svc}
+	d.Register(kmip.OpCreate, h.create)
+	d.Register(kmip.OpCreateKeyPair, h.createKeyPair)
+	d.Register(kmip.OpEncrypt, h.encrypt)
+	d.Register(kmip.OpDecrypt, h.decrypt)
+	d.Register(kmip.OpSign, h.sign)
+	d.Register(kmip.OpSignatureVerify, h.signatureVerify)
 	d.Register(kmip.OpActivate, h.activate)
 	d.Register(kmip.OpRevoke, h.revoke)
 	d.Register(kmip.OpDestroy, h.destroy)

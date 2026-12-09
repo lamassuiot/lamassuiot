@@ -34,6 +34,7 @@ type pkcs11EngineContext struct {
 	slotID           uint
 	lowApi           *pkcs11.Ctx
 	engineInfo       models.CryptoEngineInfo
+	aesLengths       []int // AES lengths the token generates and uses with GCM, probed at startup (C4)
 	config           crypto11.Config
 	logger           *logrus.Entry
 }
@@ -155,6 +156,7 @@ func NewPKCS11Engine(logger *logrus.Entry, conf config.CryptoEngineConfigAdapter
 		slotID:           slotID,
 		api:              instance,
 		lowApi:           pkcs11ProviderContext,
+		aesLengths:       probeAESLengths(pkcs11ProviderContext, slotID),
 		engineInfo: models.CryptoEngineInfo{
 			Type:              models.PKCS11,
 			SecurityLevel:     models.SL2,
@@ -668,6 +670,8 @@ func pkcs11ClassName(class uint) string {
 		return "private"
 	case pkcs11.CKO_PUBLIC_KEY:
 		return "public"
+	case pkcs11.CKO_SECRET_KEY:
+		return "secret"
 	default:
 		return fmt.Sprintf("class_%d", class)
 	}

@@ -8,10 +8,12 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip/cryptopolicy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -190,4 +192,181 @@ func backendTestCapabilities(t *testing.T, b Backend) {
 			assert.True(t, caps.Supports(kmip.OpSign, item.Algorithm, length), "%s %d can be created but not used to sign", item.Algorithm, length)
 		}
 	}
+}
+
+// SharedSymmetricBackendTests returns the tests a Backend that holds AES keys must pass (C4). modes lists the block
+// cipher modes the engine implements beyond GCM, which every such engine has.
+func SharedSymmetricBackendTests(modes ...kmip.BlockCipherMode) []BackendTest {
+	tests := []BackendTest{
+		{"GenerateAES128", symmetricTestGenerate(128)},
+		{"GenerateAES192", symmetricTestGenerate(192)},
+		{"GenerateAES256", symmetricTestGenerate(256)},
+		{"GCMRoundTrip", symmetricTestGCMRoundTrip},
+		{"GCMWrongAAD", symmetricTestGCMTampered(func(out *CipherOut, aad *[]byte) { *aad = []byte("other context") })},
+		{"GCMFlippedCiphertext", symmetricTestGCMTampered(func(out *CipherOut, _ *[]byte) { out.Ciphertext[0] ^= 1 })},
+		{"GCMFlippedTag", symmetricTestGCMTampered(func(out *CipherOut, _ *[]byte) { out.Tag[0] ^= 1 })},
+		{"GCMFlippedIV", symmetricTestGCMTampered(func(out *CipherOut, _ *[]byte) { out.IV[0] ^= 1 })},
+		{"GCMFreshIVEachTime", symmetricTestFreshIV},
+		{"LoadDecryptsWhatGenerateEncrypted", symmetricTestLoad},
+		{"DestroySymmetric", symmetricTestDestroy},
+		{"DestroySymmetricTwice", symmetricTestDestroyTwice},
+		{"SymmetricRefIsNotAPrivateKey", symmetricTestWrongObjectType},
+		{"CapabilitiesListAES", symmetricTestCapabilities},
+	}
+	for _, m := range modes {
+		tests = append(tests, BackendTest{m.String() + "RoundTrip", symmetricTestBlockRoundTrip(m)})
+	}
+	if slices.Contains(modes, kmip.ModeECB) {
+		tests = append(tests, BackendTest{"ECBPartialBlockWithoutPadding", symmetricTestPartialBlock})
+	}
+	return tests
+}
+
+var gcmParams = cryptopolicy.Params{Mode: kmip.ModeGCM, Padding: kmip.PaddingNone, TagLen: 16}
+
+func generateCipher(t *testing.T, b Backend, length int) SymmetricCipher {
+	t.Helper()
+	h, err := b.Generate(context.Background(), GenerateSpec{ID: testObjectID(t), ObjectType: kmip.SymmetricKey, Algorithm: kmip.AES, Length: length})
+	require.NoError(t, err)
+	c, ok := h.(SymmetricCipher)
+	require.True(t, ok, "an AES handle implements SymmetricCipher")
+	return c
+}
+
+func symmetricTestGenerate(length int) func(t *testing.T, b Backend) {
+	return func(t *testing.T, b Backend) {
+		c := generateCipher(t, b, length)
+		defer Close(c)
+		ref := c.Ref()
+		assert.Equal(t, kmip.SymmetricKey, ref.ObjectType)
+		assert.Equal(t, kmip.AES, ref.Algorithm)
+		assert.Equal(t, length, ref.Length)
+		assert.NotEmpty(t, ref.EngineKeyID)
+	}
+}
+
+func symmetricTestGCMRoundTrip(t *testing.T, b Backend) {
+	c := generateCipher(t, b, 256)
+	defer Close(c)
+	ctx := context.Background()
+	out, err := c.Encrypt(ctx, gcmParams, []byte("telemetry"), []byte("device-1"))
+	require.NoError(t, err)
+	assert.Len(t, out.IV, 12)
+	assert.Len(t, out.Tag, 16)
+	assert.NotEqual(t, []byte("telemetry"), out.Ciphertext)
+	plain, err := c.Decrypt(ctx, gcmParams, out, []byte("device-1"))
+	require.NoError(t, err)
+	assert.Equal(t, []byte("telemetry"), plain)
+}
+
+func symmetricTestGCMTampered(tamper func(out *CipherOut, aad *[]byte)) func(t *testing.T, b Backend) {
+	return func(t *testing.T, b Backend) {
+		c := generateCipher(t, b, 128)
+		defer Close(c)
+		ctx := context.Background()
+		out, err := c.Encrypt(ctx, gcmParams, []byte("telemetry"), []byte("device-1"))
+		require.NoError(t, err)
+		aad := []byte("device-1")
+		tamper(&out, &aad)
+		_, err = c.Decrypt(ctx, gcmParams, out, aad)
+		assert.ErrorIs(t, err, ErrAuthentication)
+	}
+}
+
+func symmetricTestFreshIV(t *testing.T, b Backend) {
+	c := generateCipher(t, b, 128)
+	defer Close(c)
+	first, err := c.Encrypt(context.Background(), gcmParams, []byte("same"), nil)
+	require.NoError(t, err)
+	second, err := c.Encrypt(context.Background(), gcmParams, []byte("same"), nil)
+	require.NoError(t, err)
+	assert.NotEqual(t, first.IV, second.IV)
+	assert.NotEqual(t, first.Ciphertext, second.Ciphertext)
+}
+
+func symmetricTestLoad(t *testing.T, b Backend) {
+	c := generateCipher(t, b, 192)
+	out, err := c.Encrypt(context.Background(), gcmParams, []byte("persisted"), nil)
+	require.NoError(t, err)
+	ref := c.Ref()
+	Close(c)
+
+	h, err := b.Load(context.Background(), ref)
+	require.NoError(t, err)
+	defer Close(h)
+	loaded, ok := h.(SymmetricCipher)
+	require.True(t, ok)
+	plain, err := loaded.Decrypt(context.Background(), gcmParams, out, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("persisted"), plain)
+}
+
+func symmetricTestDestroy(t *testing.T, b Backend) {
+	c := generateCipher(t, b, 128)
+	ref := c.Ref()
+	Close(c)
+	require.NoError(t, b.Destroy(context.Background(), ref))
+	_, err := b.Load(context.Background(), ref)
+	assert.Error(t, err)
+}
+
+func symmetricTestDestroyTwice(t *testing.T, b Backend) {
+	c := generateCipher(t, b, 128)
+	ref := c.Ref()
+	Close(c)
+	require.NoError(t, b.Destroy(context.Background(), ref))
+	assert.NoError(t, b.Destroy(context.Background(), ref), "Destroy is idempotent (N1 D13)")
+}
+
+// A reference never loads another kind of key: the AES reference presented as a private key is refused.
+func symmetricTestWrongObjectType(t *testing.T, b Backend) {
+	c := generateCipher(t, b, 128)
+	ref := c.Ref()
+	Close(c)
+	ref.ObjectType = kmip.PrivateKey
+	ref.Algorithm = kmip.ECDSA
+	ref.Length = 256
+	_, err := b.Load(context.Background(), ref)
+	assert.Error(t, err)
+}
+
+func symmetricTestCapabilities(t *testing.T, b Backend) {
+	caps := b.Capabilities()
+	for _, op := range []kmip.Operation{kmip.OpCreate, kmip.OpEncrypt, kmip.OpDecrypt} {
+		assert.True(t, caps.Supports(op, kmip.AES, 128), op.String())
+		assert.True(t, caps.Supports(op, kmip.AES, 256), op.String())
+	}
+}
+
+func symmetricTestBlockRoundTrip(mode kmip.BlockCipherMode) func(t *testing.T, b Backend) {
+	return func(t *testing.T, b Backend) {
+		c := generateCipher(t, b, 128)
+		defer Close(c)
+		ctx := context.Background()
+		for _, padding := range []kmip.PaddingMethod{kmip.PaddingNone, kmip.PaddingPKCS5} {
+			plaintext := []byte("sixteen byte msg")
+			if padding == kmip.PaddingPKCS5 {
+				plaintext = []byte("any length")
+			}
+			p := cryptopolicy.Params{Mode: mode, Padding: padding}
+			out, err := c.Encrypt(ctx, p, plaintext, nil)
+			require.NoError(t, err, padding.String())
+			assert.Empty(t, out.Tag)
+			if mode == kmip.ModeCBC {
+				assert.Len(t, out.IV, 16, "the backend generates the CBC IV when none is given")
+			} else {
+				assert.Empty(t, out.IV)
+			}
+			plain, err := c.Decrypt(ctx, p, out, nil)
+			require.NoError(t, err, padding.String())
+			assert.Equal(t, plaintext, plain)
+		}
+	}
+}
+
+func symmetricTestPartialBlock(t *testing.T, b Backend) {
+	c := generateCipher(t, b, 128)
+	defer Close(c)
+	_, err := c.Encrypt(context.Background(), cryptopolicy.Params{Mode: kmip.ModeECB, Padding: kmip.PaddingNone}, make([]byte, 15), nil)
+	assert.ErrorIs(t, err, ErrDataLength)
 }

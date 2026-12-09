@@ -108,3 +108,20 @@ func TestCapabilitiesMissing(t *testing.T) {
 	}
 	assert.Equal(t, []string{"policy:sha1"}, caps.Missing(needs), "a policy is never covered")
 }
+
+// C4 records, from the vectors themselves, why some Create vectors do not pass in C4: a Quantum Safe evaluation (out of
+// scope), a vendor attribute (attribute operations, C6) and an expected Extractable key (extractability, C5).
+func TestNeedsC4Attributes(t *testing.T) {
+	assert.Contains(t, Needs(vectorPairs(t, "QS-M-2-21")).Sorted(), "attr:QuantumSafe")
+	assert.Contains(t, Needs(vectorPairs(t, "TC-RNG-ATTR-2-21")).Sorted(), "attr:vendor")
+	assert.Contains(t, Needs(vectorPairs(t, "SKLC-O-1-21")).Sorted(), "attr:Extractable")
+	assert.Contains(t, Needs(vectorPairs(t, "AKLC-O-1-21")).Sorted(), "attr:Extractable")
+	for _, id := range []string{"SKLC-M-1-21", "SKLC-M-2-21", "AKLC-M-1-21", "AKLC-M-2-21", "CS-BC-M-1-21", "SKFF-M-1-21"} {
+		for _, code := range Needs(vectorPairs(t, id)).Sorted() {
+			assert.NotContains(t, code, "attr:", id)
+		}
+	}
+	assert.True(t, outOfScope("attr:QuantumSafe"))
+	assert.Equal(t, "C6", PlannedPhase(NeedSet{"op:Create": {}, "attr:vendor": {}}, nil))
+	assert.Equal(t, "C5", PlannedPhase(NeedSet{"op:Create": {}, "attr:Extractable": {}}, nil))
+}

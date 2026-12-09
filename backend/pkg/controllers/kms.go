@@ -3,10 +3,12 @@ package controllers
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -32,6 +34,13 @@ func (r *kmsHttpRoutes) handleError(ctx *gin.Context, err error) {
 		errors.Is(err, errs.ErrKeyWrongState), errors.Is(err, errs.ErrKeyDestroyed), errors.Is(err, errs.ErrKeyUsageNotAllowed),
 		errors.Is(err, errs.ErrKeyUsageLimitExceeded), errors.Is(err, errs.ErrKeyStateChanged):
 		ctx.JSON(409, gin.H{"err": err.Error()})
+	case errors.Is(err, errs.ErrBadCryptographicParameters):
+		ctx.JSON(400, gin.H{"err": errs.ErrBadCryptographicParameters.Error()})
+	case errors.Is(err, errs.ErrFeatureNotSupported):
+		ctx.JSON(400, gin.H{"err": errs.ErrFeatureNotSupported.Error()})
+	case errors.Is(err, errs.ErrCryptographicFailure):
+		// fixed text: a decryption failure never says which part did not authenticate
+		ctx.JSON(400, gin.H{"err": errs.ErrCryptographicFailure.Error()})
 	default:
 		ctx.JSON(500, gin.H{"err": err.Error()})
 	}
@@ -149,6 +158,10 @@ func (r *kmsHttpRoutes) CreateKey(ctx *gin.Context) {
 		return
 	}
 
+	if requestBody.Name == "" {
+		ctx.JSON(400, gin.H{"err": errs.ErrValidateBadRequest.Error()})
+		return
+	}
 	key, err := r.svc.CreateKey(ctx.Request.Context(), services.CreateKeyInput{
 		Algorithm: requestBody.Algorithm,
 		Size:      requestBody.Size,
@@ -351,6 +364,109 @@ func (r *kmsHttpRoutes) SignMessage(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(200, signature)
+}
+
+// maxCipherPayload caps the plaintext and ciphertext of the REST encrypt and decrypt (C4 D18): the KMS protects keys
+// and small payloads (envelope encryption), not bulk data.
+const maxCipherPayload = 64 * 1024
+
+// cipherParameters turns the mode and padding of a REST body (KMIP names) into Cryptographic Parameters, nil when
+// neither is given.
+func cipherParameters(mode, padding string) (*kmip.CryptographicParameters, error) {
+	if mode == "" && padding == "" {
+		return nil, nil
+	}
+	p := &kmip.CryptographicParameters{}
+	if mode != "" {
+		m, err := kmip.ParseBlockCipherMode(mode)
+		if err != nil {
+			return nil, err
+		}
+		p.BlockCipherMode = &m
+	}
+	if padding != "" {
+		pm, err := kmip.ParsePaddingMethod(padding)
+		if err != nil || (pm != kmip.PaddingNone && pm != kmip.PaddingPKCS5) {
+			return nil, fmt.Errorf("unknown or unsupported padding %q", padding)
+		}
+		p.PaddingMethod = &pm
+	}
+	return p, nil
+}
+
+func (r *kmsHttpRoutes) EncryptMessage(ctx *gin.Context) {
+	type uriParams struct {
+		ID string `uri:"id" binding:"required"`
+	}
+	var params uriParams
+	if err := ctx.ShouldBindUri(&params); err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+	var body resources.EncryptBody
+	if err := ctx.BindJSON(&body); err != nil {
+		ctx.JSON(400, gin.H{"err": errs.ErrValidateBadRequest.Error()})
+		return
+	}
+	if len(body.Plaintext) > maxCipherPayload {
+		ctx.JSON(400, gin.H{"err": fmt.Sprintf("plaintext is larger than %d bytes", maxCipherPayload)})
+		return
+	}
+	cp, err := cipherParameters(body.Mode, body.Padding)
+	if err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+	out, err := r.svc.EncryptMessage(ctx.Request.Context(), services.EncryptInput{
+		KeyActionInput: services.KeyActionInput{Identifier: params.ID},
+		Parameters:     cp,
+		IV:             body.IV,
+		Plaintext:      body.Plaintext,
+		AAD:            body.AAD,
+	})
+	if err != nil {
+		r.handleError(ctx, err)
+		return
+	}
+	ctx.JSON(200, out)
+}
+
+func (r *kmsHttpRoutes) DecryptMessage(ctx *gin.Context) {
+	type uriParams struct {
+		ID string `uri:"id" binding:"required"`
+	}
+	var params uriParams
+	if err := ctx.ShouldBindUri(&params); err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+	var body resources.DecryptBody
+	if err := ctx.BindJSON(&body); err != nil {
+		ctx.JSON(400, gin.H{"err": errs.ErrValidateBadRequest.Error()})
+		return
+	}
+	if len(body.Ciphertext) > maxCipherPayload {
+		ctx.JSON(400, gin.H{"err": fmt.Sprintf("ciphertext is larger than %d bytes", maxCipherPayload)})
+		return
+	}
+	cp, err := cipherParameters(body.Mode, body.Padding)
+	if err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+	out, err := r.svc.DecryptMessage(ctx.Request.Context(), services.DecryptInput{
+		KeyActionInput: services.KeyActionInput{Identifier: params.ID},
+		Parameters:     cp,
+		Ciphertext:     body.Ciphertext,
+		IV:             body.IV,
+		Tag:            body.Tag,
+		AAD:            body.AAD,
+	})
+	if err != nil {
+		r.handleError(ctx, err)
+		return
+	}
+	ctx.JSON(200, out)
 }
 
 func (r *kmsHttpRoutes) VerifySignature(ctx *gin.Context) {

@@ -69,11 +69,12 @@ func assertReason(t *testing.T, item *ttlv.Node, reason kmip.ResultReason) {
 
 var byObject = services.KeyActionInput{ObjectID: objectID}
 
-func TestRegisterRegistersTheC3Operations(t *testing.T) {
+func TestRegisterRegistersTheC3AndC4Operations(t *testing.T) {
 	d := dispatch.New()
 	ops.Register(d, new(svcmock.MockKMSService))
-	assert.Equal(t, []kmip.Operation{kmip.OpCheck, kmip.OpGetAttributes, kmip.OpGetAttributeList, kmip.OpActivate,
-		kmip.OpRevoke, kmip.OpDestroy}, d.Operations())
+	assert.Equal(t, []kmip.Operation{kmip.OpCreate, kmip.OpCreateKeyPair, kmip.OpCheck, kmip.OpGetAttributes,
+		kmip.OpGetAttributeList, kmip.OpActivate, kmip.OpRevoke, kmip.OpDestroy, kmip.OpEncrypt, kmip.OpDecrypt, kmip.OpSign,
+		kmip.OpSignatureVerify}, d.Operations())
 }
 
 func TestActivate(t *testing.T) {
@@ -274,14 +275,17 @@ func TestGetAttributeList(t *testing.T) {
 
 func TestResultErrorTable(t *testing.T) {
 	for err, reason := range map[error]kmip.ResultReason{
-		errs.ErrKeyNotFound:           kmip.ReasonItemNotFound,
-		errs.ErrValidateBadRequest:    kmip.ReasonInvalidField,
-		errs.ErrKeyWrongState:         kmip.ReasonWrongKeyLifecycleState,
-		errs.ErrKeyStateChanged:       kmip.ReasonWrongKeyLifecycleState,
-		errs.ErrKeyDestroyed:          kmip.ReasonObjectDestroyed,
-		errs.ErrKeyUsageNotAllowed:    kmip.ReasonIncompatibleCryptographicUsageMask,
-		errs.ErrKeyUsageLimitExceeded: kmip.ReasonUsageLimitExceeded,
-		errs.ErrKeyInUse:              kmip.ReasonPermissionDenied,
+		errs.ErrKeyNotFound:                kmip.ReasonItemNotFound,
+		errs.ErrValidateBadRequest:         kmip.ReasonInvalidField,
+		errs.ErrKeyWrongState:              kmip.ReasonWrongKeyLifecycleState,
+		errs.ErrKeyStateChanged:            kmip.ReasonWrongKeyLifecycleState,
+		errs.ErrKeyDestroyed:               kmip.ReasonObjectDestroyed,
+		errs.ErrKeyUsageNotAllowed:         kmip.ReasonIncompatibleCryptographicUsageMask,
+		errs.ErrKeyUsageLimitExceeded:      kmip.ReasonUsageLimitExceeded,
+		errs.ErrKeyInUse:                   kmip.ReasonPermissionDenied,
+		errs.ErrBadCryptographicParameters: kmip.ReasonBadCryptographicParameters,
+		errs.ErrFeatureNotSupported:        kmip.ReasonFeatureNotSupported,
+		errs.ErrCryptographicFailure:       kmip.ReasonCryptographicFailure,
 	} {
 		t.Run(err.Error(), func(t *testing.T) {
 			svc := new(svcmock.MockKMSService)

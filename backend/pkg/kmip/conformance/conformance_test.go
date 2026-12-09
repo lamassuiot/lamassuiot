@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/assemblers/tests"
+	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/kmip/dispatch"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/kmip/ops"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
@@ -16,17 +17,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// c4Capabilities is what the in-process target declares: the object types, algorithms and modes of its filesystem
+// engine with ECB and CBC turned on (C4 D4: production keeps them off), and the operations registered by ops.Register.
+func c4Capabilities() Capabilities {
+	d := dispatch.New()
+	ops.Register(d, nil)
+	return NewInProcess(d, Capabilities{
+		ObjectTypes:      []kmip.ObjectType{kmip.SymmetricKey, kmip.PrivateKey, kmip.PublicKey},
+		Algorithms:       []kmip.CryptographicAlgorithm{kmip.AES, kmip.RSA, kmip.ECDSA, kmip.EC},
+		BlockCipherModes: []uint32{uint32(kmip.ModeCBC), uint32(kmip.ModeECB), uint32(kmip.ModeGCM)},
+		PaddingMethods:   []uint32{uint32(kmip.PaddingNone), uint32(kmip.PaddingPKCS5)},
+	}).Capabilities()
+}
+
 // inProcessTarget is the dispatcher over the KMS core, every item allowed (test-only): Postgres and the filesystem
-// engine in Docker, the C3 handlers registered. The capabilities are the object types and algorithms that engine holds.
+// engine in Docker, the C3 and C4 handlers registered, ECB and CBC turned on.
 func inProcessTarget(t *testing.T) Target {
-	server, err := tests.TestServiceBuilder{}.WithDatabase(postgres.KMS_SCHEMA, postgres.CA_SCHEMA).Build(t)
+	server, err := tests.TestServiceBuilder{}.WithDatabase(postgres.KMS_SCHEMA, postgres.CA_SCHEMA).
+		WithKMSCryptoPolicy(config.CryptoPolicy{AllowECB: true, AllowCBC: true}).Build(t)
 	require.NoError(t, err)
 	d := dispatch.New(dispatch.WithAuthorizer(dispatch.AllowAll))
 	ops.Register(d, server.KMS.Service)
-	return NewInProcess(d, Capabilities{
-		ObjectTypes: []kmip.ObjectType{kmip.PrivateKey, kmip.PublicKey},
-		Algorithms:  []kmip.CryptographicAlgorithm{kmip.RSA, kmip.ECDSA},
-	})
+	return NewInProcess(d, c4Capabilities())
 }
 
 // TestOASISConformance replays every OASIS 2.1 vector against the in-process target. The manifest is strict: a pass
@@ -72,7 +84,12 @@ func TestOASISConformance(t *testing.T) {
 	require.NoError(t, report.Write(dir))
 	t.Logf("KMIP conformance report written to %s", dir)
 
-	pass, unexpected := 0, 0
+	pass, unexpected, passInManifest := 0, 0, 0
+	for _, e := range entries {
+		if e.Status == StatusPass {
+			passInManifest++
+		}
+	}
 	for _, v := range report.Vectors {
 		if v.Outcome == OutcomePass {
 			pass++
@@ -82,8 +99,9 @@ func TestOASISConformance(t *testing.T) {
 		}
 	}
 	assert.Len(t, report.Vectors, 203)
-	assert.Equal(t, 0, pass, "C3 registers no Create: every vector starts with one")
+	assert.Equal(t, passInManifest, pass, "every pass entry of the manifest passes, and only those")
 	assert.Equal(t, 0, unexpected)
-	assert.ElementsMatch(t, []kmip.Operation{kmip.OpActivate, kmip.OpRevoke, kmip.OpDestroy, kmip.OpCheck,
-		kmip.OpGetAttributes, kmip.OpGetAttributeList}, target.Capabilities().Operations, "the C3 handlers are registered")
+	assert.ElementsMatch(t, []kmip.Operation{kmip.OpCreate, kmip.OpCreateKeyPair, kmip.OpActivate, kmip.OpRevoke,
+		kmip.OpDestroy, kmip.OpCheck, kmip.OpGetAttributes, kmip.OpGetAttributeList, kmip.OpEncrypt, kmip.OpDecrypt,
+		kmip.OpSign, kmip.OpSignatureVerify}, target.Capabilities().Operations, "the C3 and C4 handlers are registered")
 }

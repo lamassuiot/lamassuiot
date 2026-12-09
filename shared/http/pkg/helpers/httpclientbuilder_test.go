@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
@@ -147,5 +148,33 @@ func TestLoggingRoundTripperPreservesLargeBodies(t *testing.T) {
 		if !bytes.Equal(body, payload) {
 			t.Errorf("body altered at level %s: got %d bytes, want %d", level, len(body), len(payload))
 		}
+	}
+}
+
+// At trace level the client does not dump the bodies of the KMS encrypt and decrypt calls (final review, finding 3).
+func TestLoggingRoundTripperHidesCipherBodies(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"plaintext":"response-secret"}`))
+	}))
+	defer srv.Close()
+	var out bytes.Buffer
+	logger := logrus.New()
+	logger.SetOutput(&out)
+	logger.SetLevel(logrus.TraceLevel)
+	client, err := BuildHTTPClientWithTracerLogger(&http.Client{}, logrus.NewEntry(logger))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := client.Post(srv.URL+"/v1/keys/k/decrypt", "application/json", strings.NewReader(`{"ciphertext":"request-secret"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !bytes.Contains(body, []byte("response-secret")) {
+		t.Fatalf("the response body must reach the caller, got %q", body)
+	}
+	if bytes.Contains(out.Bytes(), []byte("request-secret")) || bytes.Contains(out.Bytes(), []byte("response-secret")) {
+		t.Fatalf("cipher bodies in the trace log: %s", out.String())
 	}
 }

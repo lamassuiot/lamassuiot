@@ -13,6 +13,15 @@ type KMSConfig struct {
 	Storage            cconfig.PluggableStorageEngine `mapstructure:"storage"`
 	AuthzClient        AuthzClient                    `mapstructure:"authz_client"`
 	CryptoEngineConfig CryptoEngines                  `mapstructure:"crypto_engines"`
+	CryptoPolicy       CryptoPolicy                   `mapstructure:"crypto_policy"`
+}
+
+// CryptoPolicy turns on the AES compatibility modes (C4 D3). Both are off by default: AES-GCM is the only mode a default
+// deployment offers. ECB leaks patterns of the plaintext and CBC has no integrity; turn them on only for clients that
+// cannot use GCM.
+type CryptoPolicy struct {
+	AllowECB bool `mapstructure:"allow_ecb"`
+	AllowCBC bool `mapstructure:"allow_cbc"`
 }
 
 type CryptoEngines struct {

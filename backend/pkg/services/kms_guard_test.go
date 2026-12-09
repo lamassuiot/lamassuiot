@@ -99,6 +99,21 @@ func TestSignConsumesBytesOfTheMessage(t *testing.T) {
 	assert.EqualValues(t, 10-len("lamassu"), repo.object(key.ID).UsageLimits.Count)
 }
 
+// Encrypt and Decrypt consume Byte units by the length of their input, like Sign by the message (C4 D12).
+func TestGuardUseConsumesBytes(t *testing.T) {
+	svc, repo, _, key := lifecycleKMS(t)
+	backend := svc.(*KMSServiceBackend)
+	o := repo.object(key.ID)
+	o.UsageMask = int(kmip.UsageEncrypt | kmip.UsageDecrypt)
+	o.UsageLimits = &kmip.UsageLimits{Total: 100, Count: 100, Unit: kmip.UnitByte}
+
+	_, err := backend.guardUse(ctx, key.ID, kmip.OpEncrypt, 60)
+	require.NoError(t, err)
+	assert.EqualValues(t, 40, repo.object(key.ID).UsageLimits.Count)
+	_, err = backend.guardUse(ctx, key.ID, kmip.OpDecrypt, 60)
+	assert.ErrorIs(t, err, errs.ErrKeyUsageLimitExceeded)
+}
+
 func TestSignWithoutLimitsTakesNoLock(t *testing.T) {
 	svc, repo, _, key := lifecycleKMS(t)
 	require.NoError(t, sign(svc, key))

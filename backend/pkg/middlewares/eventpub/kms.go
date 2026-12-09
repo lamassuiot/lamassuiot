@@ -171,6 +171,15 @@ func (mw KMSEventPublisher) SignMessage(ctx context.Context, input services.Sign
 	return mw.Next.SignMessage(ctx, input)
 }
 
+// EncryptMessage and DecryptMessage publish no event (C4 D17).
+func (mw KMSEventPublisher) EncryptMessage(ctx context.Context, input services.EncryptInput) (*models.EncryptOutput, error) {
+	return mw.Next.EncryptMessage(ctx, input)
+}
+
+func (mw KMSEventPublisher) DecryptMessage(ctx context.Context, input services.DecryptInput) (*models.DecryptOutput, error) {
+	return mw.Next.DecryptMessage(ctx, input)
+}
+
 func (mw KMSEventPublisher) VerifySignature(ctx context.Context, input services.VerifySignInput) (output *models.MessageValidation, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventVerifySignatureKMSKey)
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("kms/%s", input.Identifier))

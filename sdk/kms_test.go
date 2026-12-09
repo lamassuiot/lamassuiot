@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,4 +148,59 @@ func TestKMSSDKAddressesKeysNotObjects(t *testing.T) {
 	require.ErrorIs(t, err, errs.ErrValidateBadRequest)
 	_, err = c.CheckKey(context.Background(), services.CheckKeyInput{KeyActionInput: services.KeyActionInput{Identifier: "k"}})
 	require.Error(t, err, "Check is a KMIP operation only")
+}
+
+func TestKMSSDKEncryptDecrypt(t *testing.T) {
+	var got []string
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.RequestURI())
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		if strings.HasSuffix(r.URL.Path, "/encrypt") {
+			_, _ = w.Write([]byte(`{"ciphertext":"Yw==","iv":"aXY=","tag":"dGFn","mode":"GCM"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"plaintext":"aGk="}`))
+	}))
+	defer server.Close()
+	c := NewHttpKMSClient(server.Client(), server.URL)
+	cbc := kmip.ModeCBC
+
+	out, err := c.EncryptMessage(context.Background(), services.EncryptInput{KeyActionInput: services.KeyActionInput{Identifier: "k"},
+		Plaintext: []byte("hi"), AAD: []byte("a"), Parameters: &kmip.CryptographicParameters{BlockCipherMode: &cbc}})
+	require.NoError(t, err)
+	require.Equal(t, &models.EncryptOutput{Ciphertext: []byte("c"), IV: []byte("iv"), Tag: []byte("tag"), Mode: kmip.ModeGCM}, out)
+	plain, err := c.DecryptMessage(context.Background(), services.DecryptInput{KeyActionInput: services.KeyActionInput{Identifier: "k"},
+		Ciphertext: []byte("c"), IV: []byte("iv"), Tag: []byte("tag")})
+	require.NoError(t, err)
+	require.Equal(t, []byte("hi"), plain.Plaintext)
+
+	require.Equal(t, []string{"POST /v1/keys/k/encrypt", "POST /v1/keys/k/decrypt"}, got)
+	require.JSONEq(t, `{"plaintext":"aGk=","aad":"YQ==","mode":"CBC"}`, bodies[0])
+	require.JSONEq(t, `{"ciphertext":"Yw==","iv":"aXY=","tag":"dGFn"}`, bodies[1])
+
+	_, err = c.EncryptMessage(context.Background(), services.EncryptInput{KeyActionInput: services.KeyActionInput{ObjectID: "o"}, Plaintext: []byte("x")})
+	require.ErrorIs(t, err, errs.ErrValidateBadRequest, "REST addresses keys, not objects")
+}
+
+func TestKMSSDKCipherErrors(t *testing.T) {
+	for status, want := range map[int]error{
+		http.StatusBadRequest: errs.ErrCryptographicFailure,
+		http.StatusConflict:   errs.ErrKeyUsageNotAllowed,
+	} {
+		for _, wanted := range []error{want, errs.ErrFeatureNotSupported, errs.ErrBadCryptographicParameters} {
+			if status == http.StatusConflict && wanted != want {
+				continue
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+				_ = json.NewEncoder(w).Encode(map[string]string{"err": wanted.Error()})
+			}))
+			_, err := NewHttpKMSClient(server.Client(), server.URL).DecryptMessage(context.Background(),
+				services.DecryptInput{KeyActionInput: services.KeyActionInput{Identifier: "k"}, Ciphertext: []byte("c")})
+			require.ErrorIs(t, err, wanted)
+			server.Close()
+		}
+	}
 }

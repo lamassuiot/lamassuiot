@@ -852,6 +852,122 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /keys/{id}/encrypt:
+    post:
+      tags:
+        - Cryptographic Operations
+      summary: Encrypt with an AES key
+      description: >-
+        Encrypts a payload of at most 64 KiB with an AES key. AES-GCM is the default: the KMS generates the 96-bit IV and
+        returns it with the 128-bit tag; a caller IV is refused for GCM. ECB and CBC are offered only when the operator
+        turns them on (crypto_policy.allow_ecb, crypto_policy.allow_cbc), and only with keys created with ECB or CBC as
+        their mode (over KMIP); a key is bound to its mode family, so a GCM key never uses ECB or CBC and an ECB/CBC key
+        never uses GCM.
+      operationId: encryptMessage
+      x-authz:
+        namespace: pki
+        schema_name: kms
+        entity_type: kms_key
+        action: encrypt
+      parameters:
+        - $ref: '#/components/parameters/KeyIdentifier'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EncryptBody'
+      responses:
+        '200':
+          description: Payload encrypted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EncryptOutput'
+        '400':
+          description: >-
+            Bad request: invalid input, a payload over 64 KiB, bad cryptographic parameters, or a mode the KMS or the
+            key's crypto engine does not offer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Key not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The key is not an AES key, or its state, usage mask or usage limits do not allow encryption
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /keys/{id}/decrypt:
+    post:
+      tags:
+        - Cryptographic Operations
+      summary: Decrypt with an AES key
+      description: >-
+        Decrypts what the encrypt endpoint returned. A ciphertext, IV, tag or additional data that does not
+        authenticate is answered with 400 "cryptographic failure", whatever the cause. A Deactivated key still decrypts;
+        a Compromised one does not.
+      operationId: decryptMessage
+      x-authz:
+        namespace: pki
+        schema_name: kms
+        entity_type: kms_key
+        action: decrypt
+      parameters:
+        - $ref: '#/components/parameters/KeyIdentifier'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecryptBody'
+      responses:
+        '200':
+          description: Payload decrypted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecryptOutput'
+        '400':
+          description: >-
+            Bad request: invalid input, a payload over 64 KiB, bad cryptographic parameters, a mode not offered, or a
+            cryptographic failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Key not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The key is not an AES key, or its state, usage mask or usage limits do not allow decryption
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /keys/{id}/verify:
     post:
       tags:
@@ -926,14 +1042,16 @@ components:
         public_key_id:
           type: string
           format: uuid
-          description: Unique Identifier of the public key object of the key. Equal to id when only the public key is stored.
+          description: >-
+            Unique Identifier of the public key object of the key. Equal to id when only the public key is stored.
+            Absent for a symmetric (AES) key, which has no public key.
           example: "0190a6c4-7f3e-7b2a-9c1d-3e5f6a7b8c9e"
         digest:
           type: string
           pattern: '^[0-9a-f]{64}$'
           description: >-
             SHA-256 of the DER SubjectPublicKeyInfo of the public key, in hexadecimal. The same public key is
-            stored once per crypto engine.
+            stored once per crypto engine. Absent for a symmetric (AES) key.
           example: "8787a0128436c18ccf278f6618b566faed694f0884473bc8217f98f7748d3b04"
         name:
           type: string
@@ -959,6 +1077,7 @@ components:
           enum:
             - PrivateKey
             - PublicKey
+            - SymmetricKey
           example: "PrivateKey"
         state:
           type: string
@@ -975,7 +1094,7 @@ components:
           type: integer
           description: >-
             KMIP Cryptographic Usage Mask of the key: 12289 (Sign, Certificate Sign, CRL Sign) for a private key, 2
-            (Verify) for a public key only.
+            (Verify) for a public key only, 12 (Encrypt, Decrypt) for an AES key.
           example: 12289
         algorithm:
           type: string
@@ -985,13 +1104,14 @@ components:
             - RSA
             - ECDSA
             - Ed25519
+            - AES
         size:
           type: integer
           description: Key size in bits
           example: 2048
         public_key:
           type: string
-          description: Base64 encoded public key
+          description: Base64 encoded public key. Absent for a symmetric (AES) key.
           example: "LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0..."
         creation_ts:
           type: string
@@ -1048,15 +1168,16 @@ components:
       properties:
         algorithm:
           type: string
-          description: Cryptographic algorithm to use
+          description: Cryptographic algorithm to use. AES creates a symmetric key for the encrypt and decrypt endpoints.
           example: "RSA"
           enum:
             - RSA
             - ECDSA
             - Ed25519
+            - AES
         size:
           type: integer
-          description: Key size in bits (e.g., 2048, 4096 for RSA; 256, 384, 521 for ECDSA)
+          description: Key size in bits (e.g., 2048, 4096 for RSA; 256, 384, 521 for ECDSA; 128, 192, 256 for AES)
           example: 2048
         engine_id:
           type: string
@@ -1279,6 +1400,90 @@ components:
           enum:
             - RAW
             - DIGEST
+
+    EncryptBody:
+      type: object
+      required:
+        - plaintext
+      properties:
+        plaintext:
+          type: string
+          format: byte
+          maxLength: 87384
+          description: Payload to encrypt, base64 (at most 64 KiB decoded)
+        aad:
+          type: string
+          format: byte
+          description: Additional authenticated data, base64 (GCM only)
+        mode:
+          type: string
+          enum: [GCM, CBC, ECB]
+          description: Block cipher mode. Empty uses the key's default Cryptographic Parameters, then GCM.
+        padding:
+          type: string
+          enum: [None, PKCS5]
+          description: Padding for ECB and CBC. Empty uses the key's default, then None.
+        iv:
+          type: string
+          format: byte
+          description: Caller IV, base64, CBC only (16 bytes). Refused for GCM.
+
+    EncryptOutput:
+      type: object
+      properties:
+        ciphertext:
+          type: string
+          format: byte
+          description: Ciphertext, base64
+        iv:
+          type: string
+          format: byte
+          description: IV the encryption used, base64 (generated by the KMS for GCM; absent for ECB)
+        tag:
+          type: string
+          format: byte
+          description: GCM authentication tag, base64 (128 bits)
+        mode:
+          type: string
+          enum: [GCM, CBC, ECB]
+          description: Block cipher mode used
+
+    DecryptBody:
+      type: object
+      required:
+        - ciphertext
+      properties:
+        ciphertext:
+          type: string
+          format: byte
+          maxLength: 87384
+          description: Ciphertext, base64 (at most 64 KiB decoded)
+        iv:
+          type: string
+          format: byte
+          description: IV returned by the encryption, base64
+        tag:
+          type: string
+          format: byte
+          description: GCM tag returned by the encryption, base64
+        aad:
+          type: string
+          format: byte
+          description: Additional authenticated data given to the encryption, base64
+        mode:
+          type: string
+          enum: [GCM, CBC, ECB]
+        padding:
+          type: string
+          enum: [None, PKCS5]
+
+    DecryptOutput:
+      type: object
+      properties:
+        plaintext:
+          type: string
+          format: byte
+          description: Decrypted payload, base64
 
     MessageSignature:
       type: object

@@ -75,9 +75,10 @@ func (lrt loggingRoundTripper) RoundTrip(req *http.Request) (res *http.Response,
 	// Dumping buffers request and response bodies, so only do it when the
 	// output is actually logged.
 	trace := lrt.logger.Logger.IsLevelEnabled(logrus.TraceLevel)
+	showBody := !gindump.SensitiveBody(req.URL.Path) // no plaintext of the KMS encrypt and decrypt calls
 	var dReq string
 	if trace {
-		dReq = gindump.DumpRequest(req, true, true)
+		dReq = gindump.DumpRequest(req, true, showBody)
 	}
 	// Send the request, get the response (or the error)
 	res, err = lrt.transport.RoundTrip(req)
@@ -87,7 +88,7 @@ func (lrt loggingRoundTripper) RoundTrip(req *http.Request) (res *http.Response,
 		log := lrt.logger.WithField("response", fmt.Sprintf("%s %d: %s", req.Method, res.StatusCode, time.Since(start)))
 		log.Debug(req.URL.String())
 		if trace {
-			log.Tracef("%s\n%s", dReq, gindump.DumpResponse(res, true, true))
+			log.Tracef("%s\n%s", dReq, gindump.DumpResponse(res, true, showBody))
 		}
 	}
 

@@ -84,6 +84,19 @@ func readObject(ctx context.Context, q querier, id string, forUpdate bool) (*mod
 		return nil, err
 	}
 
+	var params sql.NullString
+	err = q.QueryRowContext(ctx, `SELECT attribute_value::text FROM object_attributes
+		WHERE object_id = $1 AND attribute_name = $2 AND attribute_index = 0`, o.ID, attributeCryptographicParameters).Scan(&params)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if params.Valid {
+		o.CryptographicParameters = &kmip.CryptographicParameters{}
+		if err := json.Unmarshal([]byte(params.String), o.CryptographicParameters); err != nil {
+			return nil, fmt.Errorf("cryptographic parameters of %s: %w", o.ID, err)
+		}
+	}
+
 	attrs, err := q.QueryContext(ctx, `SELECT attribute_name, COALESCE(attribute_value->>'value', attribute_value #>> '{}')
 		FROM object_attributes WHERE object_id = $1 AND attribute_name IN ($2, $3) ORDER BY attribute_name, attribute_index`,
 		o.ID, attributeAlternativeName, attributeObjectGroup)

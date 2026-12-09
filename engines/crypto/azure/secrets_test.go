@@ -7,6 +7,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	lazure "github.com/lamassuiot/lamassuiot/v4/shared/azure"
 	"github.com/sirupsen/logrus"
@@ -73,7 +74,7 @@ func TestAzureKeyVaultSecretsCryptoEngine(t *testing.T) {
 	}
 
 	// The same engine, through the Backend contract it implements natively (N1).
-	for _, bt := range append(cryptoengines.SharedBackendTests(), cryptoengines.SharedNativeBackendTests()...) {
+	for _, bt := range append(append(cryptoengines.SharedBackendTests(), cryptoengines.SharedNativeBackendTests()...), cryptoengines.SharedSymmetricBackendTests(kmip.ModeCBC, kmip.ModeECB)...) {
 		table = append(table, struct {
 			name     string
 			function func(t *testing.T, engine cryptoengines.CryptoEngine)

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
@@ -35,6 +36,10 @@ type KMSKeysRepo interface {
 	// fails with errs.ErrKeyNameExists for a taken name and errs.ErrKeyAlreadyExists when the engine already holds the
 	// public key.
 	Insert(ctx context.Context, key *models.Key) (*models.Key, error)
+	// InsertKey stores a key as in.ObjectType says: a SymmetricKey as one object (no public key, no digest), a PrivateKey as
+	// a pair as Insert does. The state is Active when in.ActivationDate is set and not after in.Key.CreationTS, else
+	// PreActive. Insert is InsertKey with REST defaults: Active at creation, the C2 masks.
+	InsertKey(ctx context.Context, in KeyCreation) (*models.Key, error)
 	// CompletePair adds the private object of a public-only key (RFC-008 §7): the row becomes the pair, under the
 	// private object's id; name, aliases, tags and metadata move to it (the name only when the public-only key had one;
 	// otherwise private.Name).
@@ -53,6 +58,20 @@ type KMSKeysRepo interface {
 	UpdateState(ctx context.Context, changes []StateChange, opts UpdateStateOptions, fn func() error) error
 	// ConsumeUsage locks the object's row, passes the object to consume and writes the usage limits it returns.
 	ConsumeUsage(ctx context.Context, id string, consume func(*models.ManagedObject) (*kmip.UsageLimits, error)) error
+}
+
+// KeyCreation is everything InsertKey writes for a new key (C4).
+type KeyCreation struct {
+	// Key carries ID, PublicKeyID, EngineID, EngineKeyID, Name, Algorithm, Size, PublicKey and Digest (empty for AES),
+	// Aliases, Tags, Metadata and CreationTS (zero: now).
+	Key             *models.Key
+	ObjectType      kmip.ObjectType // SymmetricKey, or PrivateKey for a pair
+	ActivationDate  *time.Time      // the object is Active iff set and not after CreationTS
+	UsageMask       int             // of the symmetric key, or of the private object of a pair
+	PublicUsageMask int             // pairs only
+	PublicName      string          // pairs only: the Name of the public object, empty for none
+	UsageLimits     *kmip.UsageLimits
+	Parameters      *kmip.CryptographicParameters // symmetric keys only: their default Cryptographic Parameters
 }
 
 // StateChange is the new lifecycle values of one object (state, dates, revocation reason, usage mask) and the state it

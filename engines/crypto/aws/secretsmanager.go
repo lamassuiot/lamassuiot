@@ -77,7 +77,7 @@ func NewAWSSecretManagerEngine(logger *logrus.Entry, awsConf aws.Config, metadat
 			},
 		},
 	}
-	engine.Backend = softkeys.New(&smStore{cli: smCli}, cryptoengines.SigningCapabilities(engine.config), lAWSSM)
+	engine.Backend = softkeys.New(&smStore{cli: smCli}, softkeys.EngineCapabilities(engine.config), lAWSSM)
 	return engine, nil
 }
 

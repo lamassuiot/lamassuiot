@@ -16,6 +16,7 @@ import (
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip/cryptopolicy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -79,11 +80,13 @@ func AssembleKMSService(conf config.KMSConfig) (*services.KMSService, error) {
 	}
 
 	warnDeprecatedMigrateKeysFormat(lSvc, conf.CryptoEngineConfig)
+	warnCryptoPolicy(lSvc, conf.CryptoPolicy)
 
 	svc, err := lservices.NewKMSService(lservices.KMSServiceBuilder{
 		Logger:        lSvc,
 		KMSStorage:    kmsStorage,
 		CryptoEngines: engines,
+		Policy:        cryptopolicy.Policy{AllowECB: conf.CryptoPolicy.AllowECB, AllowCBC: conf.CryptoPolicy.AllowCBC},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("could not create KMS service: %v", err)
@@ -166,4 +169,14 @@ func warnDeprecatedMigrateKeysFormat(logger *log.Entry, conf config.CryptoEngine
 	}
 	logger.Warn("crypto_engines.migrate_keys_format is deprecated and ignored: keys are no longer renamed to their digest. Remove the option from the configuration")
 	return true
+}
+
+// warnCryptoPolicy logs each AES compatibility mode the operator turned on (C4 D3): they are weaker than GCM.
+func warnCryptoPolicy(logger *log.Entry, policy config.CryptoPolicy) {
+	if policy.AllowECB {
+		logger.Warn("crypto_policy.allow_ecb is on: AES-ECB is offered (no IV, leaks equal blocks) for keys created with ECB as their mode; use it only for clients that cannot use GCM")
+	}
+	if policy.AllowCBC {
+		logger.Warn("crypto_policy.allow_cbc is on: AES-CBC is offered (no integrity) for keys created with ECB or CBC as their mode; use it only for clients that cannot use GCM")
+	}
 }

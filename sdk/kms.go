@@ -9,6 +9,7 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -191,6 +192,67 @@ func (cli *httpKMSClient) SignMessage(ctx context.Context, input services.SignMe
 	}
 
 	return response, nil
+}
+
+// cipherErrors are what the encrypt and decrypt endpoints answer besides the lifecycle errors (409).
+var cipherErrors = map[int][]error{
+	400: {errs.ErrValidateBadRequest, errs.ErrBadCryptographicParameters, errs.ErrFeatureNotSupported, errs.ErrCryptographicFailure},
+	404: {errs.ErrKeyNotFound},
+	409: lifecycleErrors,
+}
+
+// restCipherFields are the mode and padding of a REST cipher body: KMIP names, empty when not given. REST takes
+// nothing else of the Cryptographic Parameters.
+func restCipherFields(p *kmip.CryptographicParameters) (mode, padding string, err error) {
+	if p == nil {
+		return "", "", nil
+	}
+	if p.BlockCipherMode != nil {
+		mode = p.BlockCipherMode.String()
+	}
+	if p.PaddingMethod != nil {
+		padding = p.PaddingMethod.String()
+	}
+	if p.HashingAlgorithm != nil || p.DigitalSignatureAlgorithm != nil || p.CryptographicAlgorithm != nil ||
+		p.RandomIV != nil || p.IVLength != nil || p.TagLength != nil || len(p.Other) > 0 {
+		return "", "", fmt.Errorf("%w: REST takes the block cipher mode and the padding only", errs.ErrValidateBadRequest)
+	}
+	return mode, padding, nil
+}
+
+func restKey(in services.KeyActionInput) (string, error) {
+	if in.Identifier == "" || in.ObjectID != "" {
+		return "", fmt.Errorf("%w: REST addresses a key by its identifier", errs.ErrValidateBadRequest)
+	}
+	return in.Identifier, nil
+}
+
+func (cli *httpKMSClient) EncryptMessage(ctx context.Context, input services.EncryptInput) (*models.EncryptOutput, error) {
+	id, err := restKey(input.KeyActionInput)
+	if err != nil {
+		return nil, err
+	}
+	mode, padding, err := restCipherFields(input.Parameters)
+	if err != nil {
+		return nil, err
+	}
+	return cli.post[*models.EncryptOutput](ctx, "/v1/keys/"+url.PathEscape(id)+"/encrypt", resources.EncryptBody{
+		Plaintext: input.Plaintext, AAD: input.AAD, Mode: mode, Padding: padding, IV: input.IV,
+	}, cipherErrors)
+}
+
+func (cli *httpKMSClient) DecryptMessage(ctx context.Context, input services.DecryptInput) (*models.DecryptOutput, error) {
+	id, err := restKey(input.KeyActionInput)
+	if err != nil {
+		return nil, err
+	}
+	mode, padding, err := restCipherFields(input.Parameters)
+	if err != nil {
+		return nil, err
+	}
+	return cli.post[*models.DecryptOutput](ctx, "/v1/keys/"+url.PathEscape(id)+"/decrypt", resources.DecryptBody{
+		Ciphertext: input.Ciphertext, IV: input.IV, Tag: input.Tag, AAD: input.AAD, Mode: mode, Padding: padding,
+	}, cipherErrors)
 }
 
 func (cli *httpKMSClient) VerifySignature(ctx context.Context, input services.VerifySignInput) (*models.MessageValidation, error) {

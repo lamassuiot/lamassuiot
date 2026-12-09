@@ -21,6 +21,9 @@ var reasons = []struct {
 	{errs.ErrKeyUsageLimitExceeded, kmip.ReasonUsageLimitExceeded},
 	// A CA still needs the key: server policy refuses the operation.
 	{errs.ErrKeyInUse, kmip.ReasonPermissionDenied},
+	{errs.ErrBadCryptographicParameters, kmip.ReasonBadCryptographicParameters},
+	{errs.ErrFeatureNotSupported, kmip.ReasonFeatureNotSupported},
+	{errs.ErrCryptographicFailure, kmip.ReasonCryptographicFailure},
 }
 
 // resultError turns a KMS error into a *kmip.ResultError with the error's text as message. An error the table does not

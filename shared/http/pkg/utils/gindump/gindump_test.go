@@ -73,3 +73,23 @@ func TestBodyWriterUnwrapReachesNetHTTP(t *testing.T) {
 		t.Fatal(strings.TrimSpace("handler did not run"))
 	}
 }
+
+// The bodies of the KMS encrypt and decrypt endpoints carry plaintext: the trace dump leaves them out (final review,
+// finding 3).
+func TestDumpHidesCipherBodies(t *testing.T) {
+	for _, path := range []string{"/v1/keys/k/encrypt", "/v1/keys/k/decrypt"} {
+		var dump string
+		r := newDumpEngine(&dump)
+		r.POST("/v1/keys/:id/:op", func(c *gin.Context) {
+			c.JSON(http.StatusOK, gin.H{"plaintext": "response-secret"})
+		})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"plaintext":"request-secret"}`)))
+		assert.Contains(t, w.Body.String(), "response-secret")
+		assert.Contains(t, dump, "Request-Header", "the headers are still dumped")
+		assert.NotContains(t, dump, "request-secret")
+		assert.NotContains(t, dump, "response-secret")
+	}
+	assert.True(t, SensitiveBody("/api/kms/v1/keys/x/encrypt"))
+	assert.False(t, SensitiveBody("/v1/keys/x/sign"))
+}

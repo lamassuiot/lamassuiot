@@ -12,7 +12,7 @@ import (
 
 func TestEveryRuleNameIsATag(t *testing.T) {
 	rules := attrs.Supported()
-	require.Len(t, rules, 24)
+	require.Len(t, rules, 25)
 	seen := map[string]bool{}
 	for _, r := range rules {
 		_, ok := ttlv.TagByName(r.Name)
@@ -43,6 +43,15 @@ func TestMultiInstance(t *testing.T) {
 		assert.True(t, r.Multi, name)
 	}
 	r, _ := attrs.Lookup("State")
+	assert.False(t, r.Multi)
+}
+
+// The key's default Cryptographic Parameters (§4.13): set by the client on Create, read-only in C4, one instance.
+func TestAttrsCryptographicParameters(t *testing.T) {
+	r, ok := attrs.Lookup("CryptographicParameters")
+	require.True(t, ok)
+	assert.Equal(t, attrs.SetByServerOrClient, r.SetBy)
+	assert.False(t, r.ClientModifiable)
 	assert.False(t, r.Multi)
 }
 

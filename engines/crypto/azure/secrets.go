@@ -79,7 +79,7 @@ func NewAzureKeyVaultSecretsEngine(logger *logrus.Entry, vaultURL string, creden
 			},
 		},
 	}
-	engine.Backend = softkeys.New(newKVSecretsStore(client, lAzureSM), cryptoengines.SigningCapabilities(engine.config), lAzureSM)
+	engine.Backend = softkeys.New(newKVSecretsStore(client, lAzureSM), softkeys.EngineCapabilities(engine.config), lAzureSM)
 	return engine, nil
 }
 

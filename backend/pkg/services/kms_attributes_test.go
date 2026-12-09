@@ -38,7 +38,7 @@ func TestGetKeyAttributesAll(t *testing.T) {
 	got, err := svc.GetKeyAttributes(ctx, services.GetKeyAttributesInput{KeyActionInput: byKey(key.ID)})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"UniqueIdentifier", "ObjectType", "CryptographicAlgorithm", "CryptographicLength",
-		"CryptographicUsageMask", "State", "Name", "Link", "InitialDate", "DeactivationDate", "LastChangeDate",
+		"CryptographicUsageMask", "State", "Name", "Link", "InitialDate", "ActivationDate", "DeactivationDate", "LastChangeDate",
 		"RevocationReason", "Sensitive", "AlwaysSensitive", "Extractable", "NeverExtractable"}, names(got.Attributes))
 	byName := map[string]any{}
 	for _, a := range got.Attributes {

@@ -39,6 +39,10 @@ type KMSService interface {
 
 	SignMessage(ctx context.Context, input SignMessageInput) (*models.MessageSignature, error)
 	VerifySignature(ctx context.Context, input VerifySignInput) (*models.MessageValidation, error)
+	// EncryptMessage and DecryptMessage use an AES key (C4): GCM by default, ECB and CBC only when the crypto policy
+	// allows them. A decryption that does not authenticate fails with errs.ErrCryptographicFailure, whatever the cause.
+	EncryptMessage(ctx context.Context, input EncryptInput) (*models.EncryptOutput, error)
+	DecryptMessage(ctx context.Context, input DecryptInput) (*models.DecryptOutput, error)
 }
 
 // Identifier is the key's id, a PKCS#11 URI (pkcs11:token-id=<engine>;id=<id>;type=<type>, or with the engine name
@@ -60,29 +64,70 @@ type GetKeysByPublicKeyInput struct {
 	EngineID  string
 }
 
+// CreateKeyInput creates a key: AES gives a symmetric key, RSA, ECDSA and EC (stored as ECDSA) a key pair. The fields
+// after Metadata carry what KMIP Create and Create Key Pair may set (C4); REST leaves them empty.
 type CreateKeyInput struct {
 	Algorithm string `validate:"required"`
 	Size      int    `validate:"required"`
 	EngineID  string
-	Name      string `validate:"required"`
-	Tags      []string
-	Metadata  map[string]any
+	// Name of the key; empty for a KMIP object without Name (REST requires one: its controller checks it).
+	Name     string
+	Tags     []string
+	Metadata map[string]any
+
+	// UsageMask of the symmetric key or of the private object (nil: Encrypt|Decrypt for AES, Sign|CertificateSign|CRLSign
+	// for a pair); PublicUsageMask of the public object (nil: Verify). A bit the object type cannot use is refused.
+	UsageMask       *kmip.UsageMask
+	PublicUsageMask *kmip.UsageMask
+	// PublicName names the public object of a pair, under the same uniqueness rule as Name.
+	PublicName string
+	// ActivationDate activates the key when it is not in the future. Without it the key starts Active (REST), unless
+	// PreActive is set (KMIP Create without Activation Date, §6.1.8).
+	ActivationDate *time.Time
+	PreActive      bool
+	UsageLimits    *kmip.UsageLimits
+	// Parameters is the default Cryptographic Parameters of a symmetric key, checked against the crypto policy.
+	Parameters *kmip.CryptographicParameters
 }
 
-// Identifier: see GetKeyInput.
+// SignMessageInput addresses the key with exactly one of Identifier (REST: see GetKeyInput) and ObjectID (KMIP: the
+// Unique Identifier of the private object).
 type SignMessageInput struct {
-	Identifier  string                 `validate:"required"`
+	Identifier  string
+	ObjectID    string
 	Algorithm   string                 `validate:"required"`
 	Message     []byte                 `validate:"required"`
 	MessageType models.SignMessageType `validate:"required"`
 }
 
+// VerifySignInput addresses the key with exactly one of Identifier (REST) and ObjectID (KMIP: the public object).
 type VerifySignInput struct {
-	Identifier  string                 `validate:"required"`
+	Identifier  string
+	ObjectID    string
 	Algorithm   string                 `validate:"required"`
 	Signature   []byte                 `validate:"required"`
 	Message     []byte                 `validate:"required"`
 	MessageType models.SignMessageType `validate:"required"`
+}
+
+// EncryptInput encrypts Plaintext with an AES key. Parameters (nil: none) override the key's stored Cryptographic
+// Parameters field by field. IV is the caller's IV, CBC only; AAD is GCM only.
+type EncryptInput struct {
+	KeyActionInput
+	Parameters *kmip.CryptographicParameters
+	IV         []byte
+	Plaintext  []byte
+	AAD        []byte
+}
+
+// DecryptInput decrypts what EncryptMessage returned: Ciphertext, IV and Tag as it gave them.
+type DecryptInput struct {
+	KeyActionInput
+	Parameters *kmip.CryptographicParameters
+	Ciphertext []byte
+	IV         []byte
+	Tag        []byte
+	AAD        []byte
 }
 
 type ImportKeyInput struct {

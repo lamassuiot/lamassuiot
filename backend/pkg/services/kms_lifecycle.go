@@ -64,7 +64,8 @@ func lifecycleError(err error) error {
 
 // kmsErrors are the errors whose text the caller may see: they name keys and states, never engines or databases.
 var kmsErrors = []error{errs.ErrKeyNotFound, errs.ErrValidateBadRequest, errs.ErrKeyInUse, errs.ErrKeyStateChanged,
-	errs.ErrKeyWrongState, errs.ErrKeyDestroyed, errs.ErrKeyUsageNotAllowed, errs.ErrKeyUsageLimitExceeded}
+	errs.ErrKeyWrongState, errs.ErrKeyDestroyed, errs.ErrKeyUsageNotAllowed, errs.ErrKeyUsageLimitExceeded,
+	errs.ErrBadCryptographicParameters, errs.ErrFeatureNotSupported, errs.ErrCryptographicFailure}
 
 // internalError logs err and returns message alone, unless err is one of kmsErrors: the text of storage and engine
 // errors can carry hosts, URLs or ARNs (as in ImportKey).
@@ -121,10 +122,14 @@ func (svc *KMSServiceBackend) rowOf(ctx context.Context, objects []*models.Manag
 	return key, nil
 }
 
-// objectRef is the reference the engine of a stored private object knows it by.
+// objectRef is the reference the engine of a stored private or symmetric object knows it by.
 func objectRef(o *models.ManagedObject) cryptoengines.KeyRef {
 	alg, _ := kmipAlgorithm(o.Algorithm)
-	return cryptoengines.KeyRef{ID: o.ID, EngineKeyID: o.EngineKeyID, ObjectType: kmip.PrivateKey, Algorithm: alg, Length: o.Length}
+	objectType := kmip.PrivateKey
+	if o.ObjectType == kmip.SymmetricKey.String() {
+		objectType = kmip.SymmetricKey
+	}
+	return cryptoengines.KeyRef{ID: o.ID, EngineKeyID: o.EngineKeyID, ObjectType: objectType, Algorithm: alg, Length: o.Length}
 }
 
 // applyEvent runs ev on every target object and writes the result in one transaction.
@@ -149,7 +154,8 @@ func (svc *KMSServiceBackend) applyEvent(ctx context.Context, in services.KeyAct
 			return nil, lifecycleError(err)
 		}
 		changes = append(changes, storage.StateChange{Object: withLifecycle(o, next), From: o.State})
-		if ev.Kind == lifecycle.EventDestroy && o.ObjectType == kmip.PrivateKey.String() && o.EngineID != "" {
+		holdsMaterial := o.ObjectType == kmip.PrivateKey.String() || o.ObjectType == kmip.SymmetricKey.String()
+		if ev.Kind == lifecycle.EventDestroy && holdsMaterial && o.EngineID != "" {
 			backend, ok := svc.backends[o.EngineID]
 			if !ok {
 				return nil, fmt.Errorf("engine with id %s not found", o.EngineID)

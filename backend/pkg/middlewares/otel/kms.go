@@ -105,6 +105,21 @@ func (mw KMSOTelTracer) SignMessage(ctx context.Context, input services.SignMess
 	return mw.next.SignMessage(ctx, input)
 }
 
+// EncryptMessage and DecryptMessage spans carry no attribute with data.
+func (mw KMSOTelTracer) EncryptMessage(ctx context.Context, input services.EncryptInput) (*models.EncryptOutput, error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.EncryptMessage(ctx, input)
+}
+
+func (mw KMSOTelTracer) DecryptMessage(ctx context.Context, input services.DecryptInput) (*models.DecryptOutput, error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.DecryptMessage(ctx, input)
+}
+
 func (mw KMSOTelTracer) VerifySignature(ctx context.Context, input services.VerifySignInput) (output *models.MessageValidation, err error) {
 	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
 	defer span.End()

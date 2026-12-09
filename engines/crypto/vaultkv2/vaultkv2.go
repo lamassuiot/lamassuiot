@@ -113,7 +113,7 @@ func NewVaultKV2Engine(logger *logrus.Entry, conf config.CryptoEngineConfigAdapt
 		kvv2Client:       kv2,
 	}
 	store := &kvStore{kv: kv2, mountPath: conf.Config.MountPath}
-	engine.Backend = softkeys.New(store, cryptoengines.SigningCapabilities(engine.GetEngineConfig()), lVault)
+	engine.Backend = softkeys.New(store, softkeys.EngineCapabilities(engine.GetEngineConfig()), lVault)
 	return engine, nil
 }
 

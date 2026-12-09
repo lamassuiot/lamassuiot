@@ -29,6 +29,8 @@ const (
 
 	attributeAlternativeName = "Alternative Name"
 	attributeObjectGroup     = "Object Group"
+	// attributeCryptographicParameters is the default Cryptographic Parameters of a symmetric key (C4 D23), index 0.
+	attributeCryptographicParameters = "Cryptographic Parameters"
 
 	usageMaskPrivate = int(kmip.UsageSign | kmip.UsageCertificateSign | kmip.UsageCRLSign)
 	usageMaskPublic  = int(kmip.UsageVerify)
@@ -168,19 +170,53 @@ func nullString(s string) any {
 	return s
 }
 
-func insertObject(ctx context.Context, tx *sql.Tx, id, objectType string, engineID, engineKeyID, name any, mask int,
-	extractable, neverExtractable bool, key *models.Key, metadata map[string]any) error {
+// objectRow is one managed_objects row to insert.
+type objectRow struct {
+	id, objectType                string
+	engineID, engineKeyID, name   any // NULL when nil
+	digest                        any
+	state                         string
+	mask                          int
+	sensitive, alwaysSensitive    bool
+	extractable, neverExtractable bool
+	activation                    *time.Time
+	limits                        *kmip.UsageLimits
+}
+
+func insertObject(ctx context.Context, tx *sql.Tx, r objectRow, key *models.Key, metadata map[string]any) error {
 	meta, err := json.Marshal(metadata)
 	if err != nil {
 		return err
 	}
+	var limits any
+	if r.limits != nil {
+		b, err := json.Marshal(r.limits)
+		if err != nil {
+			return err
+		}
+		limits = string(b)
+	}
+	var activation any
+	if r.activation != nil {
+		activation = *r.activation
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO managed_objects (id, object_type, engine_id, engine_key_id, state,
 		cryptographic_algorithm, cryptographic_length, cryptographic_usage_mask, name, digest, sensitive, extractable,
-		never_extractable, always_sensitive, initial_date, activation_date, last_change_date, original_creation_date, metadata)
-		VALUES ($1, $2, $3, $4, 'Active', $5, $6, $7, $8, $9, false, $10, $11, false, $12, $12, $12, $12, $13::jsonb)`,
-		id, objectType, engineID, engineKeyID, key.Algorithm, key.Size, mask, name, key.Digest, extractable, neverExtractable,
-		key.CreationTS, string(meta))
+		never_extractable, always_sensitive, initial_date, activation_date, last_change_date, original_creation_date, metadata,
+		usage_limits)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $15, $15, $17::jsonb, $18::jsonb)`,
+		r.id, r.objectType, r.engineID, r.engineKeyID, r.state, key.Algorithm, key.Size, r.mask, r.name, r.digest,
+		r.sensitive, r.extractable, r.neverExtractable, r.alwaysSensitive, key.CreationTS, activation, string(meta), limits)
 	return err
+}
+
+// initialState is Active when the activation date is set and not after creation, else PreActive (C4 D8). A date in the
+// future makes the object Active once it passes (lifecycle.Effective).
+func initialState(activation *time.Time, created time.Time) string {
+	if activation != nil && !activation.After(created) {
+		return kmip.StateActive.String()
+	}
+	return kmip.StatePreActive.String()
 }
 
 func insertAttribute(ctx context.Context, tx *sql.Tx, objectID, name string, index int, value any) error {
@@ -213,6 +249,51 @@ func writeAttributes(ctx context.Context, tx *sql.Tx, objectID string, aliases, 
 }
 
 func (db *PostgresKMSStore) Insert(ctx context.Context, key *models.Key) (*models.Key, error) {
+	if key.CreationTS.IsZero() {
+		key.CreationTS = time.Now()
+	}
+	created := key.CreationTS
+	return db.InsertKey(ctx, storage.KeyCreation{Key: key, ObjectType: kmip.PrivateKey, ActivationDate: &created,
+		UsageMask: usageMaskPrivate, PublicUsageMask: usageMaskPublic})
+}
+
+func (db *PostgresKMSStore) InsertKey(ctx context.Context, in storage.KeyCreation) (*models.Key, error) {
+	key := in.Key
+	if key.CreationTS.IsZero() {
+		key.CreationTS = time.Now()
+	}
+	if key.ID == "" {
+		key.ID = uuid.NewString()
+	}
+	key.ID = strings.ToLower(key.ID)
+	metadata := key.Metadata
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	state := initialState(in.ActivationDate, key.CreationTS)
+
+	if in.ObjectType == kmip.SymmetricKey {
+		key.PublicKeyID, key.PublicKey, key.Digest, key.HasPrivateKey = "", "", "", false
+		err := db.writeTx(ctx, func(tx *sql.Tx) error {
+			if err := insertObject(ctx, tx, objectRow{id: key.ID, objectType: kmip.SymmetricKey.String(),
+				engineID: nullString(key.EngineID), engineKeyID: nullString(key.EngineKeyID), name: nullString(key.Name),
+				state: state, mask: in.UsageMask, sensitive: true, alwaysSensitive: true, neverExtractable: true,
+				activation: in.ActivationDate, limits: in.UsageLimits}, key, metadata); err != nil {
+				return err
+			}
+			if in.Parameters != nil {
+				if err := insertAttribute(ctx, tx, key.ID, attributeCryptographicParameters, 0, in.Parameters); err != nil {
+					return err
+				}
+			}
+			return writeAttributes(ctx, tx, key.ID, key.Aliases, key.Tags)
+		})
+		if err != nil {
+			return nil, kmsWriteError(err)
+		}
+		return db.reread(ctx, key.ID)
+	}
+
 	if key.Digest == "" {
 		digest, err := chelpers.StoredPublicKeyDigest(key.PublicKey)
 		if err != nil {
@@ -220,35 +301,36 @@ func (db *PostgresKMSStore) Insert(ctx context.Context, key *models.Key) (*model
 		}
 		key.Digest = digest
 	}
-	if key.ID == "" {
-		key.ID = uuid.NewString()
-	}
-	key.ID = strings.ToLower(key.ID)
 	if !key.HasPrivateKey {
 		key.PublicKeyID = key.ID
 	} else if key.PublicKeyID == "" {
 		key.PublicKeyID = uuid.NewString()
 	}
-	metadata := key.Metadata
-	if metadata == nil {
-		metadata = map[string]any{}
-	}
+	key.PublicKeyID = strings.ToLower(key.PublicKeyID)
 
 	err := db.writeTx(ctx, func(tx *sql.Tx) error {
+		public := objectRow{id: key.PublicKeyID, objectType: kmip.PublicKey.String(), name: nullString(in.PublicName),
+			digest: nullString(key.Digest), state: state, mask: in.PublicUsageMask, extractable: true,
+			activation: in.ActivationDate}
 		if key.HasPrivateKey {
-			if err := insertObject(ctx, tx, key.ID, "PrivateKey", nullString(key.EngineID), nullString(key.EngineKeyID),
-				nullString(key.Name), usageMaskPrivate, false, true, key, metadata); err != nil {
+			if err := insertObject(ctx, tx, objectRow{id: key.ID, objectType: kmip.PrivateKey.String(),
+				engineID: nullString(key.EngineID), engineKeyID: nullString(key.EngineKeyID), name: nullString(key.Name),
+				digest: nullString(key.Digest), state: state, mask: in.UsageMask, neverExtractable: true,
+				activation: in.ActivationDate, limits: in.UsageLimits}, key, metadata); err != nil {
 				return err
 			}
-			if err := insertObject(ctx, tx, key.PublicKeyID, "PublicKey", nil, nil, nil, usageMaskPublic, true, false, key, map[string]any{}); err != nil {
+			if err := insertObject(ctx, tx, public, key, map[string]any{}); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO object_links (object_id, link_type, linked_object_id)
 				VALUES ($1, 'PublicKeyLink', $2), ($2, 'PrivateKeyLink', $1)`, key.ID, key.PublicKeyID); err != nil {
 				return err
 			}
-		} else if err := insertObject(ctx, tx, key.ID, "PublicKey", nil, nil, nullString(key.Name), usageMaskPublic, true, false, key, metadata); err != nil {
-			return err
+		} else {
+			public.name = nullString(key.Name)
+			if err := insertObject(ctx, tx, public, key, metadata); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO public_keys (object_id, key_format_type, key_value) VALUES ($1, 'X_509', $2)`,
 			key.PublicKeyID, key.PublicKey); err != nil {
@@ -303,8 +385,11 @@ func (db *PostgresKMSStore) CompletePair(ctx context.Context, publicKeyID string
 		if material.CreationTS.IsZero() {
 			material.CreationTS = time.Now()
 		}
-		if err := insertObject(ctx, tx, private.ID, "PrivateKey", nullString(private.EngineID), nullString(private.EngineKeyID),
-			nil, usageMaskPrivate, false, true, &material, meta); err != nil {
+		created := material.CreationTS
+		if err := insertObject(ctx, tx, objectRow{id: private.ID, objectType: kmip.PrivateKey.String(),
+			engineID: nullString(private.EngineID), engineKeyID: nullString(private.EngineKeyID),
+			digest: nullString(material.Digest), state: kmip.StateActive.String(), mask: usageMaskPrivate,
+			neverExtractable: true, activation: &created}, &material, meta); err != nil {
 			return err
 		}
 		// the name moves to the private object: free it on the public one first, as names are unique

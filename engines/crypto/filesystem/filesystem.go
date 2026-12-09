@@ -84,7 +84,7 @@ func NewFilesystemPEMEngine(logger *logrus.Entry, conf config.CryptoEngineConfig
 			},
 		},
 	}
-	engine.Backend = softkeys.New(store, cryptoengines.SigningCapabilities(engine.config), lGo)
+	engine.Backend = softkeys.New(store, softkeys.EngineCapabilities(engine.config), lGo)
 	return engine, nil
 }
 

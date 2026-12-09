@@ -64,6 +64,12 @@ func Needs(pairs []Pair) NeedSet {
 				if usesSHA1(bi) {
 					needs.add("policy:sha1")
 				}
+			case "Create", "CreateKeyPair":
+				walk(bi.Child(ttlv.TagRequestPayload), func(n *ttlv.Node) {
+					if n.Tag == ttlv.TagVendorIdentification {
+						needs.add("attr:vendor") // a vendor attribute set on create: attribute operations, C6
+					}
+				})
 			}
 		}
 		walk(p.Request, func(n *ttlv.Node) {
@@ -72,6 +78,8 @@ func Needs(pairs []Pair) NeedSet {
 				needs.add("feature:streaming")
 			case ttlv.TagAttestationCapableIndicator:
 				needs.add("feature:attestation")
+			case ttlv.TagQuantumSafe, ttlv.TagProtectionLevel, ttlv.TagProtectionPeriod:
+				needs.add("attr:QuantumSafe") // a Quantum Safe evaluation of the requested key
 			}
 			if kind, ok := enumNeeds[n.Tag]; ok && n.Type == ttlv.TypeEnumeration {
 				if v, ok := n.Value.(uint32); ok {
@@ -80,6 +88,9 @@ func Needs(pairs []Pair) NeedSet {
 			}
 		})
 		walk(p.Response, func(n *ttlv.Node) {
+			if n.Tag == ttlv.TagExtractable && n.Value == true {
+				needs.add("attr:Extractable") // the server is expected to make the key extractable
+			}
 			if n.Tag == ttlv.TagAsynchronousCorrelationValue {
 				needs.add("feature:async")
 			}

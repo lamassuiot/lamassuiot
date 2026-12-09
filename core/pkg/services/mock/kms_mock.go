@@ -90,6 +90,18 @@ func (m *MockKMSService) VerifySignature(ctx context.Context, input services.Ver
 	return args.Get(0).(*models.MessageValidation), args.Error(1)
 }
 
+func (m *MockKMSService) EncryptMessage(ctx context.Context, input services.EncryptInput) (*models.EncryptOutput, error) {
+	args := m.Called(ctx, input)
+	out, _ := args.Get(0).(*models.EncryptOutput)
+	return out, args.Error(1)
+}
+
+func (m *MockKMSService) DecryptMessage(ctx context.Context, input services.DecryptInput) (*models.DecryptOutput, error) {
+	args := m.Called(ctx, input)
+	out, _ := args.Get(0).(*models.DecryptOutput)
+	return out, args.Error(1)
+}
+
 func (m *MockKMSService) ActivateKey(ctx context.Context, input services.KeyActionInput) (*models.Key, error) {
 	args := m.Called(ctx, input)
 	key, _ := args.Get(0).(*models.Key)

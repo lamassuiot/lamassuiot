@@ -767,6 +767,9 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 	var key *models.Key
 
 	if input.KeyMetadata.KeyID == "" {
+		if input.KeyMetadata.Type == models.KeyTypeAES {
+			return nil, fmt.Errorf("%w: a CA needs a signing key, not an AES key", errs.ErrValidateBadRequest)
+		}
 		key, err = svc.kmsService.CreateKey(ctx, services.CreateKeyInput{
 			Algorithm: input.KeyMetadata.Type.String(),
 			Size:      input.KeyMetadata.Bits,
@@ -784,6 +787,11 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 		if err != nil {
 			lFunc.Errorf("could not get key for CA %s: %s", input.Subject.CommonName, err)
 			return nil, err
+		}
+		// Only a key pair signs for a CA (C4 D15): a symmetric key, or a key with its public key only, is refused here
+		// rather than when the signer first uses it.
+		if key.ObjectType == kmip.SymmetricKey.String() {
+			return nil, fmt.Errorf("%w: key %s is a symmetric key, a CA needs a signing key", errs.ErrValidateBadRequest, key.ID)
 		}
 	}
 
@@ -2326,6 +2334,11 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 	if !generateMode && !reuseMode {
 		return nil, errs.ErrInvalidKeySpec
 	}
+	// A certificate needs a key pair (C4 D15): an AES key is refused before any key is created.
+	if generateMode && input.KeySpec.Type == models.KeyTypeAES {
+		lFunc.Errorf("a certificate needs a key pair, not an AES key")
+		return nil, errs.ErrInvalidKeySpec // bare: the controller matches it by equality
+	}
 
 	// Resolve the signing CA
 	ca, err := svc.getCACertificateIfExists(ctx, input.CAID)
@@ -2350,6 +2363,10 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 				return nil, errs.ErrKeyNotFound
 			}
 			return nil, err
+		}
+		if key.ObjectType == kmip.SymmetricKey.String() {
+			lFunc.Errorf("key %s is a symmetric key, a certificate needs a key pair", key.ID)
+			return nil, errs.ErrInvalidKeySpec
 		}
 	} else {
 		key, err = svc.kmsService.CreateKey(ctx, services.CreateKeyInput{

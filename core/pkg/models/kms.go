@@ -3,6 +3,7 @@ package models
 import (
 	"encoding/base64"
 	"fmt"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"strings"
 	"time"
 
@@ -28,8 +29,8 @@ type Key struct {
 	// a UUID the KMS assigns, which never changes. PublicKeyID is the id of the public object (equal to ID when the key
 	// has no private object). Digest is the hex SHA-256 of the DER SubjectPublicKeyInfo of the public key.
 	ID          string `json:"id" gorm:"column:id;primaryKey"`
-	PublicKeyID string `json:"public_key_id" gorm:"column:public_key_id"`
-	Digest      string `json:"digest" gorm:"column:digest"`
+	PublicKeyID string `json:"public_key_id,omitempty" gorm:"column:public_key_id"`
+	Digest      string `json:"digest,omitempty" gorm:"column:digest"`
 	EngineID    string `json:"engine_id" gorm:"column:engine_id;serializer:nullstring"`
 	// EngineKeyID is the backend's own reference to the key (the engine's digest name today, the provider's identifier
 	// for a native engine). Internal: no API, event or authz filter carries it.
@@ -43,7 +44,7 @@ type Key struct {
 	CryptographicUsageMask int            `json:"cryptographic_usage_mask"`
 	Algorithm              string         `json:"algorithm"`
 	Size                   int            `json:"size"`
-	PublicKey              string         `json:"public_key"`
+	PublicKey              string         `json:"public_key,omitempty"`
 	CreationTS             time.Time      `json:"creation_ts"`
 	Tags                   []string       `json:"tags" gorm:"serializer:json"`
 	Metadata               map[string]any `json:"metadata" gorm:"serializer:json"`
@@ -86,6 +87,19 @@ func (c *Signature) UnmarshalText(text []byte) error {
 
 type MessageSignature struct {
 	Signature Signature `json:"signature"`
+}
+
+// EncryptOutput is the result of an encryption: the IV the backend generated (GCM, CBC without caller IV) and the GCM
+// tag travel with the ciphertext; the decryption needs them back. Binary fields are base64 in JSON.
+type EncryptOutput struct {
+	Ciphertext []byte               `json:"ciphertext"`
+	IV         []byte               `json:"iv,omitempty"`
+	Tag        []byte               `json:"tag,omitempty"`
+	Mode       kmip.BlockCipherMode `json:"mode"`
+}
+
+type DecryptOutput struct {
+	Plaintext []byte `json:"plaintext"`
 }
 
 type MessageValidation struct {

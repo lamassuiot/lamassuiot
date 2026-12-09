@@ -41,6 +41,9 @@ const (
 	EventCheckKMSKey           EventType = "kms.check"
 	EventSignMessageKMSKey     EventType = "kms.sign"
 	EventVerifySignatureKMSKey EventType = "kms.verify"
+	// Encrypt and Decrypt are audited only: no event-bus event (C4 D17).
+	EventEncryptKMSKey EventType = "kms.encrypt"
+	EventDecryptKMSKey EventType = "kms.decrypt"
 
 	EventCreateIssuanceProfileKey EventType = "profile.issuance.create"
 	EventUpdateIssuanceProfileKey EventType = "profile.issuance.update"

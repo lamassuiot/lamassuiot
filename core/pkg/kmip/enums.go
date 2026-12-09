@@ -30,12 +30,15 @@ const (
 	AES   CryptographicAlgorithm = 0x03
 	RSA   CryptographicAlgorithm = 0x04
 	ECDSA CryptographicAlgorithm = 0x06
+	// EC is accepted in Create Key Pair as the name of an elliptic-curve key; the KMS stores it as ECDSA (C4 D13).
+	EC CryptographicAlgorithm = 0x1A
 )
 
 var algorithmNames = map[CryptographicAlgorithm]string{
 	AES:   "AES",
 	RSA:   "RSA",
 	ECDSA: "ECDSA",
+	EC:    "EC",
 }
 
 // String returns the KMIP CamelCase name, or the hex value when it is not a known one.
@@ -59,6 +62,8 @@ const (
 	OpActivate         Operation = 0x12
 	OpRevoke           Operation = 0x13
 	OpDestroy          Operation = 0x14
+	OpEncrypt          Operation = 0x1F
+	OpDecrypt          Operation = 0x20
 	OpSign             Operation = 0x21
 	OpSignatureVerify  Operation = 0x22
 )
@@ -73,6 +78,8 @@ var operationNames = map[Operation]string{
 	OpActivate:         "Activate",
 	OpRevoke:           "Revoke",
 	OpDestroy:          "Destroy",
+	OpEncrypt:          "Encrypt",
+	OpDecrypt:          "Decrypt",
 	OpSign:             "Sign",
 	OpSignatureVerify:  "SignatureVerify",
 }

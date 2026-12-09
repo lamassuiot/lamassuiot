@@ -25,17 +25,23 @@ func kmipAlgorithm(algorithm string) (kmip.CryptographicAlgorithm, bool) {
 	switch algorithm {
 	case "RSA":
 		return kmip.RSA, true
-	case "ECDSA":
+	case "ECDSA", "EC":
 		return kmip.ECDSA, true
+	case "AES":
+		return kmip.AES, true
 	default:
 		return 0, false
 	}
 }
 
-// keyRef is the reference the engine of a stored private key knows it by.
+// keyRef is the reference the engine of a stored key knows it by: its private object, or its symmetric key.
 func keyRef(key *models.Key) cryptoengines.KeyRef {
 	alg, _ := kmipAlgorithm(key.Algorithm)
-	return cryptoengines.KeyRef{ID: key.ID, EngineKeyID: key.EngineKeyID, ObjectType: kmip.PrivateKey, Algorithm: alg, Length: key.Size}
+	objectType := kmip.PrivateKey
+	if key.ObjectType == kmip.SymmetricKey.String() {
+		objectType = kmip.SymmetricKey
+	}
+	return cryptoengines.KeyRef{ID: key.ID, EngineKeyID: key.EngineKeyID, ObjectType: objectType, Algorithm: alg, Length: key.Size}
 }
 
 // loadSigner loads the private key of key from its engine. A key with the public key only has none.
@@ -72,25 +78,64 @@ func parseStoredPublicKey(stored string) (crypto.PublicKey, error) {
 	return x509.ParsePKIXPublicKey(block.Bytes)
 }
 
-// keyOperation is what SignMessage and VerifySignature share: the addressed key and the parsed algorithm.
+// keyOperation is what SignMessage and VerifySignature share: the addressed key, the object the guard runs on and the
+// parsed algorithm.
 type keyOperation struct {
-	Key   *models.Key
-	Hash  crypto.Hash
-	IsRSA bool
-	IsPSS bool
+	Key      *models.Key
+	ObjectID string
+	Hash     crypto.Hash
+	IsRSA    bool
+	IsPSS    bool
 }
 
-func (svc *KMSServiceBackend) resolveKeyOperation(ctx context.Context, identifier, algorithm, operationName string, input any) (*keyOperation, error) {
+// resolveKeyOperation finds the key of a Sign (want PrivateKey) or Signature Verify (want PublicKey): by identifier
+// (REST: the key, whose private or public object the operation uses) or by object id (KMIP: that object, which must be
+// of the wanted type). A symmetric key never signs nor verifies.
+func (svc *KMSServiceBackend) resolveKeyOperation(ctx context.Context, identifier, objectID string, want kmip.ObjectType,
+	algorithm, operationName string, input any) (*keyOperation, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
 
 	if err := kmsValidator.Struct(input); err != nil {
 		lFunc.Errorf("%s struct validation error: %s", operationName, err)
 		return nil, errs.ErrValidateBadRequest
 	}
+	if (identifier == "") == (objectID == "") {
+		return nil, fmt.Errorf("%w: give either a key identifier or an object id", errs.ErrValidateBadRequest)
+	}
 
-	key, err := svc.GetKey(ctx, services.GetKeyInput{Identifier: identifier})
-	if err != nil {
-		return nil, err
+	var key *models.Key
+	target := objectID
+	if identifier != "" {
+		var err error
+		key, err = svc.GetKey(ctx, services.GetKeyInput{Identifier: identifier})
+		if err != nil {
+			return nil, err
+		}
+		if key.ObjectType == kmip.SymmetricKey.String() {
+			return nil, fmt.Errorf("%w: key %s is a symmetric key", errs.ErrKeyUsageNotAllowed, key.ID)
+		}
+		target = key.ID
+		if want == kmip.PublicKey {
+			target = key.PublicKeyID
+		}
+	} else {
+		found, o, err := svc.kmsStorage.SelectObject(ctx, objectID)
+		if err != nil {
+			return nil, svc.internalError(ctx, err, "could not read key "+objectID)
+		}
+		if !found {
+			return nil, fmt.Errorf("%w: %s", errs.ErrKeyNotFound, objectID)
+		}
+		if o.ObjectType != want.String() {
+			return nil, fmt.Errorf("%w: object %s is a %s, the operation needs a %s", errs.ErrKeyUsageNotAllowed, objectID, o.ObjectType, want)
+		}
+		found, key, err = svc.kmsStorage.SelectExistsByObjectID(ctx, objectID)
+		if err != nil {
+			return nil, svc.internalError(ctx, err, "could not read key "+objectID)
+		}
+		if !found {
+			return nil, fmt.Errorf("%w: %s", errs.ErrKeyNotFound, objectID)
+		}
 	}
 
 	hash, isRSA, isPSS, err := parseAlgorithm(algorithm)
@@ -98,18 +143,18 @@ func (svc *KMSServiceBackend) resolveKeyOperation(ctx context.Context, identifie
 		return nil, err
 	}
 
-	return &keyOperation{Key: key, Hash: hash, IsRSA: isRSA, IsPSS: isPSS}, nil
+	return &keyOperation{Key: key, ObjectID: target, Hash: hash, IsRSA: isRSA, IsPSS: isPSS}, nil
 }
 
 func (svc *KMSServiceBackend) SignMessage(ctx context.Context, input services.SignMessageInput) (*models.MessageSignature, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
 
-	op, err := svc.resolveKeyOperation(ctx, input.Identifier, input.Algorithm, "SignMessage", input)
+	op, err := svc.resolveKeyOperation(ctx, input.Identifier, input.ObjectID, kmip.PrivateKey, input.Algorithm, "SignMessage", input)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := svc.guardSign(ctx, op.Key, len(input.Message)); err != nil {
+	if _, err := svc.guardUse(ctx, op.ObjectID, kmip.OpSign, len(input.Message)); err != nil {
 		return nil, err
 	}
 
@@ -146,12 +191,12 @@ func (svc *KMSServiceBackend) SignMessage(ctx context.Context, input services.Si
 func (svc *KMSServiceBackend) VerifySignature(ctx context.Context, input services.VerifySignInput) (*models.MessageValidation, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
 
-	op, err := svc.resolveKeyOperation(ctx, input.Identifier, input.Algorithm, "VerifySignature", input)
+	op, err := svc.resolveKeyOperation(ctx, input.Identifier, input.ObjectID, kmip.PublicKey, input.Algorithm, "VerifySignature", input)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := svc.guard(ctx, op.Key.PublicKeyID, kmip.OpSignatureVerify); err != nil {
+	if err := svc.guard(ctx, op.ObjectID, kmip.OpSignatureVerify); err != nil {
 		return nil, err
 	}
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	laws "github.com/lamassuiot/lamassuiot/v4/shared/aws"
 	"github.com/sirupsen/logrus"
@@ -80,7 +81,7 @@ func TestAWSSecretsManagerCryptoEngine(t *testing.T) {
 	}
 
 	// The same engine, through the Backend contract it implements natively (N1).
-	for _, bt := range append(cryptoengines.SharedBackendTests(), cryptoengines.SharedNativeBackendTests()...) {
+	for _, bt := range append(append(cryptoengines.SharedBackendTests(), cryptoengines.SharedNativeBackendTests()...), cryptoengines.SharedSymmetricBackendTests(kmip.ModeCBC, kmip.ModeECB)...) {
 		table = append(table, struct {
 			name     string
 			function func(t *testing.T, engine cryptoengines.CryptoEngine)

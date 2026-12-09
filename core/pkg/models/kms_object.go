@@ -19,6 +19,8 @@ type ManagedObject struct {
 
 	RevocationReason *kmip.RevocationReason
 	UsageLimits      *kmip.UsageLimits
+	// CryptographicParameters is the key's default for Encrypt and Decrypt (C4), nil when none was set.
+	CryptographicParameters *kmip.CryptographicParameters
 
 	Links            []kmip.Link
 	AlternativeNames []string

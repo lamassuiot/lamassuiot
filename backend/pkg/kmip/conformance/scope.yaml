@@ -14,6 +14,8 @@
   why: 'Non-goals: algorithms other than AES, RSA, ECDSA and EC (ChaCha20, 3DES, HMAC, DSA…)'
 - code: alg:HMAC_SHA256
   why: 'Non-goals: algorithms other than AES, RSA, ECDSA and EC (ChaCha20, 3DES, HMAC, DSA…)'
+- code: attr:QuantumSafe
+  why: 'C4 (QS-M-2): the Quantum Safe evaluation of a requested key (Protection Level, Protection Period, Quantum Safe) is out of reach; the Quantum Safe profile is far (high-level design)'
 - code: feature:async
   why: 'Non-goals: asynchronous processing (the Asynchronous Indicator is answered synchronously)'
 - code: feature:login

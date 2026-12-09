@@ -131,6 +131,26 @@ type SignMessageBody struct {
 	MessageType models.SignMessageType `json:"message_type"`
 }
 
+// EncryptBody encrypts with an AES key (C4). Binary fields are base64. Mode and Padding take KMIP names (GCM, CBC,
+// ECB; None, PKCS5); empty uses the key's default, then GCM. IV is the caller's IV, CBC only.
+type EncryptBody struct {
+	Plaintext []byte `json:"plaintext"`
+	AAD       []byte `json:"aad,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	Padding   string `json:"padding,omitempty"`
+	IV        []byte `json:"iv,omitempty"`
+}
+
+// DecryptBody decrypts what the encrypt endpoint returned.
+type DecryptBody struct {
+	Ciphertext []byte `json:"ciphertext"`
+	IV         []byte `json:"iv,omitempty"`
+	Tag        []byte `json:"tag,omitempty"`
+	AAD        []byte `json:"aad,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	Padding    string `json:"padding,omitempty"`
+}
+
 // DeactivateKeyBody deactivates a key: Reason is a non-compromise KMIP revocation reason, CessationOfOperation when empty.
 type DeactivateKeyBody struct {
 	Reason  string `json:"reason,omitempty"`

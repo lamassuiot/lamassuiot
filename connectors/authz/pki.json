@@ -285,7 +285,9 @@
       "read",
       "update",
       "delete",
-      "sign"
+      "sign",
+      "encrypt",
+      "decrypt"
     ],
     "global_actions": [
       "create",

@@ -35,27 +35,28 @@ func (svc *KMSServiceBackend) guard(ctx context.Context, objectID string, op kmi
 	return err
 }
 
-// guardSign runs the guard for a Sign by the key's private object, then consumes its usage limits, if it has any,
-// before the engine signs (D6): a limit is never exceeded, and a failed signature does not give the unit back.
-func (svc *KMSServiceBackend) guardSign(ctx context.Context, key *models.Key, messageLen int) error {
-	o, err := svc.guardObject(ctx, key.ID, kmip.OpSign)
+// guardUse runs the guard for op on the object, then consumes its usage limits, if it has any, before the engine runs
+// (C3 D6): a limit is never exceeded, and a failed operation does not give the unit back. Object units consume 1 per
+// operation, Byte units inputLen (the message of a Sign, the plaintext of an Encrypt, the ciphertext of a Decrypt).
+func (svc *KMSServiceBackend) guardUse(ctx context.Context, objectID string, op kmip.Operation, inputLen int) (*models.ManagedObject, error) {
+	o, err := svc.guardObject(ctx, objectID, op)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if o.UsageLimits == nil {
-		return nil
+		return o, nil
 	}
 	err = svc.kmsStorage.ConsumeUsage(ctx, o.ID, func(locked *models.ManagedObject) (*kmip.UsageLimits, error) {
 		lo, err := lifecycleObject(locked)
 		if err != nil {
 			return nil, err
 		}
-		if err := lifecycle.Allow(lo, kmip.OpSign, time.Now()); err != nil {
+		if err := lifecycle.Allow(lo, op, time.Now()); err != nil {
 			return nil, lifecycleError(err)
 		}
 		units := int64(1)
 		if lo.Limits != nil && lo.Limits.Unit == kmip.UnitByte {
-			units = int64(messageLen)
+			units = int64(inputLen)
 		}
 		next, err := lifecycle.Consume(lo, units)
 		if err != nil {
@@ -64,7 +65,7 @@ func (svc *KMSServiceBackend) guardSign(ctx context.Context, key *models.Key, me
 		return next.Limits, nil
 	})
 	if err != nil {
-		return svc.internalError(ctx, err, "could not use key "+o.ID)
+		return nil, svc.internalError(ctx, err, "could not use key "+o.ID)
 	}
-	return nil
+	return o, nil
 }

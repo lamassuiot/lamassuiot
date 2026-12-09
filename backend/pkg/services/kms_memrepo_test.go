@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
@@ -19,6 +20,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip/cryptopolicy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -161,23 +163,83 @@ func (r *memKMSRepo) checkUnique(k *models.Key, except string) error {
 	return nil
 }
 
-func (r *memKMSRepo) Insert(_ context.Context, key *models.Key) (*models.Key, error) {
+func (r *memKMSRepo) Insert(ctx context.Context, key *models.Key) (*models.Key, error) {
+	created := key.CreationTS
+	return r.InsertKey(ctx, storage.KeyCreation{Key: key, ObjectType: kmip.PrivateKey, ActivationDate: &created,
+		UsageMask: 12289, PublicUsageMask: 2})
+}
+
+// InsertKey stores the row, and the managed objects when the creation is not the REST default (a symmetric key, a
+// Pre-Active key, other masks, a public Name, usage limits).
+func (r *memKMSRepo) InsertKey(_ context.Context, in storage.KeyCreation) (*models.Key, error) {
 	if r.insertErr != nil {
 		return nil, r.insertErr
 	}
+	key := in.Key
 	if key.ID == "" {
 		key.ID = uuid.NewString()
+	}
+	if key.CreationTS.IsZero() {
+		key.CreationTS = time.Now()
+	}
+	state := "PreActive"
+	if in.ActivationDate != nil && !in.ActivationDate.After(key.CreationTS) {
+		state = "Active"
+	}
+	if in.ObjectType == kmip.SymmetricKey {
+		key.PublicKeyID, key.PublicKey, key.Digest, key.HasPrivateKey = "", "", "", false
 	}
 	if err := r.checkUnique(key, ""); err != nil {
 		return nil, err
 	}
-	stored := r.add(clone(key))
-	stored.ObjectType, stored.State = "PrivateKey", "Active"
-	if !stored.HasPrivateKey {
-		stored.ObjectType = "PublicKey"
+	if in.PublicName != "" {
+		if _, taken := r.namedObject(in.PublicName); taken {
+			return nil, fmt.Errorf("%w: %s", errs.ErrKeyNameExists, in.PublicName)
+		}
 	}
+	var stored *models.Key
+	if in.ObjectType == kmip.SymmetricKey {
+		stored = clone(key)
+		stored.ObjectType = "SymmetricKey"
+	} else {
+		stored = r.add(clone(key))
+		stored.ObjectType = "PrivateKey"
+		if !stored.HasPrivateKey {
+			stored.ObjectType = "PublicKey"
+		}
+	}
+	stored.State, stored.CryptographicUsageMask = state, in.UsageMask
 	r.rows[stored.ID] = clone(stored)
+
+	created := key.CreationTS
+	switch {
+	case in.ObjectType == kmip.SymmetricKey:
+		r.objects[stored.ID] = &models.ManagedObject{ID: stored.ID, ObjectType: "SymmetricKey", EngineID: key.EngineID,
+			EngineKeyID: key.EngineKeyID, State: state, Algorithm: key.Algorithm, Length: key.Size, UsageMask: in.UsageMask,
+			Name: key.Name, Sensitive: true, AlwaysSensitive: true, NeverExtractable: true, InitialDate: &created,
+			ActivationDate: in.ActivationDate, UsageLimits: in.UsageLimits, CryptographicParameters: in.Parameters,
+			AlternativeNames: slices.Clone(key.Aliases), ObjectGroups: slices.Clone(key.Tags)}
+	case stored.HasPrivateKey:
+		priv, pub := r.object(stored.ID), r.object(stored.PublicKeyID)
+		priv.State, priv.UsageMask, priv.ActivationDate, priv.UsageLimits = state, in.UsageMask, in.ActivationDate, in.UsageLimits
+		pub.State, pub.UsageMask, pub.ActivationDate, pub.Name = state, in.PublicUsageMask, in.ActivationDate, in.PublicName
+	}
 	return clone(stored), nil
+}
+
+// namedObject returns the managed object with the name, if any: names are unique over every object (C2).
+func (r *memKMSRepo) namedObject(name string) (*models.ManagedObject, bool) {
+	for _, k := range r.rows {
+		if k.Name == name {
+			return r.object(k.ID), true
+		}
+	}
+	for _, o := range r.objects {
+		if o.Name == name {
+			return o, true
+		}
+	}
+	return nil, false
 }
 
 func (r *memKMSRepo) CompletePair(_ context.Context, publicKeyID string, private *models.Key) (*models.Key, error) {
@@ -331,13 +393,18 @@ func (r *memKMSRepo) ConsumeUsage(_ context.Context, id string, consume func(*mo
 // newTestKMSWith builds a KMS over repo with the given engines; the first one is the default.
 func newTestKMSWith(t *testing.T, repo *memKMSRepo, engines ...namedEngine) services.KMSService {
 	t.Helper()
+	return newTestKMSWithPolicy(t, repo, cryptopolicy.Policy{}, engines...)
+}
+
+func newTestKMSWithPolicy(t *testing.T, repo *memKMSRepo, policy cryptopolicy.Policy, engines ...namedEngine) services.KMSService {
+	t.Helper()
 	logger := logrus.New()
 	logger.SetOutput(io.Discard)
 	byID := map[string]*Engine{}
 	for i, e := range engines {
 		byID[e.id] = &Engine{Default: i == 0, Service: e.engine}
 	}
-	svc, err := NewKMSService(KMSServiceBuilder{Logger: logrus.NewEntry(logger), CryptoEngines: byID, KMSStorage: repo})
+	svc, err := NewKMSService(KMSServiceBuilder{Logger: logrus.NewEntry(logger), CryptoEngines: byID, KMSStorage: repo, Policy: policy})
 	require.NoError(t, err)
 	return svc
 }

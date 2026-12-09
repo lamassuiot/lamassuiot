@@ -30,6 +30,16 @@ func Allow(o Object, op kmip.Operation, now time.Time) error {
 			return ErrWrongState
 		}
 		return requireMask(o, kmip.UsageVerify)
+	case kmip.OpEncrypt:
+		if s != kmip.StateActive {
+			return ErrWrongState
+		}
+		return requireMask(o, kmip.UsageEncrypt)
+	case kmip.OpDecrypt:
+		if s != kmip.StateActive && s != kmip.StateDeactivated { // Deactivated keeps Decrypt, Compromised loses it
+			return ErrWrongState
+		}
+		return requireMask(o, kmip.UsageDecrypt)
 	}
 	return ErrWrongState
 }

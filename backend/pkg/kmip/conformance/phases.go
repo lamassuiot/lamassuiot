@@ -26,7 +26,12 @@ var inScope = map[string][]string{
 	"mode": {"GCM", "CBC", "ECB"},
 	"pad":  {"None", "PKCS5", "PSS", "PKCS1V1_5"},
 	"fmt":  {"Raw", "TransparentSymmetricKey", "PKCS_1", "PKCS_8", "TransparentRSAPublicKey", "TransparentRSAPrivateKey", "X_509"},
+	"attr": {"vendor", "Extractable"}, // C4: see attrPhase
 }
+
+// attrPhase is the phase that delivers what an attribute need asks for (C4 §10): vendor attributes come with the
+// attribute operations, extractable keys with extractability.
+var attrPhase = map[string]string{"vendor": "C6", "Extractable": "C5"}
 
 // scopeWhy explains, per kind or code, why a need is out of scope; scope.yaml records it.
 var scopeWhy = map[string]string{
@@ -41,6 +46,7 @@ var scopeWhy = map[string]string{
 	"feature:async":        "Non-goals: asynchronous processing (the Asynchronous Indicator is answered synchronously)",
 	"feature:login":        "Non-goals: Login, Logout, Delegated Login and Authentication in messages (identity is mTLS)",
 	"feature:attestation":  "Not planned: attestation",
+	"attr:QuantumSafe":     "C4 (QS-M-2): the Quantum Safe evaluation of a requested key (Protection Level, Protection Period, Quantum Safe) is out of reach; the Quantum Safe profile is far (high-level design)",
 	"policy:gcm-client-iv": "Decision 3: GCM with a caller-supplied IV stays forbidden",
 	"policy:sha1":          "Decision 9: SHA-1 in signatures is rejected by the crypto policy",
 	"transport:ttlv":       "Non-goals: TTLV encoding",
@@ -74,13 +80,17 @@ func whyOutOfScope(code string) string {
 	return scopeWhy[kind]
 }
 
-// PlannedPhase is the phase expected to make a vector pass: the latest phase among its operations, or C7 when it
+// PlannedPhase is the phase expected to make a vector pass: the latest phase among its operations and attribute needs,
+// or C7 when it
 // relies on message-layer features (several batch items, batch options, Maximum Response Size, protocol 2.0).
 func PlannedPhase(n NeedSet, pairs []Pair) string {
 	phase := ""
 	for code := range n {
 		if name, ok := strings.CutPrefix(code, "op:"); ok && opPhase[name] > phase {
 			phase = opPhase[name]
+		}
+		if name, ok := strings.CutPrefix(code, "attr:"); ok && attrPhase[name] > phase {
+			phase = attrPhase[name]
 		}
 	}
 	if needsMessageLayer(pairs) && phase < "C7" {

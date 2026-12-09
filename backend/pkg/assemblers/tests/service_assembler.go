@@ -35,6 +35,13 @@ type TestServiceBuilder struct {
 	withSmtp             *config.SMTPServer
 	allowCascadeDelete   bool
 	cascadeDeleteExplSet bool
+	kmsCryptoPolicy      config.CryptoPolicy
+}
+
+// WithKMSCryptoPolicy turns on AES compatibility modes in the KMS under test (the KMIP conformance target, C4 D4).
+func (b TestServiceBuilder) WithKMSCryptoPolicy(p config.CryptoPolicy) TestServiceBuilder {
+	b.kmsCryptoPolicy = p
+	return b
 }
 
 func (b TestServiceBuilder) WithEventBus() TestServiceBuilder {
@@ -98,6 +105,7 @@ func (b TestServiceBuilder) Build(t *testing.T) (*TestServer, error) {
 	}
 
 	cryptoConfig := PrepareCryptoEnginesForTest(cryptoEngines)
+	cryptoConfig.Policy = b.kmsCryptoPolicy
 
 	if b.withService == nil {
 		b.withService = []Service{CA}
@@ -138,6 +146,7 @@ func (b TestServiceBuilder) BuildSuite() (*TestServer, error) {
 	}
 
 	cryptoConfig := PrepareCryptoEnginesForTest(cryptoEngines)
+	cryptoConfig.Policy = b.kmsCryptoPolicy
 
 	if b.withService == nil {
 		b.withService = []Service{CA}
@@ -182,6 +191,7 @@ type TestStorageEngineConfig struct {
 
 type TestCryptoEngineConfig struct {
 	Config     config.CryptoEngines
+	Policy     config.CryptoPolicy // KMS crypto policy
 	BeforeEach func() error
 	AfterSuite func()
 }
@@ -358,6 +368,7 @@ func BuildKMSTestServer(storageEngine *TestStorageEngineConfig, cryptoEngines *T
 			Protocol:           cconfig.HTTP,
 		},
 		CryptoEngineConfig: cryptoEngines.Config,
+		CryptoPolicy:       cryptoEngines.Policy,
 		PublisherEventBus:  eventBus.Config,
 		Storage:            storageEngine.Config,
 	}, models.APIServiceInfo{

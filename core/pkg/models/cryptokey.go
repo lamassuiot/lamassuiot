@@ -15,6 +15,9 @@ const (
 
 type KeyType x509.PublicKeyAlgorithm
 
+// KeyTypeAES is the key type of AES keys (C4): a Lamassu value outside the x509.PublicKeyAlgorithm range.
+const KeyTypeAES KeyType = 100
+
 type KeyMetadata struct {
 	KeyID string  `json:"key_id"`
 	Type  KeyType `json:"type" gorm:"serializer:text"`
@@ -30,6 +33,9 @@ type KeyStrengthMetadata struct {
 //---------------------------------------
 
 func (kt KeyType) String() string {
+	if kt == KeyTypeAES {
+		return "AES"
+	}
 	publicKeyAlg := x509.PublicKeyAlgorithm(kt)
 	return publicKeyAlg.String()
 }
@@ -83,6 +89,8 @@ func ParseKeyType(s string) (*KeyType, error) {
 		nkt = KeyType(x509.ECDSA)
 	case "Ed25519":
 		nkt = KeyType(x509.Ed25519)
+	case "AES":
+		nkt = KeyTypeAES
 	default:
 		nkt = KeyType(x509.UnknownPublicKeyAlgorithm)
 	}

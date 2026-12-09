@@ -6,6 +6,7 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	vconfig "github.com/lamassuiot/lamassuiot/v4/engines/crypto/vaultkv2/config"
 	keyvaultkv2_test "github.com/lamassuiot/lamassuiot/v4/engines/crypto/vaultkv2/docker"
@@ -68,7 +69,7 @@ func TestVaultCryptoEngine(t *testing.T) {
 	}
 
 	// The same engine, through the Backend contract it implements natively (N1).
-	for _, bt := range append(cryptoengines.SharedBackendTests(), cryptoengines.SharedNativeBackendTests()...) {
+	for _, bt := range append(append(cryptoengines.SharedBackendTests(), cryptoengines.SharedNativeBackendTests()...), cryptoengines.SharedSymmetricBackendTests(kmip.ModeCBC, kmip.ModeECB)...) {
 		table = append(table, struct {
 			name     string
 			function func(t *testing.T, engine cryptoengines.CryptoEngine)

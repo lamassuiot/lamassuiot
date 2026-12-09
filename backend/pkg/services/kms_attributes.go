@@ -62,6 +62,9 @@ func objectAttributes(o *models.ManagedObject, now time.Time) ([]kmip.Attribute,
 	if o.UsageLimits != nil {
 		values["UsageLimits"] = []any{*o.UsageLimits}
 	}
+	if o.CryptographicParameters != nil {
+		values["CryptographicParameters"] = []any{*o.CryptographicParameters}
+	}
 
 	var out []kmip.Attribute
 	for _, r := range attrs.Supported() {
