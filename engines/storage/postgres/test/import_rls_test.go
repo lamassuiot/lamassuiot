@@ -40,12 +40,12 @@ func TestTenantRLSRejectsImportIntoAnotherTenant(t *testing.T) {
 	require.NoError(t, err)
 
 	err = postgresstorage.WithTenantTransaction(tenantTestContext("tenant-a", models.TenantActive), kmsAppDB, func(tx *gorm.DB) error {
-		return tx.Exec("INSERT INTO kms_keys (key_id, engine_id, name, algorithm, size, public_key, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?)", "imported-cross-key", "engine-test", "Imported cross key", "RSA", 2048, "public-cross", "tenant-b").Error
+		return tx.Exec("INSERT INTO kms_keys (key_id, engine_id, name, algorithm, size, public_key, tenant_id, digest) VALUES (?, ?, ?, ?, ?, ?, ?, repeat('d', 64))", "imported-cross-key", "engine-test", "Imported cross key", "RSA", 2048, "public-cross", "tenant-b").Error
 	})
 	require.Error(t, err)
 
 	err = postgresstorage.WithTenantTransaction(tenantTestContext("tenant-a", models.TenantActive), kmsAppDB, func(tx *gorm.DB) error {
-		return tx.Exec("INSERT INTO kms_keys (key_id, engine_id, name, algorithm, size, public_key, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?)", "imported-key", "engine-test", "Imported key", "RSA", 2048, "public-a", "tenant-a").Error
+		return tx.Exec("INSERT INTO kms_keys (key_id, engine_id, name, algorithm, size, public_key, tenant_id, digest) VALUES (?, ?, ?, ?, ?, ?, ?, repeat('e', 64))", "imported-key", "engine-test", "Imported key", "RSA", 2048, "public-a", "tenant-a").Error
 	})
 	require.NoError(t, err)
 }

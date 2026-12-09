@@ -1,10 +1,12 @@
 package postgres
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	postgrestest "github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres/test"
@@ -38,6 +40,7 @@ func TestKMSSelectExistsByAliasTenantIsolation(t *testing.T) {
 		EngineID:   "filesystem-1",
 		Algorithm:  "RSA",
 		Size:       4096,
+		Digest:     strings.Repeat("a", 64),
 		CreationTS: time.Now(),
 		Tags:       []string{},
 		Metadata:   map[string]any{},
@@ -81,6 +84,7 @@ func TestKMSKeyIdentityTenantIsolation(t *testing.T) {
 			Name:       name,
 			Algorithm:  "RSA",
 			Size:       4096,
+			Digest:     strings.Repeat("a", 64),
 			PublicKey:  "pub",
 			CreationTS: time.Now(),
 			Aliases:    []string{},
@@ -100,6 +104,14 @@ func TestKMSKeyIdentityTenantIsolation(t *testing.T) {
 		keys, err := repo.SelectByKeyID(tenantB, "shared-key")
 		require.NoError(t, err)
 		assert.Empty(t, keys)
+
+		keys, err = repo.SelectByDigest(tenantB, strings.Repeat("a", 64))
+		require.NoError(t, err)
+		assert.Empty(t, keys)
+
+		keys, err = repo.SelectByDigest(tenantA, strings.Repeat("a", 64))
+		require.NoError(t, err)
+		assert.Len(t, keys, 1)
 	})
 
 	t.Run("another tenant cannot update or delete the key", func(t *testing.T) {
@@ -113,6 +125,15 @@ func TestKMSKeyIdentityTenantIsolation(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, exists)
 		assert.Equal(t, "tenant-a-key", key.Name)
+	})
+
+	t.Run("another tenant cannot record the private key of the key", func(t *testing.T) {
+		_, err := repo.RecordPrivateKey(tenantB, "shared-key", "filesystem-1", "hijacked")
+		assert.ErrorIs(t, err, errs.ErrKeyNotFound)
+
+		_, key, err := repo.SelectExistsByKeyID(tenantA, "shared-key", "filesystem-1")
+		require.NoError(t, err)
+		assert.False(t, key.HasPrivateKey)
 	})
 
 	t.Run("each tenant keeps its own copy of the same key", func(t *testing.T) {

@@ -603,7 +603,7 @@ func BuildAlertsTestServer(storageEngine *TestStorageEngineConfig, eventBus *Tes
 	return &AlertsTestServer{
 		Port:                 port,
 		Service:              *svc,
-		HttpAlertsManagerSDK: sdk.NewHttpAlertsClient(NewTestHTTPClientInsecure(), fmt.Sprintf("https://127.0.0.1:%d", port)),
+		HttpAlertsManagerSDK: sdk.NewHttpAlertsClient(NewTestHTTPClient(), fmt.Sprintf("http://127.0.0.1:%d", port)),
 		BeforeEach: func() error {
 			return nil
 		},

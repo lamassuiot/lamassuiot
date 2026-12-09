@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"github.com/gin-gonic/gin"
-	backendresources "github.com/lamassuiot/lamassuiot/v4/backend/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
@@ -37,7 +36,9 @@ func (r *alertsHttpRoutes) GetUserSubscriptions(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		switch err {
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
+			ctx.JSON(400, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
 		}
@@ -82,7 +83,7 @@ func (r *alertsHttpRoutes) GetLatestEventsPerEventType(ctx *gin.Context) {
 }
 
 func (r *alertsHttpRoutes) Subscribe(ctx *gin.Context) {
-	var requestBody backendresources.SubscribeBody
+	var requestBody resources.SubscribeBody
 	if err := ctx.BindJSON(&requestBody); err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -137,7 +138,11 @@ func (r *alertsHttpRoutes) Unsubscribe(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		switch err {
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
+			ctx.JSON(400, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrSubscriptionNotFound):
+			ctx.JSON(404, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
 		}

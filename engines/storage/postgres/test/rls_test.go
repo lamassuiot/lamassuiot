@@ -208,7 +208,7 @@ func TestKMSTenantRLSPreventsCrossTenantAccess(t *testing.T) {
 	require.NoError(t, adminDB.Exec("ALTER ROLE lamassu_app PASSWORD 'kms-rls-test'").Error)
 	appDB := openTenantAppDB(t, cfg.Hostname, cfg.Port, postgresstorage.KMS_SCHEMA, "kms-rls-test")
 
-	require.NoError(t, adminDB.Exec("INSERT INTO kms_keys (key_id, engine_id, name, algorithm, size, public_key, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)",
+	require.NoError(t, adminDB.Exec("INSERT INTO kms_keys (key_id, engine_id, name, algorithm, size, public_key, tenant_id, digest) VALUES (?, ?, ?, ?, ?, ?, ?, repeat('a', 64)), (?, ?, ?, ?, ?, ?, ?, repeat('b', 64))",
 		"key-a", "engine-test", "Key A", "RSA", 2048, "public-a", "tenant-a", "key-b", "engine-test", "Key B", "RSA", 2048, "public-b", "tenant-b").Error)
 
 	countKeys := func(ctx context.Context) int64 {
@@ -224,7 +224,7 @@ func TestKMSTenantRLSPreventsCrossTenantAccess(t *testing.T) {
 	require.Equal(t, int64(1), countKeys(tenantTestContext("tenant-b", models.TenantActive)))
 
 	err := postgresstorage.WithTenantTransaction(tenantTestContext("tenant-a", models.TenantActive), appDB, func(tx *gorm.DB) error {
-		return tx.Exec("INSERT INTO kms_keys (key_id, engine_id, name, algorithm, size, public_key, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?)", "key-cross", "engine-test", "Cross tenant", "RSA", 2048, "public-cross", "tenant-b").Error
+		return tx.Exec("INSERT INTO kms_keys (key_id, engine_id, name, algorithm, size, public_key, tenant_id, digest) VALUES (?, ?, ?, ?, ?, ?, ?, repeat('c', 64))", "key-cross", "engine-test", "Cross tenant", "RSA", 2048, "public-cross", "tenant-b").Error
 	})
 	require.Error(t, err)
 

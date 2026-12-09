@@ -22,7 +22,7 @@ func TestCRLSettingsTenantIsolation(t *testing.T) {
 
 	newSigner := func(ctx context.Context, serial int, keyID string) *models.Certificate {
 		_, err := f.kms.Insert(ctx, &models.Key{
-			KeyID: keyID, EngineID: "e1", Name: keyID, Algorithm: "ECDSA", Size: 256, PublicKey: "pub-" + keyID,
+			KeyID: keyID, EngineID: "e1", Name: keyID, Algorithm: "ECDSA", Size: 256, PublicKey: "pub-" + keyID, Digest: fakeDigest(keyID),
 			HasPrivateKey: true, CreationTS: time.Now().UTC().Truncate(time.Second),
 			Aliases: []string{}, Tags: []string{}, Metadata: map[string]any{},
 		})
