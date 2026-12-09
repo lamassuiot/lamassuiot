@@ -16,12 +16,16 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/softkeys"
 	software "github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	lazure "github.com/lamassuiot/lamassuiot/v4/shared/azure"
 	"github.com/sirupsen/logrus"
 )
 
+// AzureKeyVaultSecretsCryptoEngine keeps keys as Key Vault secrets. It implements cryptoengines.Backend natively
+// through the embedded softkeys.Backend (N1); its CryptoEngine methods stay for the upgrade tool and the upgrade check.
 type AzureKeyVaultSecretsCryptoEngine struct {
+	*softkeys.Backend
 	softCryptoEngine *software.SoftwareCryptoEngine
 	config           models.CryptoEngineInfo
 	secretsCli       *azsecrets.Client
@@ -53,7 +57,7 @@ func NewAzureKeyVaultSecretsEngine(logger *logrus.Entry, vaultURL string, creden
 		return nil, fmt.Errorf("creating Key Vault Secrets client: %w", err)
 	}
 
-	return &AzureKeyVaultSecretsCryptoEngine{
+	engine := &AzureKeyVaultSecretsCryptoEngine{
 		logger:           lAzureSM,
 		softCryptoEngine: software.NewSoftwareCryptoEngine(lAzureSM),
 		secretsCli:       client,
@@ -74,7 +78,9 @@ func NewAzureKeyVaultSecretsEngine(logger *logrus.Entry, vaultURL string, creden
 				},
 			},
 		},
-	}, nil
+	}
+	engine.Backend = softkeys.New(newKVSecretsStore(client, lAzureSM), cryptoengines.SigningCapabilities(engine.config), lAzureSM)
+	return engine, nil
 }
 
 func (engine *AzureKeyVaultSecretsCryptoEngine) GetEngineConfig() models.CryptoEngineInfo {
