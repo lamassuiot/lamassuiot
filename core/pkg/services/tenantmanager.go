@@ -24,14 +24,14 @@ type GetTenantByIDInput struct {
 }
 
 type CreateTenantInput struct {
-	Name        string `validate:"required"`
-	Description string
+	Name        string `validate:"required,max=80"`
+	Description string `validate:"max=240"`
 }
 
 type UpdateTenantInput struct {
 	ID          string `validate:"required"`
-	Name        string `validate:"required"`
-	Description string
+	Name        string `validate:"required,max=80"`
+	Description string `validate:"max=240"`
 }
 
 type UpdateTenantStatusInput struct {

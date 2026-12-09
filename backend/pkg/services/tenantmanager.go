@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"time"
-	"unicode/utf8"
 	"uuid"
 
 	"github.com/go-playground/validator/v10"
@@ -16,11 +15,6 @@ import (
 )
 
 var tenantManagerValidate *validator.Validate
-
-const (
-	maxTenantNameLength        = 80
-	maxTenantDescriptionLength = 240
-)
 
 type TenantManagerMiddleware func(services.TenantManagerService) services.TenantManagerService
 
@@ -84,10 +78,6 @@ func (svc *TenantManagerServiceBackend) CreateTenant(ctx context.Context, input 
 		return nil, errs.ErrValidateBadRequest
 	}
 
-	if err := validateTenantTexts(lFunc, input.Name, input.Description); err != nil {
-		return nil, err
-	}
-
 	tenantID := uuid.NewV7().String()
 
 	now := time.Now()
@@ -125,10 +115,6 @@ func (svc *TenantManagerServiceBackend) UpdateTenant(ctx context.Context, input 
 	if err != nil {
 		lFunc.Errorf("struct validation error: %s", err)
 		return nil, errs.ErrValidateBadRequest
-	}
-
-	if err := validateTenantTexts(lFunc, input.Name, input.Description); err != nil {
-		return nil, err
 	}
 
 	tenant, err := svc.verifyTenantExists(ctx, lFunc, input.ID)
@@ -195,18 +181,6 @@ func (svc *TenantManagerServiceBackend) UpdateTenantStatus(ctx context.Context, 
 
 	lFunc.Infof("tenant '%s' status updated to %s", input.ID, input.NewStatus)
 	return tenant, nil
-}
-
-func validateTenantTexts(lFunc *logrus.Entry, name string, description string) error {
-	if utf8.RuneCountInString(name) > maxTenantNameLength {
-		lFunc.Errorf("tenant name is longer than %d characters", maxTenantNameLength)
-		return errs.ErrValidateBadRequest
-	}
-	if utf8.RuneCountInString(description) > maxTenantDescriptionLength {
-		lFunc.Errorf("tenant description is longer than %d characters", maxTenantDescriptionLength)
-		return errs.ErrValidateBadRequest
-	}
-	return nil
 }
 
 func (svc *TenantManagerServiceBackend) verifyTenantExists(ctx context.Context, lFunc *logrus.Entry, tenantID string) (*models.Tenant, error) {
