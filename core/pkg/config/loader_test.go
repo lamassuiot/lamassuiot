@@ -525,10 +525,13 @@ smtp_server:
 }
 
 type pkcs11OverrideConfig struct {
+	Logs          Logging `mapstructure:"logs"`
 	CryptoEngines struct {
 		Engines []CryptoEngineConfig `mapstructure:"engines"`
 	} `mapstructure:"crypto_engines"`
 }
+
+func (*pkcs11OverrideConfig) UsesPKCS11PINOverrides() bool { return true }
 
 func TestLoadConfigPKCS11PINOverrides(t *testing.T) {
 	t.Setenv("LAMASSU_CONFIG_FILE", writeCredentialConfig(t, `
@@ -558,6 +561,7 @@ crypto_engines:
 	t.Setenv("LAMASSU_PKCS11_PIN_ABSENT", "ignored")
 	t.Setenv("LAMASSU_PKCS11_PIN_HSM_S", "normalized-pin")
 	t.Setenv("LAMASSU_PKCS11_PIN_PINLESS", "")
+	require.NoError(t, os.Unsetenv("LAMASSU_PKCS11_PIN_PINLESS"))
 
 	conf, err := LoadConfig[pkcs11OverrideConfig](nil)
 	require.NoError(t, err)
@@ -580,10 +584,14 @@ func TestLoadConfigRejectsInvalidPKCS11PINOverrides(t *testing.T) {
 	for _, tc := range []struct {
 		name, value, engines, message string
 	}{
-		{"empty", "", `
+		{"empty with inline PIN", "", `
     - id: hsm-one
       type: pkcs11
       pin: yaml-pin
+`, "is set but empty"},
+		{"empty without inline PIN", "", `
+    - id: hsm-one
+      type: pkcs11
 `, "is set but empty"},
 		{"collision", "secret-pin", `
     - id: hsm-one
@@ -608,10 +616,47 @@ func TestLoadConfigRejectsInvalidPKCS11PINOverrides(t *testing.T) {
 			if tc.name != "numeric PIN" {
 				assert.ErrorContains(t, err, "LAMASSU_PKCS11_PIN_HSM_ONE")
 			}
+
 			assert.NotContains(t, err.Error(), "yaml-pin")
 			assert.NotContains(t, err.Error(), "secret-pin")
 			assert.NotContains(t, err.Error(), "123987")
 			assert.Nil(t, conf)
 		})
 	}
+}
+
+func TestLoadConfigIgnoresPKCS11PINForOtherServices(t *testing.T) {
+	t.Setenv("LAMASSU_CONFIG_FILE", writeCredentialConfig(t, `
+logs:
+  level: warn
+crypto_engines:
+  engines:
+    - id: hsm-numeric
+      type: pkcs11
+      pin: 123987
+    - id: hsm-empty
+      type: pkcs11
+`))
+	t.Setenv("LAMASSU_PKCS11_PIN_HSM_NUMERIC", "")
+	require.NoError(t, os.Unsetenv("LAMASSU_PKCS11_PIN_HSM_NUMERIC"))
+	t.Setenv("LAMASSU_PKCS11_PIN_HSM_EMPTY", "")
+
+	conf, err := LoadConfig[TestServiceConfig](nil)
+	require.NoError(t, err)
+	assert.Equal(t, LogLevel("warn"), conf.Logs.Level)
+}
+
+func TestLoadConfigRejectsEmptyPKCS11PINBeforeDecoding(t *testing.T) {
+	t.Setenv("LAMASSU_CONFIG_FILE", writeCredentialConfig(t, `
+logs: invalid
+crypto_engines:
+  engines:
+    - id: hsm-one
+      type: pkcs11
+`))
+	t.Setenv("LAMASSU_PKCS11_PIN_HSM_ONE", "")
+
+	conf, err := LoadConfig[pkcs11OverrideConfig](nil)
+	require.ErrorContains(t, err, "LAMASSU_PKCS11_PIN_HSM_ONE is set but empty")
+	assert.Nil(t, conf)
 }

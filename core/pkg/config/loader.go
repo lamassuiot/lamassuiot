@@ -134,6 +134,10 @@ func credentialSchemaEnvIsSet(envPrefix string) bool {
 	return false
 }
 
+type pkcs11PINOverrideConfig interface {
+	UsesPKCS11PINOverrides() bool
+}
+
 func applyPKCS11PINEnv(vp *viper.Viper) error {
 	const enginesKey = "crypto_engines::engines"
 	engines, ok := vp.Get(enginesKey).([]any)
@@ -175,12 +179,10 @@ func resolvePKCS11PIN(id string, rawPIN any, overrides map[string]string) (Passw
 			return "", false, fmt.Errorf("PKCS#11 engines %q and %q use the same environment variable %s", previousID, id, envName)
 		}
 		overrides[envName] = id
-		if envPIN != "" {
-			return Password(envPIN), true, nil
+		if envPIN == "" {
+			return "", false, fmt.Errorf("credential environment variable %s is set but empty for PKCS#11 engine %q", envName, id)
 		}
-		if rawPIN != nil && rawPIN != "" {
-			return "", false, fmt.Errorf("credential environment variable %s is set but empty while PKCS#11 engine %q has a PIN", envName, id)
-		}
+		return Password(envPIN), true, nil
 	}
 	pin, hasPIN := rawPIN.(string)
 	if rawPIN != nil && !hasPIN {
@@ -222,11 +224,13 @@ func readConfig[E any](configFilePath string, defaults *E) (*E, error) {
 	if err := bindCredentialEnv(vp); err != nil {
 		return nil, fmt.Errorf("could not configure credential environment overrides: %w", &credentialEnvError{err: err})
 	}
-	if err := applyPKCS11PINEnv(vp); err != nil {
-		return nil, fmt.Errorf("could not configure credential environment overrides: %w", &credentialEnvError{err: err})
-	}
 
 	var config E
+	if cfg, ok := any(&config).(pkcs11PINOverrideConfig); ok && cfg.UsesPKCS11PINOverrides() {
+		if err := applyPKCS11PINEnv(vp); err != nil {
+			return nil, fmt.Errorf("could not configure credential environment overrides: %w", &credentialEnvError{err: err})
+		}
+	}
 	err := vp.Unmarshal(&config)
 	if err != nil {
 		return nil, fmt.Errorf("could not unmarshal config: %w", err)
