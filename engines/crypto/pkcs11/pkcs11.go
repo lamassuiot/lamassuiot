@@ -40,6 +40,7 @@ type pkcs11EngineContext struct {
 
 func NewPKCS11Engine(logger *logrus.Entry, conf config.CryptoEngineConfigAdapter[pconfig.PKCS11Config]) (cryptoengines.CryptoEngine, error) {
 	lPkcs11 := logger.WithField("subsystem-provider", "PKCS11")
+
 	config := &crypto11.Config{
 		Path:       conf.Config.ModulePath,
 		Pin:        string(conf.Config.TokenPin),

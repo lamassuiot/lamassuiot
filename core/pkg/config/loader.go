@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -132,6 +134,63 @@ func credentialSchemaEnvIsSet(envPrefix string) bool {
 	return false
 }
 
+type pkcs11PINOverrideConfig interface {
+	UsesPKCS11PINOverrides() bool
+}
+
+func applyPKCS11PINEnv(vp *viper.Viper) error {
+	const enginesKey = "crypto_engines::engines"
+	engines, ok := vp.Get(enginesKey).([]any)
+	if !ok {
+		return nil
+	}
+	// Viper treats lists as whole values, so apply overrides to a copy of the list.
+	engines = slices.Clone(engines)
+	overrides := make(map[string]string)
+	changed := false
+	for i, entry := range engines {
+		engine, ok := entry.(map[string]any)
+		if !ok || engine["type"] != string(PKCS11Provider) {
+			continue
+		}
+
+		id, _ := engine["id"].(string)
+		pin, hasPIN, err := resolvePKCS11PIN(id, engine["pin"], overrides)
+		if err != nil {
+			return err
+		}
+		if hasPIN {
+			engine = maps.Clone(engine)
+			engine["pin"] = pin
+			engines[i] = engine
+			changed = true
+		}
+	}
+	if changed {
+		vp.Set(enginesKey, engines)
+	}
+	return nil
+}
+
+func resolvePKCS11PIN(id string, rawPIN any, overrides map[string]string) (Password, bool, error) {
+	envName := "LAMASSU_PKCS11_PIN_" + credentialSchemaEnvPart(strings.ToUpper(id))
+	if envPIN, set := os.LookupEnv(envName); id != "" && set {
+		if previousID, exists := overrides[envName]; exists {
+			return "", false, fmt.Errorf("PKCS#11 engines %q and %q use the same environment variable %s", previousID, id, envName)
+		}
+		overrides[envName] = id
+		if envPIN == "" {
+			return "", false, fmt.Errorf("credential environment variable %s is set but empty for PKCS#11 engine %q", envName, id)
+		}
+		return Password(envPIN), true, nil
+	}
+	pin, hasPIN := rawPIN.(string)
+	if rawPIN != nil && !hasPIN {
+		return "", false, fmt.Errorf("PKCS#11 engine %q: PIN must be a string", id)
+	}
+	return Password(pin), hasPIN, nil
+}
+
 func readConfig[E any](configFilePath string, defaults *E) (*E, error) {
 	vp := viper.NewWithOptions(viper.KeyDelimiter("::"))
 	defaultsMap := map[string]any{}
@@ -167,6 +226,11 @@ func readConfig[E any](configFilePath string, defaults *E) (*E, error) {
 	}
 
 	var config E
+	if cfg, ok := any(&config).(pkcs11PINOverrideConfig); ok && cfg.UsesPKCS11PINOverrides() {
+		if err := applyPKCS11PINEnv(vp); err != nil {
+			return nil, fmt.Errorf("could not configure credential environment overrides: %w", &credentialEnvError{err: err})
+		}
+	}
 	err := vp.Unmarshal(&config)
 	if err != nil {
 		return nil, fmt.Errorf("could not unmarshal config: %w", err)

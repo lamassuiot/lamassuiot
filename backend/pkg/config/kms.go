@@ -15,6 +15,9 @@ type KMSConfig struct {
 	CryptoEngineConfig CryptoEngines                  `mapstructure:"crypto_engines"`
 }
 
+// UsesPKCS11PINOverrides opts KMS into PIN validation before config decoding.
+func (*KMSConfig) UsesPKCS11PINOverrides() bool { return true }
+
 type CryptoEngines struct {
 	LogLevel      cconfig.LogLevel `mapstructure:"log_level"`
 	DefaultEngine string           `mapstructure:"default_id"`
