@@ -524,14 +524,14 @@ smtp_server:
 	require.ErrorContains(t, err, "LAMASSU_POSTGRES_PASSWORD is set but empty")
 }
 
-type pkcs11OverrideConfig struct {
+type cryptoEngineOverrideConfig struct {
 	Logs          Logging `mapstructure:"logs"`
 	CryptoEngines struct {
 		Engines []CryptoEngineConfig `mapstructure:"engines"`
 	} `mapstructure:"crypto_engines"`
 }
 
-func (*pkcs11OverrideConfig) UsesPKCS11PINOverrides() bool { return true }
+func (*cryptoEngineOverrideConfig) UsesCryptoEngineCredentialOverrides() bool { return true }
 
 func TestLoadConfigPKCS11PINOverrides(t *testing.T) {
 	t.Setenv("LAMASSU_CONFIG_FILE", writeCredentialConfig(t, `
@@ -563,7 +563,7 @@ crypto_engines:
 	t.Setenv("LAMASSU_PKCS11_PIN_PINLESS", "")
 	require.NoError(t, os.Unsetenv("LAMASSU_PKCS11_PIN_PINLESS"))
 
-	conf, err := LoadConfig[pkcs11OverrideConfig](nil)
+	conf, err := LoadConfig[cryptoEngineOverrideConfig](nil)
 	require.NoError(t, err)
 	require.Len(t, conf.CryptoEngines.Engines, 6)
 	for i, want := range []Password{"000987", "secret-pin", "inline-pin", "unrelated", "normalized-pin", ""} {
@@ -611,7 +611,7 @@ func TestLoadConfigRejectsInvalidPKCS11PINOverrides(t *testing.T) {
 			t.Setenv("LAMASSU_PKCS11_PIN_HSM_INLINE", "")
 			require.NoError(t, os.Unsetenv("LAMASSU_PKCS11_PIN_HSM_INLINE"))
 
-			conf, err := LoadConfig[pkcs11OverrideConfig](nil)
+			conf, err := LoadConfig[cryptoEngineOverrideConfig](nil)
 			require.ErrorContains(t, err, tc.message)
 			if tc.name != "numeric PIN" {
 				assert.ErrorContains(t, err, "LAMASSU_PKCS11_PIN_HSM_ONE")
@@ -656,7 +656,106 @@ crypto_engines:
 `))
 	t.Setenv("LAMASSU_PKCS11_PIN_HSM_ONE", "")
 
-	conf, err := LoadConfig[pkcs11OverrideConfig](nil)
+	conf, err := LoadConfig[cryptoEngineOverrideConfig](nil)
 	require.ErrorContains(t, err, "LAMASSU_PKCS11_PIN_HSM_ONE is set but empty")
 	assert.Nil(t, conf)
+}
+
+func TestLoadConfigAWSStaticEngineCredentialOverrides(t *testing.T) {
+	path := writeCredentialConfig(t, `
+crypto_engines:
+  engines:
+    - id: aws-prod.1
+      type: aws_kms
+      auth_method: static
+      access_key_id: kms-key-id
+      secret_access_key: kms-yaml-secret
+      session_token: kms-yaml-token
+    - id: aws-prod.2
+      type: aws_secrets_manager
+      auth_method: static
+      access_key_id: secrets-key-id
+      secret_access_key: secrets-yaml-secret
+    - id: aws-default
+      type: aws_kms
+      auth_method: default
+    - id: aws-role
+      type: aws_secrets_manager
+      auth_method: role
+    - id: fs
+      type: filesystem
+      auth_method: static
+`)
+	t.Setenv("LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_PROD_1", "kms-env-secret")
+	t.Setenv("LAMASSU_AWS_SESSION_TOKEN_AWS_PROD_1", "")
+	require.NoError(t, os.Unsetenv("LAMASSU_AWS_SESSION_TOKEN_AWS_PROD_1"))
+	t.Setenv("LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_PROD_2", "")
+	require.NoError(t, os.Unsetenv("LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_PROD_2"))
+	t.Setenv("LAMASSU_AWS_SESSION_TOKEN_AWS_PROD_2", "secrets-env-token")
+	t.Setenv("LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_DEFAULT", "")
+	t.Setenv("LAMASSU_AWS_SESSION_TOKEN_AWS_ROLE", "")
+	t.Setenv("LAMASSU_AWS_SECRET_ACCESS_KEY_FS", "")
+
+	conf, err := readConfig[cryptoEngineOverrideConfig](path, nil)
+	require.NoError(t, err)
+	require.Len(t, conf.CryptoEngines.Engines, 5)
+	assert.Equal(t, "kms-key-id", conf.CryptoEngines.Engines[0].Config["access_key_id"])
+	assert.Equal(t, Password("kms-env-secret"), conf.CryptoEngines.Engines[0].Config["secret_access_key"])
+	assert.Equal(t, Password("kms-yaml-token"), conf.CryptoEngines.Engines[0].Config["session_token"])
+	assert.Equal(t, "secrets-key-id", conf.CryptoEngines.Engines[1].Config["access_key_id"])
+	assert.Equal(t, Password("secrets-yaml-secret"), conf.CryptoEngines.Engines[1].Config["secret_access_key"])
+	assert.Equal(t, Password("secrets-env-token"), conf.CryptoEngines.Engines[1].Config["session_token"])
+	assert.NotContains(t, conf.CryptoEngines.Engines[2].Config, "secret_access_key")
+	assert.NotContains(t, conf.CryptoEngines.Engines[3].Config, "session_token")
+	assert.NotContains(t, conf.CryptoEngines.Engines[4].Config, "secret_access_key")
+
+	dump, err := yaml.Marshal(conf)
+	require.NoError(t, err)
+	for _, secret := range []string{"kms-env-secret", "kms-yaml-token", "secrets-yaml-secret", "secrets-env-token"} {
+		assert.NotContains(t, string(dump), secret)
+	}
+}
+
+func TestLoadConfigRejectsInvalidAWSStaticEngineCredentialOverrides(t *testing.T) {
+	const staticEngine = `
+    - id: aws-one
+      type: aws_kms
+      auth_method: static
+      access_key_id: kms-key-id
+      secret_access_key: yaml-secret
+`
+	for _, tc := range []struct {
+		name, env, value, extra, message string
+	}{
+		{"empty secret", "LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_ONE", "", "", "is set but empty"},
+		{"empty token", "LAMASSU_AWS_SESSION_TOKEN_AWS_ONE", "", "", "is set but empty"},
+		{"normalized collision", "LAMASSU_AWS_SESSION_TOKEN_AWS_ONE", "env-secret", `
+    - id: aws.one
+      type: aws_secrets_manager
+      auth_method: static
+      access_key_id: secrets-key-id
+      secret_access_key: yaml-secret
+`, "same environment variable"},
+		{"duplicate runtime ID", "LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_ONE", "env-secret", `
+    - id: aws-one
+      type: aws_secrets_manager
+      auth_method: default
+`, "duplicate engine ID"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LAMASSU_CONFIG_FILE", writeCredentialConfig(t, "crypto_engines:\n  engines:"+staticEngine+tc.extra))
+			for _, env := range []string{"LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_ONE", "LAMASSU_AWS_SESSION_TOKEN_AWS_ONE"} {
+				t.Setenv(env, "")
+				require.NoError(t, os.Unsetenv(env))
+			}
+			t.Setenv(tc.env, tc.value)
+
+			conf, err := LoadConfig[cryptoEngineOverrideConfig](nil)
+			require.ErrorContains(t, err, tc.message)
+			assert.ErrorContains(t, err, tc.env)
+			assert.NotContains(t, err.Error(), "yaml-secret")
+			assert.NotContains(t, err.Error(), "env-secret")
+			assert.Nil(t, conf)
+		})
+	}
 }
