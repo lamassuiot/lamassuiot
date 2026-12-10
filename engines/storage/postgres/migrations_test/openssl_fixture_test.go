@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package migrationstest
 
 // A CA certificate and its key generated with OpenSSL (prime256v1, "subjectKeyIdentifier=hash"):

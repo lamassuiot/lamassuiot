@@ -1,3 +1,12 @@
+// SPDX-License-Identifier: AGPL-3.0-only AND BSD-3-Clause
+//
+// unitMap, ParseDuration, quote, leadingInt, leadingFraction and fmtInt are
+// adapted from the time package of the Go standard library:
+//
+// Copyright 2009 The Go Authors.
+// Use of that source code is governed by a BSD-style license that can be
+// found in the NOTICE file.
+
 package models
 
 import (

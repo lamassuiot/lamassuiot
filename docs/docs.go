@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package docs preserves the original import path for the OpenAPI specifications.
 // New code should import github.com/lamassuiot/lamassuiot/v4/docs/specs.
 package docs

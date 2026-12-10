@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package models
 
 import coremodels "github.com/lamassuiot/lamassuiot/v4/core/pkg/models"

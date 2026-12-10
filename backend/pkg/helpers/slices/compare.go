@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package lms_slices
 
 func UnorderedEqualContent[E any](s1, s2 []E, cmp func(e1, e2 E) bool) bool {

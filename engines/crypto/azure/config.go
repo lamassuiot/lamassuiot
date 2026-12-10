@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package azure
 
 import lazure "github.com/lamassuiot/lamassuiot/v4/shared/azure"
