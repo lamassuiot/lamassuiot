@@ -716,6 +716,45 @@ crypto_engines:
 	}
 }
 
+func TestLoadConfigAWSStaticEngineCredentialOverrideWithNumericID(t *testing.T) {
+	const config = `
+crypto_engines:
+  engines:
+    - id: 12345
+      type: aws_kms
+      auth_method: static
+      access_key_id: kms-key-id
+      secret_access_key: yaml-secret
+`
+	t.Setenv("LAMASSU_AWS_SECRET_ACCESS_KEY_12345", "env-secret")
+	t.Setenv("LAMASSU_AWS_SESSION_TOKEN_12345", "")
+	require.NoError(t, os.Unsetenv("LAMASSU_AWS_SESSION_TOKEN_12345"))
+
+	t.Run("uses decoded ID for override", func(t *testing.T) {
+		t.Setenv("LAMASSU_CONFIG_FILE", writeCredentialConfig(t, config))
+
+		conf, err := LoadConfig[cryptoEngineOverrideConfig](nil)
+		require.NoError(t, err)
+		require.Len(t, conf.CryptoEngines.Engines, 1)
+		engine := conf.CryptoEngines.Engines[0]
+		assert.Equal(t, "12345", engine.ID)
+		assert.Equal(t, Password("env-secret"), engine.Config["secret_access_key"])
+	})
+
+	t.Run("rejects duplicate decoded ID", func(t *testing.T) {
+		t.Setenv("LAMASSU_CONFIG_FILE", writeCredentialConfig(t, config+`
+    - id: "12345"
+      type: aws_secrets_manager
+      auth_method: default
+`))
+
+		conf, err := LoadConfig[cryptoEngineOverrideConfig](nil)
+		require.ErrorContains(t, err, `duplicate engine ID "12345"`)
+		assert.ErrorContains(t, err, "LAMASSU_AWS_SECRET_ACCESS_KEY_12345")
+		assert.Nil(t, conf)
+	})
+}
+
 func TestLoadConfigRejectsInvalidAWSStaticEngineCredentialOverrides(t *testing.T) {
 	const staticEngine = `
     - id: aws-one
@@ -729,6 +768,8 @@ func TestLoadConfigRejectsInvalidAWSStaticEngineCredentialOverrides(t *testing.T
 	}{
 		{"empty secret", "LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_ONE", "", "", "is set but empty"},
 		{"empty token", "LAMASSU_AWS_SESSION_TOKEN_AWS_ONE", "", "", "is set but empty"},
+		{"numeric YAML token", "", "", `      session_token: 12345
+`, "session_token must be a string"},
 		{"normalized collision", "LAMASSU_AWS_SESSION_TOKEN_AWS_ONE", "env-secret", `
     - id: aws.one
       type: aws_secrets_manager
@@ -748,13 +789,18 @@ func TestLoadConfigRejectsInvalidAWSStaticEngineCredentialOverrides(t *testing.T
 				t.Setenv(env, "")
 				require.NoError(t, os.Unsetenv(env))
 			}
-			t.Setenv(tc.env, tc.value)
+			if tc.env != "" {
+				t.Setenv(tc.env, tc.value)
+			}
 
 			conf, err := LoadConfig[cryptoEngineOverrideConfig](nil)
 			require.ErrorContains(t, err, tc.message)
-			assert.ErrorContains(t, err, tc.env)
+			if tc.env != "" {
+				assert.ErrorContains(t, err, tc.env)
+			}
 			assert.NotContains(t, err.Error(), "yaml-secret")
 			assert.NotContains(t, err.Error(), "env-secret")
+			assert.NotContains(t, err.Error(), "12345")
 			assert.Nil(t, conf)
 		})
 	}

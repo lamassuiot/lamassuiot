@@ -146,7 +146,10 @@ func applyCryptoEngineCredentialEnv(vp *viper.Viper) error {
 	}
 	// Viper treats lists as whole values, so apply overrides to a copy of the list.
 	engines = slices.Clone(engines)
-	idCounts := countCryptoEngineIDs(engines)
+	ids, idCounts, err := decodeCryptoEngineIDs(engines)
+	if err != nil {
+		return err
+	}
 	overrides := make(map[string]string)
 	changed := false
 	for i, entry := range engines {
@@ -155,7 +158,7 @@ func applyCryptoEngineCredentialEnv(vp *viper.Viper) error {
 			continue
 		}
 
-		id, _ := engine["id"].(string)
+		id := ids[i]
 		resolved, err := resolveCryptoEngineCredentials(id, engine, idCounts[id] > 1, overrides)
 		if err != nil {
 			return err
@@ -171,21 +174,26 @@ func applyCryptoEngineCredentialEnv(vp *viper.Viper) error {
 	return nil
 }
 
-func countCryptoEngineIDs(engines []any) map[string]int {
+func decodeCryptoEngineIDs(engines []any) ([]string, map[string]int, error) {
+	ids := make([]string, len(engines))
 	counts := make(map[string]int, len(engines))
-	for _, entry := range engines {
+	for i, entry := range engines {
 		engine, _ := entry.(map[string]any)
-		if id, ok := engine["id"].(string); ok {
-			counts[id]++
+		rawID := engine["id"]
+		// Match Viper's weak decoding of CryptoEngineConfig.ID for AWS lookup and duplicate detection.
+		if err := mapstructure.WeakDecode(rawID, &ids[i]); err != nil {
+			return nil, nil, fmt.Errorf("crypto engine at index %d: id must decode to a string (got %T)", i, rawID)
 		}
+		counts[ids[i]]++
 	}
-	return counts
+	return ids, counts, nil
 }
 
 func resolveCryptoEngineCredentials(id string, engine map[string]any, duplicateID bool, overrides map[string]string) (map[string]any, error) {
 	switch engine["type"] {
 	case string(PKCS11Provider):
-		pin, hasPIN, err := resolvePKCS11PIN(id, engine["pin"], overrides)
+		pinID, _ := engine["id"].(string)
+		pin, hasPIN, err := resolvePKCS11PIN(pinID, engine["pin"], overrides)
 		if err != nil || !hasPIN {
 			return nil, err
 		}
