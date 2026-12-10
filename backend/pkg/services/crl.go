@@ -174,13 +174,8 @@ func (svc CRLServiceBackend) GetCRL(ctx context.Context, input services.GetCRLIn
 func (svc CRLServiceBackend) InitCRLSettings(ctx context.Context, caID string) (*models.CRLSettings, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
 
-	ca, err := svc.caSDK.GetCAByID(ctx, services.GetCAByIDInput{CAID: caID})
-	if err != nil {
-		lFunc.Errorf("could not get CA %s: %s", caID, err)
-		return nil, err
-	}
-
-	// One settings per CA, even for CAs sharing a key. An existing one means the event is being retried.
+	// One settings per CA, even for CAs sharing a key. An existing one means the event is being retried, maybe after
+	// the CA was deleted: it is checked before reading the CA, so that the retry ends.
 	exists, existing, err := svc.vaRepo.Get(ctx, caID)
 	if err != nil {
 		return nil, err
@@ -188,6 +183,12 @@ func (svc CRLServiceBackend) InitCRLSettings(ctx context.Context, caID string) (
 	if exists {
 		lFunc.Infof("CRL settings for CA %s already exist, keeping them", caID)
 		return existing, nil
+	}
+
+	ca, err := svc.caSDK.GetCAByID(ctx, services.GetCAByIDInput{CAID: caID})
+	if err != nil {
+		lFunc.Errorf("could not get CA %s: %s", caID, err)
+		return nil, err
 	}
 
 	// ACTIVE settings retain the key of their signer (crl_settings_signer_key_fk), and a CA without a key in the KMS
@@ -229,6 +230,11 @@ func (svc CRLServiceBackend) InitCRLSettings(ctx context.Context, caID string) (
 	_, err = svc.service.CalculateCRL(ctx, services.CalculateCRLInput{
 		CAID: caID,
 	})
+	if errors.Is(err, errs.ErrCRLSettingsConflict) {
+		// Another writer (the CRL monitor) published a CRL of the new settings first: the CA has its first CRL.
+		lFunc.Infof("the first CRL of CA %s was published by another writer meanwhile", caID)
+		return settings, nil
+	}
 	if err != nil {
 		lFunc.Errorf("something went wrong while calculating first CRL: %s", err)
 		return nil, err

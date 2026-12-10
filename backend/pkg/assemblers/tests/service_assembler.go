@@ -11,6 +11,8 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -19,22 +21,32 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/assemblers"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
 	"github.com/lamassuiot/lamassuiot/v4/shared/subsystems/pkg/test/subsystems"
+	"gorm.io/gorm"
 )
 
 type TestServiceBuilder struct {
 	withEventBus         bool
 	withVault            bool
 	withDatabase         []string
+	storageProvider      string
 	withMonitor          bool
 	withService          []Service
 	withSmtp             *config.SMTPServer
 	allowCascadeDelete   bool
 	cascadeDeleteExplSet bool
+}
+
+// sharedStorageSubsystems caches, per provider, the storage subsystem that
+// the tests of a package share. PostgreSQL is not cached here.
+var sharedStorageSubsystems struct {
+	sync.Mutex
+	backends map[string]*subsystems.SubsystemBackend
 }
 
 func (b TestServiceBuilder) WithEventBus() TestServiceBuilder {
@@ -49,6 +61,14 @@ func (b TestServiceBuilder) WithVault() TestServiceBuilder {
 
 func (b TestServiceBuilder) WithDatabase(dbs ...string) TestServiceBuilder {
 	b.withDatabase = dbs
+	return b
+}
+
+// WithStorageProvider selects the database provider used by the test
+// assembler. When omitted, LAMASSU_TEST_STORAGE_PROVIDER is used, defaulting
+// to PostgreSQL.
+func (b TestServiceBuilder) WithStorageProvider(provider string) TestServiceBuilder {
+	b.storageProvider = provider
 	return b
 }
 
@@ -87,9 +107,18 @@ func (b TestServiceBuilder) Build(t *testing.T) (*TestServer, error) {
 		}
 	}
 
-	storageConfig, err := PreparePostgresForTest(b.withDatabase)
+	provider, err := configuredTestStorageProvider(b.storageProvider)
 	if err != nil {
-		t.Fatalf("could not prepare Postgres test server: %s", err)
+		t.Fatalf("could not configure test storage provider: %s", err)
+	}
+	storageConfig, err := PrepareStorageForTest(provider, b.withDatabase)
+	if err != nil {
+		t.Fatalf("could not prepare %s test storage server: %s", provider, err)
+	}
+	if provider != "postgres" && storageConfig.BeforeEach != nil {
+		if err := storageConfig.BeforeEach(); err != nil {
+			t.Fatalf("could not reset %s test database before building server: %s", provider, err)
+		}
 	}
 
 	cryptoEngines := []CryptoEngine{GOLANG}
@@ -127,9 +156,13 @@ func (b TestServiceBuilder) BuildSuite() (*TestServer, error) {
 		}
 	}
 
-	storageConfig, err := PreparePostgresForTest(b.withDatabase)
+	provider, err := configuredTestStorageProvider(b.storageProvider)
 	if err != nil {
-		return nil, fmt.Errorf("could not prepare Postgres test server: %s", err)
+		return nil, fmt.Errorf("could not configure test storage provider: %w", err)
+	}
+	storageConfig, err := PrepareStorageForTest(provider, b.withDatabase)
+	if err != nil {
+		return nil, fmt.Errorf("could not prepare %s test storage server: %w", provider, err)
 	}
 
 	cryptoEngines := []CryptoEngine{GOLANG}
@@ -178,6 +211,9 @@ type TestStorageEngineConfig struct {
 	Config     cconfig.PluggableStorageEngine
 	BeforeEach func() error
 	AfterSuite func()
+	// OpenGORM opens a connection to the test database. Only storage
+	// subsystems shared across tests set it.
+	OpenGORM func(ctx context.Context) (*gorm.DB, error)
 }
 
 type TestCryptoEngineConfig struct {
@@ -278,6 +314,91 @@ func PreparePostgresForTest(dbs []string) (*TestStorageEngineConfig, error) {
 		AfterSuite: backend.AfterSuite,
 	}, nil
 
+}
+
+// PrepareStorageForTest starts the selected database subsystem. An empty
+// provider reads LAMASSU_TEST_STORAGE_PROVIDER and defaults to PostgreSQL.
+// Any other provider must have registered its storage subsystem.
+func PrepareStorageForTest(provider string, dbs []string) (*TestStorageEngineConfig, error) {
+	provider, err := configuredTestStorageProvider(provider)
+	if err != nil {
+		return nil, err
+	}
+	if provider == "postgres" {
+		return PreparePostgresForTest(dbs)
+	}
+	return prepareSharedStorageForTest(provider)
+}
+
+func configuredTestStorageProvider(provider string) (string, error) {
+	if strings.TrimSpace(provider) == "" {
+		provider = os.Getenv("LAMASSU_TEST_STORAGE_PROVIDER")
+	}
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	switch provider {
+	case "", "postgres", "postgresql":
+		return "postgres", nil
+	}
+	if _, ok := subsystems.LookupSubsystemBuilder[subsystems.StorageSubsystem](subsystems.SubsystemProvider(provider)); !ok {
+		return "", unregisteredTestStorageProvider(provider)
+	}
+	return provider, nil
+}
+
+func unregisteredTestStorageProvider(provider string) error {
+	if err := edition.EnterpriseOnlyError("test storage", provider); err != nil {
+		return err
+	}
+	return fmt.Errorf("test storage provider %q is not registered", provider)
+}
+
+// prepareSharedStorageForTest starts the storage subsystem registered for
+// provider once per test package and reuses it afterwards.
+func prepareSharedStorageForTest(provider string) (*TestStorageEngineConfig, error) {
+	sharedStorageSubsystems.Lock()
+	defer sharedStorageSubsystems.Unlock()
+	if backend, ok := sharedStorageSubsystems.backends[provider]; ok {
+		return sharedStorageConfig(backend), nil
+	}
+
+	storageSubsystem, ok := subsystems.LookupSubsystemBuilder[subsystems.StorageSubsystem](subsystems.SubsystemProvider(provider))
+	if !ok {
+		return nil, unregisteredTestStorageProvider(provider)
+	}
+	if err := storageSubsystem.Prepare(nil); err != nil {
+		return nil, err
+	}
+	backend, err := storageSubsystem.Run(false)
+	if err != nil {
+		return nil, err
+	}
+
+	if sharedStorageSubsystems.backends == nil {
+		sharedStorageSubsystems.backends = map[string]*subsystems.SubsystemBackend{}
+	}
+	sharedStorageSubsystems.backends[provider] = backend
+	return sharedStorageConfig(backend), nil
+}
+
+func sharedStorageConfig(backend *subsystems.SubsystemBackend) *TestStorageEngineConfig {
+	return &TestStorageEngineConfig{
+		Config:     backend.Config.(cconfig.PluggableStorageEngine),
+		BeforeEach: backend.BeforeEach,
+		OpenGORM:   backend.OpenGORM,
+	}
+}
+
+// CleanupSharedStorageForTest closes the storage containers cached for this
+// test package. Call it once from TestMain after the suite has finished.
+func CleanupSharedStorageForTest() {
+	sharedStorageSubsystems.Lock()
+	defer sharedStorageSubsystems.Unlock()
+	for provider, backend := range sharedStorageSubsystems.backends {
+		delete(sharedStorageSubsystems.backends, provider)
+		if backend.AfterSuite != nil {
+			backend.AfterSuite()
+		}
+	}
 }
 
 func PrepareCryptoEnginesForTest(engines []CryptoEngine) *TestCryptoEngineConfig {
