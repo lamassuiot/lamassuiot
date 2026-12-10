@@ -19,7 +19,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-//go:embed ecdsa_p256_key.pem
+//go:embed ecdsa_p384_key.pem
 var embeddedPrivateKey []byte
 
 // PopulateSampleData populates the system with sample DMS, devices and issuance profiles for testing
@@ -80,7 +80,7 @@ func PopulateSampleData(ctx context.Context, logger *logrus.Entry, kmsServiceURL
 		},
 		KeyMetadata: models.KeyMetadata{
 			Type: models.KeyType(x509.ECDSA),
-			Bits: 256,
+			Bits: 384,
 		},
 		CAExpiration: models.Validity{
 			Type:     models.Duration,
@@ -991,7 +991,7 @@ func createCertificateProfiles(ctx context.Context, logger *logrus.Entry, caServ
 // generateAndSignCertificate generates a CSR and signs it with the specified CA
 func generateAndSignCertificate(ctx context.Context, caService services.CAService, caID, commonName string, dnsNames []string, organization, profileID string) (*models.Certificate, error) {
 	// Generate a private key
-	privKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	privKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate private key: %w", err)
 	}
@@ -1052,7 +1052,7 @@ func importKeyAndCreateCA(ctx context.Context, logger *logrus.Entry, kmsService 
 		Tags:       []string{"sample", "root-ca"},
 		Metadata: map[string]any{
 			"sample":      true,
-			"description": "Imported ECDSA P-256 key for sample root CA",
+			"description": "Imported ECDSA P-384 key for sample root CA",
 		},
 	})
 	if err != nil {
@@ -1073,7 +1073,7 @@ func importKeyAndCreateCA(ctx context.Context, logger *logrus.Entry, kmsService 
 		KeyMetadata: models.KeyMetadata{
 			KeyID: importedKey.ID, // Use the imported key
 			Type:  models.KeyType(x509.ECDSA),
-			Bits:  256,
+			Bits:  384,
 		},
 		CAExpiration: models.Validity{
 			Type:     models.Duration,

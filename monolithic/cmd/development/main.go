@@ -20,6 +20,7 @@ import (
 	authzconfig "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/config"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/monolithic/pkg"
 	"github.com/lamassuiot/lamassuiot/v4/monolithic/pkg/eventbus/inmemory"
 	"github.com/lamassuiot/lamassuiot/v4/monolithic/pkg/sampledata"
@@ -109,6 +110,7 @@ func main() {
 	disableUI := flag.Bool("disable-ui", false, "Disable UI docker loading")
 	disableWFX := flag.Bool("disable-wfx", false, "Disable WFX docker loading")
 	sampleData := flag.Bool("sample-data", false, "populate the server with sample data for manual testing")
+	noCryptoPolicy := flag.Bool("no-crypto-policy", false, "disable the system crypto policy (default: strict, refuses RSA < 3072, ECDSA < P-384 and AES < 256)")
 	enableAuthz := flag.Bool("authz", false, "enable authz service (requires Postgres)")
 	authzPkiSchema := flag.String("authz-pki-schema", "/home/ubuntu/dev/lamassu/lamassuiot/connectors/authz/pki.json", "path to PKI schema JSON file for authz service")
 	authzSchema := flag.String("authz-schema", "/home/ubuntu/dev/lamassu/lamassuiot/connectors/authz/authz.json", "path to Authz schema JSON file for authz service")
@@ -546,6 +548,7 @@ func main() {
 		},
 		Storage:            *pluglableStorageConfig,
 		PopulateSampleData: *sampleData,
+		CryptoPolicy:       devCryptoPolicy(*noCryptoPolicy),
 		SSEEnabled:         !*disableSSE,
 		AuthzProxyPrefixes: splitCommaSeparated(*authzProxyPrefixes),
 		AuthzConfig:        buildAuthzConfig(*enableAuthz, storageConfig, eventBus, dlqEventBus, *authzSchema, *authzPkiSchema, *authzPreloadDir, *authzBootstrapJSON, *authzHTTPSchemas),
@@ -713,4 +716,13 @@ func buildAuthzConfig(enabled bool, storageConfig cconfig.PluggableStorageEngine
 		PreloadDir:        preloadDir,
 		Bootstrap:         bootstrap,
 	}
+}
+
+// devCryptoPolicy keeps the strict factory default unless disabled, in which case an explicit empty list lifts every
+// restriction.
+func devCryptoPolicy(disabled bool) config.CryptoPolicy {
+	if !disabled {
+		return config.CryptoPolicy{}
+	}
+	return config.CryptoPolicy{RestrictedAlgorithms: &[]models.AlgorithmRule{}}
 }

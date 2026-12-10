@@ -1,6 +1,7 @@
 package pkg
 
 import (
+	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	authzconfig "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/config"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	laws "github.com/lamassuiot/lamassuiot/v4/shared/aws"
@@ -38,6 +39,8 @@ type MonolithicConfig struct {
 	PopulateSampleData    bool                           `mapstructure:"populate_sample_data"`
 	SSEEnabled            bool                           `mapstructure:"sse_enabled"`
 	AuthzConfig           *authzconfig.AuthzConfig       `mapstructure:"authz"`
+	// CryptoPolicy is the KMS system crypto policy; its zero value is the strict factory default.
+	CryptoPolicy config.CryptoPolicy `mapstructure:"crypto_policy"`
 }
 
 type MonolithicAWSIoTManagerConfig struct {

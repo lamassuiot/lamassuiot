@@ -120,7 +120,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 			OpenAPI:      cconfig.OpenAPIConfig{Enabled: true},
 			Logs:         svcLogs,
 			Server:       svcServer,
-			CryptoPolicy: cconfig.CryptoPolicy{},
+			CryptoPolicy: conf.CryptoPolicy,
 			CryptoEngineConfig: config.CryptoEngines{
 				LogLevel:      cconfig.Info,
 				DefaultEngine: conf.CryptoEngines[0].ID,
