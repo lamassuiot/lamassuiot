@@ -146,14 +146,7 @@ func applyCryptoEngineCredentialEnv(vp *viper.Viper) error {
 	}
 	// Viper treats lists as whole values, so apply overrides to a copy of the list.
 	engines = slices.Clone(engines)
-	idCounts := make(map[string]int, len(engines))
-	for _, entry := range engines {
-		if engine, ok := entry.(map[string]any); ok {
-			if id, ok := engine["id"].(string); ok {
-				idCounts[id]++
-			}
-		}
-	}
+	idCounts := countCryptoEngineIDs(engines)
 	overrides := make(map[string]string)
 	changed := false
 	for i, entry := range engines {
@@ -163,30 +156,13 @@ func applyCryptoEngineCredentialEnv(vp *viper.Viper) error {
 		}
 
 		id, _ := engine["id"].(string)
-		switch engine["type"] {
-		case string(PKCS11Provider):
-			pin, hasPIN, err := resolvePKCS11PIN(id, engine["pin"], overrides)
-			if err != nil {
-				return err
-			}
-			if hasPIN {
-				engine = maps.Clone(engine)
-				engine["pin"] = pin
-				engines[i] = engine
-				changed = true
-			}
-		case string(AWSKMSProvider), string(AWSSecretsManagerProvider):
-			if engine["auth_method"] != "static" {
-				continue
-			}
-			resolved, err := resolveAWSStaticCredentials(id, engine, idCounts[id] > 1, overrides)
-			if err != nil {
-				return err
-			}
-			if resolved != nil {
-				engines[i] = resolved
-				changed = true
-			}
+		resolved, err := resolveCryptoEngineCredentials(id, engine, idCounts[id] > 1, overrides)
+		if err != nil {
+			return err
+		}
+		if resolved != nil {
+			engines[i] = resolved
+			changed = true
 		}
 	}
 	if changed {
@@ -195,42 +171,78 @@ func applyCryptoEngineCredentialEnv(vp *viper.Viper) error {
 	return nil
 }
 
+func countCryptoEngineIDs(engines []any) map[string]int {
+	counts := make(map[string]int, len(engines))
+	for _, entry := range engines {
+		engine, _ := entry.(map[string]any)
+		if id, ok := engine["id"].(string); ok {
+			counts[id]++
+		}
+	}
+	return counts
+}
+
+func resolveCryptoEngineCredentials(id string, engine map[string]any, duplicateID bool, overrides map[string]string) (map[string]any, error) {
+	switch engine["type"] {
+	case string(PKCS11Provider):
+		pin, hasPIN, err := resolvePKCS11PIN(id, engine["pin"], overrides)
+		if err != nil || !hasPIN {
+			return nil, err
+		}
+		resolved := maps.Clone(engine)
+		resolved["pin"] = pin
+		return resolved, nil
+	case string(AWSKMSProvider), string(AWSSecretsManagerProvider):
+		if engine["auth_method"] == "static" {
+			return resolveAWSStaticCredentials(id, engine, duplicateID, overrides)
+		}
+	}
+	return nil, nil
+}
+
 func resolveAWSStaticCredentials(id string, engine map[string]any, duplicateID bool, overrides map[string]string) (map[string]any, error) {
 	var resolved map[string]any
 	for _, field := range []string{"secret_access_key", "session_token"} {
 		envName := "LAMASSU_AWS_" + strings.ToUpper(field) + "_" + credentialSchemaEnvPart(strings.ToUpper(id))
-		value, set := os.LookupEnv(envName)
-		if id != "" && set {
-			if duplicateID {
-				return nil, fmt.Errorf("duplicate engine ID %q for AWS credential environment variable %s", id, envName)
-			}
-			if previousID, exists := overrides[envName]; exists {
-				return nil, fmt.Errorf("AWS engines %q and %q use the same environment variable %s", previousID, id, envName)
-			}
-			overrides[envName] = id
-			if value == "" {
-				return nil, fmt.Errorf("credential environment variable %s is set but empty for AWS engine %q", envName, id)
-			}
-		} else {
-			raw := engine[field]
-			if raw == nil {
-				continue
-			}
-			var ok bool
-			value, ok = raw.(string)
-			if !ok {
-				if _, ok := raw.(Password); ok {
-					continue
-				}
-				return nil, fmt.Errorf("AWS engine %q: %s must be a string", id, field)
-			}
+		value, set, err := resolveAWSCredentialEnv(id, envName, duplicateID, overrides)
+		if err != nil {
+			return nil, err
 		}
-		if resolved == nil {
-			resolved = maps.Clone(engine)
+		raw := engine[field]
+		if set {
+			raw = value
 		}
-		resolved[field] = Password(value)
+		switch value := raw.(type) {
+		case nil, Password:
+			continue
+		case string:
+			if resolved == nil {
+				resolved = maps.Clone(engine)
+			}
+			resolved[field] = Password(value)
+		default:
+			return nil, fmt.Errorf("AWS engine %q: %s must be a string", id, field)
+		}
 	}
 	return resolved, nil
+}
+
+func resolveAWSCredentialEnv(id, envName string, duplicateID bool, overrides map[string]string) (string, bool, error) {
+	value, set := os.LookupEnv(envName)
+	if id == "" || !set {
+		return "", false, nil
+	}
+	if duplicateID {
+		return "", false, fmt.Errorf("duplicate engine ID %q for AWS credential environment variable %s", id, envName)
+	}
+	if previousID, exists := overrides[envName]; exists {
+		return "", false, fmt.Errorf("AWS engines %q and %q use the same environment variable %s", previousID, id, envName)
+	}
+	overrides[envName] = id
+	if value == "" {
+		return "", false, fmt.Errorf("credential environment variable %s is set but empty for AWS engine %q", envName, id)
+	}
+	return value, true, nil
 }
 
 func resolvePKCS11PIN(id string, rawPIN any, overrides map[string]string) (Password, bool, error) {
