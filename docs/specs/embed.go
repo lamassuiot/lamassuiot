@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-
 // Package specs embeds the OpenAPI specifications served by each service.
 // The YAML files in this directory are the single source of truth for the HTTP APIs.
 package specs

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-
 // Package upgradecheck reports, before an upgrade, the conditions under which the upgrade migrations would abort.
 // It only reads: it never writes database rows or keys.
 package upgradecheck

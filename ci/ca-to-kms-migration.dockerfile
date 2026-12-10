@@ -51,5 +51,6 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 #   - a minimal (~2 MB) static-binary runtime with CA certificates and tzdata included
 #   - a pre-configured non-root user (UID/GID 65532) with no shell or package manager
 FROM gcr.io/distroless/static-debian13:nonroot
+COPY LICENSE NOTICE LICENSING.md /licenses/
 COPY --from=builder /app/ca-to-kms-migration /ca-to-kms-migration
 ENTRYPOINT ["/ca-to-kms-migration"]

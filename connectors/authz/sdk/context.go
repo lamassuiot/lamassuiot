@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-
 package sdk
 
 // authzQueryContextKey is an unexported type to prevent collisions with other

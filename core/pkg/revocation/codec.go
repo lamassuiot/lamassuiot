@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-
 // Package revocation holds the X.509 codecs and rules that decide whether an OCSP response or a CRL proves that a
 // certificate is not revoked (RFC 5280, RFC 6960).
 //

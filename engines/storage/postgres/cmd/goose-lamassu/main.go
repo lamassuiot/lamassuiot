@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-
 // This is custom goose-lamassu binary for Lamassu PostgreSQL databases.
 // Based on: https://github.com/pressly/goose/blob/main/examples/go-migrations/main.go
 

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-
 // upgrade-check reports, on a 3.8 database already moved to the pki schemas, the conditions under which the v4
 // upgrade migrations would abort. It only reads; see README.md.
 package main

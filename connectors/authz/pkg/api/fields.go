@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-
 package api
 
 import "github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"

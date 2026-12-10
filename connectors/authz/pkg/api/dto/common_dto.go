@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-
 package dto
 
 // ErrorResponse represents an API error

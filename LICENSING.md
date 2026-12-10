@@ -14,11 +14,25 @@ to it. Its terms are agreed in writing with LKS S. Coop. and are not published
 in this repository. To ask about a commercial license, contact LKS S. Coop.
 through <https://www.lamassu.io>.
 
-Each Go source file states its license with an SPDX identifier:
+## Scope
 
-```go
-// SPDX-License-Identifier: AGPL-3.0-only
-```
+`AGPL-3.0-only` covers every file in this repository: Go source code, OpenAPI
+specifications, database migrations, Dockerfiles, workflows, documentation and
+every other file, whether or not it carries a license notice. Source files do
+not carry per-file license headers. The exceptions are:
+
+- Code adapted from third parties, which keeps its own license and notice in
+  the file and in [NOTICE](NOTICE). Today this is only
+  [`core/pkg/models/timeduration.go`](core/pkg/models/timeduration.go), whose
+  duration parsing and formatting functions come from the Go standard library
+  under `BSD-3-Clause`.
+- Third-party Go modules, which are not part of this repository and keep their
+  own licenses (see [Third-party code](#third-party-code)).
+- Enterprise components under an `ee/` directory, if any (see
+  [Enterprise components](#enterprise-components)).
+
+The container images built from [`ci/`](ci/) ship `LICENSE`, `NOTICE` and this
+file under `/licenses/`.
 
 ## Versions published under MPL-2.0
 
@@ -40,7 +54,8 @@ Third-party code keeps its own license:
 
 - The Go modules this project depends on, listed in [go.mod](go.mod), are
   distributed under their own licenses. Their license and notice files are
-  distributed with their source code.
+  distributed with their source code and with the `vendor.zip` asset of each
+  release.
 - [`core/pkg/models/timeduration.go`](core/pkg/models/timeduration.go) contains
   code adapted from the Go standard library under `BSD-3-Clause`. Its license
   text is in [NOTICE](NOTICE).
