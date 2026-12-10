@@ -510,12 +510,11 @@ func TestCreateCA(t *testing.T) {
 				profileWithEnforcement, err := serverTest.CA.Service.CreateIssuanceProfile(context.Background(), services.CreateIssuanceProfileInput{
 					Profile: models.IssuanceProfile{
 						Validity: models.Validity{Type: models.Duration, Duration: issuanceDur},
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:              true,
-							AllowRSAKeys:         false,
-							AllowECDSAKeys:       true,
-							AllowedECDSAKeySizes: []int{256, 384},
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowRSA:   false,
+							AllowECDSA: true,
+							ECDSASizes: []int{256, 384},
+						}),
 					},
 				})
 				if err != nil {
@@ -528,12 +527,11 @@ func TestCreateCA(t *testing.T) {
 					SignAsCA:     true,
 					HonorSubject: true,
 					KeyUsage:     models.X509KeyUsage(x509.KeyUsageCertSign | x509.KeyUsageCRLSign),
-					CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-						Enabled:              true,
-						AllowRSAKeys:         false,
-						AllowECDSAKeys:       true,
-						AllowedECDSAKeySizes: []int{256, 384},
-					},
+					CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+						AllowRSA:   false,
+						AllowECDSA: true,
+						ECDSASizes: []int{256, 384},
+					}),
 				}
 
 				// Try to create CA with RSA key but profile disallows it
@@ -560,12 +558,11 @@ func TestCreateCA(t *testing.T) {
 				profileWithEnforcement, err := serverTest.CA.Service.CreateIssuanceProfile(context.Background(), services.CreateIssuanceProfileInput{
 					Profile: models.IssuanceProfile{
 						Validity: models.Validity{Type: models.Duration, Duration: issuanceDur},
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:            true,
-							AllowRSAKeys:       true,
-							AllowedRSAKeySizes: []int{2048, 4096},
-							AllowECDSAKeys:     false,
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowRSA:   true,
+							RSASizes:   []int{2048, 4096},
+							AllowECDSA: false,
+						}),
 					},
 				})
 				if err != nil {
@@ -578,12 +575,11 @@ func TestCreateCA(t *testing.T) {
 					SignAsCA:     true,
 					HonorSubject: true,
 					KeyUsage:     models.X509KeyUsage(x509.KeyUsageCertSign | x509.KeyUsageCRLSign),
-					CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-						Enabled:            true,
-						AllowRSAKeys:       true,
-						AllowedRSAKeySizes: []int{2048, 4096},
-						AllowECDSAKeys:     false,
-					},
+					CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+						AllowRSA:   true,
+						RSASizes:   []int{2048, 4096},
+						AllowECDSA: false,
+					}),
 				}
 
 				// Try to create CA with ECDSA key but profile disallows it
@@ -610,12 +606,11 @@ func TestCreateCA(t *testing.T) {
 				profileWithEnforcement, err := serverTest.CA.Service.CreateIssuanceProfile(context.Background(), services.CreateIssuanceProfileInput{
 					Profile: models.IssuanceProfile{
 						Validity: models.Validity{Type: models.Duration, Duration: issuanceDur},
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:            true,
-							AllowRSAKeys:       true,
-							AllowedRSAKeySizes: []int{4096}, // Only allow 4096-bit RSA
-							AllowECDSAKeys:     false,
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowRSA:   true,
+							RSASizes:   []int{4096}, // Only allow 4096-bit RSA
+							AllowECDSA: false,
+						}),
 					},
 				})
 				if err != nil {
@@ -628,12 +623,11 @@ func TestCreateCA(t *testing.T) {
 					SignAsCA:     true,
 					HonorSubject: true,
 					KeyUsage:     models.X509KeyUsage(x509.KeyUsageCertSign | x509.KeyUsageCRLSign),
-					CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-						Enabled:            true,
-						AllowRSAKeys:       true,
-						AllowedRSAKeySizes: []int{4096},
-						AllowECDSAKeys:     false,
-					},
+					CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+						AllowRSA:   true,
+						RSASizes:   []int{4096},
+						AllowECDSA: false,
+					}),
 				}
 
 				// Try to create CA with 2048-bit RSA key but profile only allows 4096
@@ -660,12 +654,11 @@ func TestCreateCA(t *testing.T) {
 				profileWithEnforcement, err := serverTest.CA.Service.CreateIssuanceProfile(context.Background(), services.CreateIssuanceProfileInput{
 					Profile: models.IssuanceProfile{
 						Validity: models.Validity{Type: models.Duration, Duration: issuanceDur},
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:              true,
-							AllowRSAKeys:         false,
-							AllowECDSAKeys:       true,
-							AllowedECDSAKeySizes: []int{384, 521}, // Only allow 384 and 521-bit ECDSA
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowRSA:   false,
+							AllowECDSA: true,
+							ECDSASizes: []int{384, 521}, // Only allow 384 and 521-bit ECDSA
+						}),
 					},
 				})
 				if err != nil {
@@ -678,12 +671,11 @@ func TestCreateCA(t *testing.T) {
 					SignAsCA:     true,
 					HonorSubject: true,
 					KeyUsage:     models.X509KeyUsage(x509.KeyUsageCertSign | x509.KeyUsageCRLSign),
-					CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-						Enabled:              true,
-						AllowRSAKeys:         false,
-						AllowECDSAKeys:       true,
-						AllowedECDSAKeySizes: []int{384, 521},
-					},
+					CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+						AllowRSA:   false,
+						AllowECDSA: true,
+						ECDSASizes: []int{384, 521},
+					}),
 				}
 
 				// Try to create CA with 256-bit ECDSA key but profile only allows 384 and 521
@@ -710,12 +702,11 @@ func TestCreateCA(t *testing.T) {
 				profileWithEnforcement, err := serverTest.CA.Service.CreateIssuanceProfile(context.Background(), services.CreateIssuanceProfileInput{
 					Profile: models.IssuanceProfile{
 						Validity: models.Validity{Type: models.Duration, Duration: issuanceDur},
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:            true,
-							AllowRSAKeys:       true,
-							AllowedRSAKeySizes: []int{2048, 4096},
-							AllowECDSAKeys:     false,
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowRSA:   true,
+							RSASizes:   []int{2048, 4096},
+							AllowECDSA: false,
+						}),
 					},
 				})
 				if err != nil {
@@ -728,12 +719,11 @@ func TestCreateCA(t *testing.T) {
 					SignAsCA:     true,
 					HonorSubject: true,
 					KeyUsage:     models.X509KeyUsage(x509.KeyUsageCertSign | x509.KeyUsageCRLSign),
-					CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-						Enabled:            true,
-						AllowRSAKeys:       true,
-						AllowedRSAKeySizes: []int{2048, 4096},
-						AllowECDSAKeys:     false,
-					},
+					CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+						AllowRSA:   true,
+						RSASizes:   []int{2048, 4096},
+						AllowECDSA: false,
+					}),
 				}
 
 				// Create CA with 2048-bit RSA key (allowed)
@@ -776,12 +766,11 @@ func TestCreateCA(t *testing.T) {
 				profileWithEnforcement, err := serverTest.CA.Service.CreateIssuanceProfile(context.Background(), services.CreateIssuanceProfileInput{
 					Profile: models.IssuanceProfile{
 						Validity: models.Validity{Type: models.Duration, Duration: issuanceDur},
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:              true,
-							AllowRSAKeys:         false,
-							AllowECDSAKeys:       true,
-							AllowedECDSAKeySizes: []int{256, 384, 521},
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowRSA:   false,
+							AllowECDSA: true,
+							ECDSASizes: []int{256, 384, 521},
+						}),
 					},
 				})
 				if err != nil {
@@ -794,12 +783,11 @@ func TestCreateCA(t *testing.T) {
 					SignAsCA:     true,
 					HonorSubject: true,
 					KeyUsage:     models.X509KeyUsage(x509.KeyUsageCertSign | x509.KeyUsageCRLSign),
-					CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-						Enabled:              true,
-						AllowRSAKeys:         false,
-						AllowECDSAKeys:       true,
-						AllowedECDSAKeySizes: []int{256, 384, 521},
-					},
+					CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+						AllowRSA:   false,
+						AllowECDSA: true,
+						ECDSASizes: []int{256, 384, 521},
+					}),
 				}
 
 				// Create CA with 256-bit ECDSA key (allowed)
@@ -855,12 +843,11 @@ func TestCreateCA(t *testing.T) {
 				profileWithEnforcement, err := serverTest.CA.Service.CreateIssuanceProfile(context.Background(), services.CreateIssuanceProfileInput{
 					Profile: models.IssuanceProfile{
 						Validity: models.Validity{Type: models.Duration, Duration: issuanceDur},
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:            true,
-							AllowRSAKeys:       true,
-							AllowedRSAKeySizes: []int{4096},
-							AllowECDSAKeys:     false,
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowRSA:   true,
+							RSASizes:   []int{4096},
+							AllowECDSA: false,
+						}),
 					},
 				})
 				if err != nil {
@@ -873,12 +860,11 @@ func TestCreateCA(t *testing.T) {
 					SignAsCA:     true,
 					HonorSubject: true,
 					KeyUsage:     models.X509KeyUsage(x509.KeyUsageCertSign | x509.KeyUsageCRLSign),
-					CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-						Enabled:            true,
-						AllowRSAKeys:       true,
-						AllowedRSAKeySizes: []int{4096},
-						AllowECDSAKeys:     false,
-					},
+					CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+						AllowRSA:   true,
+						RSASizes:   []int{4096},
+						AllowECDSA: false,
+					}),
 				}
 
 				// Try to create subordinate CA with 2048-bit RSA key (not allowed)
@@ -919,13 +905,12 @@ func TestCreateCA(t *testing.T) {
 				profileWithEnforcement, err := serverTest.CA.Service.CreateIssuanceProfile(context.Background(), services.CreateIssuanceProfileInput{
 					Profile: models.IssuanceProfile{
 						Validity: models.Validity{Type: models.Duration, Duration: issuanceDur},
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:              true,
-							AllowRSAKeys:         true,
-							AllowedRSAKeySizes:   []int{2048, 4096},
-							AllowECDSAKeys:       true,
-							AllowedECDSAKeySizes: []int{256, 384},
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowRSA:   true,
+							RSASizes:   []int{2048, 4096},
+							AllowECDSA: true,
+							ECDSASizes: []int{256, 384},
+						}),
 					},
 				})
 				if err != nil {
@@ -938,13 +923,12 @@ func TestCreateCA(t *testing.T) {
 					SignAsCA:     true,
 					HonorSubject: true,
 					KeyUsage:     models.X509KeyUsage(x509.KeyUsageCertSign | x509.KeyUsageCRLSign),
-					CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-						Enabled:              true,
-						AllowRSAKeys:         true,
-						AllowedRSAKeySizes:   []int{2048, 4096},
-						AllowECDSAKeys:       true,
-						AllowedECDSAKeySizes: []int{256, 384},
-					},
+					CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+						AllowRSA:   true,
+						RSASizes:   []int{2048, 4096},
+						AllowECDSA: true,
+						ECDSASizes: []int{256, 384},
+					}),
 				}
 
 				// Create subordinate CA with 4096-bit RSA key (allowed)
@@ -2042,11 +2026,10 @@ func TestSignCertificate(t *testing.T) {
 						HonorExtensions:        true,
 						Validity:               validity,
 						SignAsCA:               false,
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:        true,
-							AllowECDSAKeys: false,
-							AllowRSAKeys:   true,
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowECDSA: false,
+							AllowRSA:   true,
+						}),
 					},
 				})
 				if err != nil {
@@ -2120,11 +2103,10 @@ func TestSignCertificate(t *testing.T) {
 						HonorExtensions:        true,
 						Validity:               validity,
 						SignAsCA:               false,
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:        true,
-							AllowECDSAKeys: true,
-							AllowRSAKeys:   false,
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowECDSA: true,
+							AllowRSA:   false,
+						}),
 					},
 				})
 				if err != nil {
@@ -2198,12 +2180,11 @@ func TestSignCertificate(t *testing.T) {
 						HonorExtensions:        true,
 						Validity:               validity,
 						SignAsCA:               false,
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:              true,
-							AllowECDSAKeys:       true,
-							AllowedECDSAKeySizes: []int{256, 384},
-							AllowRSAKeys:         false,
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowECDSA: true,
+							ECDSASizes: []int{256, 384},
+							AllowRSA:   false,
+						}),
 					},
 				})
 				if err != nil {
@@ -2267,12 +2248,11 @@ func TestSignCertificate(t *testing.T) {
 						HonorExtensions:        true,
 						Validity:               validity,
 						SignAsCA:               false,
-						CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-							Enabled:            true,
-							AllowECDSAKeys:     true,
-							AllowedRSAKeySizes: []int{2048},
-							AllowRSAKeys:       true,
-						},
+						CryptoProfileID: legacyCryptoProfile(t, legacyEnforcement{
+							AllowECDSA: true,
+							RSASizes:   []int{2048},
+							AllowRSA:   true,
+						}),
 					},
 				})
 				if err != nil {

@@ -114,7 +114,7 @@ func (r *estHttpRoutes) EnrollReenroll(ctx *gin.Context) {
 		signedCrt, err = r.svc.Enroll(ctx.Request.Context(), csr, params.APS)
 	}
 	if err != nil {
-		ctx.JSON(500, gin.H{"err": err.Error()})
+		ctx.JSON(estErrorStatus(err), gin.H{"err": err.Error()})
 		return
 	}
 
@@ -179,7 +179,7 @@ func (r *estHttpRoutes) ServerKeyGen(ctx *gin.Context) {
 
 	crt, key, err := r.svc.ServerKeyGen(ctx.Request.Context(), csr, params.APS)
 	if err != nil {
-		ctx.JSON(500, gin.H{"err": err.Error()})
+		ctx.JSON(estErrorStatus(err), gin.H{"err": err.Error()})
 		return
 	}
 
@@ -369,4 +369,13 @@ func EncodeError(_ context.Context, err error, w http.ResponseWriter) {
 		panic("encodeError with nil error")
 	}
 	http.Error(w, err.Error(), http.StatusInternalServerError)
+}
+
+// estErrorStatus answers 400 for a key the crypto policy refuses (or an unknown crypto profile) and 503 while the CA
+// cannot load the policy; anything else stays a 500.
+func estErrorStatus(err error) int {
+	if code, ok := cryptoPolicyErrorStatus(err); ok {
+		return code
+	}
+	return 500
 }

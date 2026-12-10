@@ -12,6 +12,14 @@ import (
 
 type KMSService interface {
 	GetCryptoEngineProvider(ctx context.Context) ([]*models.CryptoEngineProvider, error)
+	// GetCryptoPolicy returns the effective system crypto policy (restricted algorithms and AES modes).
+	GetCryptoPolicy(ctx context.Context) (*models.CryptoPolicy, error)
+
+	GetCryptoProfiles(ctx context.Context, input GetCryptoProfilesInput) (string, error)
+	GetCryptoProfile(ctx context.Context, input GetCryptoProfileInput) (*models.CryptoProfile, error)
+	CreateCryptoProfile(ctx context.Context, input CreateCryptoProfileInput) (*models.CryptoProfile, error)
+	UpdateCryptoProfile(ctx context.Context, input UpdateCryptoProfileInput) (*models.CryptoProfile, error)
+	DeleteCryptoProfile(ctx context.Context, input DeleteCryptoProfileInput) error
 
 	GetKeys(ctx context.Context, input GetKeysInput) (string, error)
 	GetKey(ctx context.Context, input GetKeyInput) (*models.Key, error)
@@ -56,6 +64,32 @@ type GetKeysInput struct {
 	resources.ListInput[models.Key]
 }
 
+type GetCryptoProfilesInput struct {
+	resources.ListInput[models.CryptoProfile]
+}
+
+type GetCryptoProfileInput struct {
+	ID string `validate:"required"`
+}
+
+// CreateCryptoProfileInput creates a named allow-list of key families and sizes.
+type CreateCryptoProfileInput struct {
+	Name              string
+	Description       string
+	AllowedAlgorithms []models.AlgorithmRule
+}
+
+type UpdateCryptoProfileInput struct {
+	ID                string `validate:"required"`
+	Name              string
+	Description       string
+	AllowedAlgorithms []models.AlgorithmRule
+}
+
+type DeleteCryptoProfileInput struct {
+	ID string `validate:"required"`
+}
+
 // GetKeysByPublicKeyInput finds the keys of a key pair from its public key, which is what links a
 // certificate to its key: a certificate's SKI is whatever its issuer wrote. Without EngineID it
 // returns every engine's copy of the key.
@@ -88,6 +122,8 @@ type CreateKeyInput struct {
 	UsageLimits    *kmip.UsageLimits
 	// Parameters is the default Cryptographic Parameters of a symmetric key, checked against the crypto policy.
 	Parameters *kmip.CryptographicParameters
+	// CryptoProfileID names a crypto profile the key spec must also satisfy, after the system crypto policy.
+	CryptoProfileID string
 }
 
 // SignMessageInput addresses the key with exactly one of Identifier (REST: see GetKeyInput) and ObjectID (KMIP: the
@@ -136,6 +172,8 @@ type ImportKeyInput struct {
 	Name       string
 	Tags       []string
 	Metadata   map[string]any
+	// CryptoProfileID names a crypto profile the key spec must also satisfy, after the system crypto policy.
+	CryptoProfileID string
 }
 
 type UpdateKeyMetadataInput struct {

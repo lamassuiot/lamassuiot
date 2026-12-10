@@ -15,6 +15,19 @@
       "direct_grants": [
         "*"
       ]
+    },
+    {
+      "namespace": "pki",
+      "schema_name": "kms",
+      "entity_type": "crypto_profile",
+      "actions": [
+        "read",
+        "ui"
+      ],
+      "relations": [],
+      "direct_grants": [
+        "*"
+      ]
     }
   ]
 }

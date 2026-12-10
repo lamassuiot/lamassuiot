@@ -45,7 +45,9 @@ func (e *env) startServices() *tests.TestServer {
 	srv, err := tests.AssembleServices(
 		&tests.TestStorageEngineConfig{Config: e.storageConf()},
 		&tests.TestEventBusConfig{Config: cconfig.EventBusEngine{Enabled: false}},
-		&tests.TestCryptoEngineConfig{Config: e.cryptoEngines()},
+		// The 3.8 fixtures use RSA-2048 and P-256 keys: the system crypto policy is turned off, as an operator who keeps
+		// them relaxes it before upgrading.
+		&tests.TestCryptoEngineConfig{Config: e.cryptoEngines(), Policy: config.CryptoPolicy{RestrictedAlgorithms: &[]models.AlgorithmRule{}}},
 		nil, []tests.Service{tests.CA, tests.VA}, false, false)
 	require.NoError(e.t, err)
 	e.t.Cleanup(srv.AfterSuite)

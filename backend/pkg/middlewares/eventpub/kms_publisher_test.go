@@ -148,3 +148,16 @@ func TestKMSEncryptDecryptPublishNoEvent(t *testing.T) {
 	assert.NoError(t, err)
 	pub.AssertNotCalled(t, "PublishCloudEvent", mock.Anything, mock.Anything)
 }
+
+// Crypto profile writes publish crypto_profile.* events; a failed write publishes nothing.
+func TestKMSCryptoProfileEvents(t *testing.T) {
+	kmsWithErrors(t, "CreateCryptoProfile", services.CreateCryptoProfileInput{}, models.EventCreateCryptoProfile, &models.CryptoProfile{})
+	kmsWithoutErrors(t, "CreateCryptoProfile", services.CreateCryptoProfileInput{}, models.EventCreateCryptoProfile, &models.CryptoProfile{ID: "p"})
+	prev := func(m *svcmock.MockKMSService) {
+		m.On("GetCryptoProfile", mock.Anything, mock.Anything).Return(&models.CryptoProfile{ID: "p"}, nil)
+	}
+	kmsWithErrors(t, "UpdateCryptoProfile", services.UpdateCryptoProfileInput{ID: "p"}, models.EventUpdateCryptoProfile, &models.CryptoProfile{}, prev)
+	kmsWithoutErrors(t, "UpdateCryptoProfile", services.UpdateCryptoProfileInput{ID: "p"}, models.EventUpdateCryptoProfile, &models.CryptoProfile{ID: "p"}, prev)
+	kmsWithErrorsSingleResult(t, "DeleteCryptoProfile", services.DeleteCryptoProfileInput{ID: "p"}, models.EventDeleteCryptoProfile, prev)
+	kmsWithoutErrorsSingleResult(t, "DeleteCryptoProfile", services.DeleteCryptoProfileInput{ID: "p"}, models.EventDeleteCryptoProfile, prev)
+}

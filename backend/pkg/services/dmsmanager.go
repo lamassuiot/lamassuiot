@@ -106,6 +106,7 @@ func (svc DMSManagerServiceBackend) CreateDMS(ctx context.Context, input service
 		lFunc.Errorf("webhook validation error: %s", err)
 		return nil, err
 	}
+	warnLegacyCryptoEnforcement(lFunc, input.Settings.IssuanceProfile)
 	lFunc.Debugf("checking if DMS '%s' exists", input.ID)
 	if exists, _, err := svc.dmsStorage.SelectExists(ctx, input.ID); err != nil {
 		lFunc.Errorf("something went wrong while checking if DMS '%s' exists in storage engine: %s", input.ID, err)
@@ -145,6 +146,7 @@ func (svc DMSManagerServiceBackend) UpdateDMS(ctx context.Context, input service
 		lFunc.Errorf("webhook validation error: %s", err)
 		return nil, err
 	}
+	warnLegacyCryptoEnforcement(lFunc, input.Settings.IssuanceProfile)
 
 	dms, err := svc.GetDMSByID(ctx, services.GetDMSByIDInput{ID: input.ID})
 	if err != nil {
@@ -1464,4 +1466,12 @@ func (svc DMSManagerServiceBackend) getProfileForCA(ctx context.Context, caID st
 	}
 
 	return profile, nil
+}
+
+// warnLegacyCryptoEnforcement drops the 3.8 crypto_enforcement block of an inline issuance profile, which
+// crypto_profile_id replaces, and logs that it was ignored.
+func warnLegacyCryptoEnforcement(logger *logrus.Entry, profile *models.IssuanceProfile) {
+	if profile.DropLegacyCryptoEnforcement() {
+		logger.Warn("DMS issuance profile: the crypto_enforcement block is ignored since v4; reference a crypto profile with crypto_profile_id instead")
+	}
 }

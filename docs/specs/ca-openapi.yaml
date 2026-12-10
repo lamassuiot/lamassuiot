@@ -1582,30 +1582,17 @@ components:
           $ref: '#/components/schemas/Subject'
         honor_extensions:
           type: boolean
-        crypto_enforcement:
-          $ref: '#/components/schemas/CreateIssuanceProfileCryptoEnforcementBody'
+        crypto_profile_id:
+          type: string
+          nullable: true
+          description: >-
+            Crypto profile (KMS) the public key of every certificate issued with this profile must satisfy, after the
+            system crypto policy. Null: no profile check. An unknown id is a 400. Replaces the 3.8 crypto_enforcement
+            block: a request that still sends crypto_enforcement is accepted and the block is ignored.
 
     CreateUpdateIssuanceProfileBody:
       allOf:
         - $ref: '#/components/schemas/IssuanceProfile'
-
-    CreateIssuanceProfileCryptoEnforcementBody:
-      type: object
-      properties:
-        enabled:
-          type: boolean
-        allow_rsa_keys:
-          type: boolean
-        allowed_rsa_key_sizes:
-          type: array
-          items:
-            type: integer
-        allow_ecdsa_keys:
-          type: boolean
-        allowed_ecdsa_key_sizes:
-          type: array
-          items:
-            type: integer
 
     CAStats:
       type: object

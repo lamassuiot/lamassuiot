@@ -782,7 +782,13 @@ components:
     IssuanceProfile:
       type: object
       additionalProperties: true
-      description: Embedded issuance profile reference
+      description: >-
+        Embedded issuance profile (see the CA API). Its crypto_profile_id references a crypto profile of the KMS; the 3.8
+        crypto_enforcement block is ignored.
+      properties:
+        crypto_profile_id:
+          type: string
+          nullable: true
 
     BindIdentityToDeviceOutput:
       type: object

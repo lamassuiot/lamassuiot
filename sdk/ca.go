@@ -150,7 +150,10 @@ func (cli *httpCAClient) CreateCA(ctx context.Context, input services.CreateCAIn
 		CAIssuanceProfileID: input.CAIssuanceProfileID,
 		CAIssuanceProfile:   input.CAIssuanceProfile,
 	}, map[int][]error{
+		503: {errs.ErrCryptoPolicyUnavailable},
 		400: {
+			errs.ErrCryptoPolicyViolation,
+			errs.ErrCryptoProfileNotFound,
 			errs.ErrValidateBadRequest,
 			errs.ErrCAType,
 			errs.ErrCAIssuanceExpiration,
@@ -197,7 +200,10 @@ func (cli *httpCAClient) ImportCA(ctx context.Context, input services.ImportCAIn
 		CAPrivateKey:  privKey,
 		EngineID:      input.EngineID,
 	}, map[int][]error{
+		503: {errs.ErrCryptoPolicyUnavailable},
 		400: {
+			errs.ErrCryptoPolicyViolation,
+			errs.ErrCryptoProfileNotFound,
 			errs.ErrValidateBadRequest,
 			errs.ErrCAType,
 			errs.ErrCAIssuanceExpiration,
@@ -226,7 +232,10 @@ func (cli *httpCAClient) SignCertificate(ctx context.Context, input services.Sig
 		Profile:     input.IssuanceProfile,
 		ProfileID:   input.IssuanceProfileID,
 	}, map[int][]error{
+		503: {errs.ErrCryptoPolicyUnavailable},
 		400: {
+			errs.ErrCryptoPolicyViolation,
+			errs.ErrCryptoProfileNotFound,
 			errs.ErrValidateBadRequest,
 			errs.ErrCAStatus,
 			errs.ErrSignAsCANotAllowed,
@@ -256,7 +265,10 @@ func (cli *httpCAClient) CreateCertificate(ctx context.Context, input services.C
 		IssuanceProfile:   input.IssuanceProfile,
 		Metadata:          input.Metadata,
 	}, map[int][]error{
+		503: {errs.ErrCryptoPolicyUnavailable},
 		400: {
+			errs.ErrCryptoPolicyViolation,
+			errs.ErrCryptoProfileNotFound,
 			errs.ErrInvalidKeySpec,
 			errs.ErrValidateBadRequest,
 			errs.ErrCAStatus,
@@ -279,7 +291,10 @@ func (cli *httpCAClient) ImportCertificate(ctx context.Context, input services.I
 	response, err := cli.post[*models.Certificate](ctx, "/v1/certificates/import", resources.ImportCertificateBody{
 		Metadata:    input.Metadata,
 		Certificate: input.Certificate,
-	}, map[int][]error{})
+	}, map[int][]error{
+		400: {errs.ErrCryptoPolicyViolation, errs.ErrCryptoProfileNotFound},
+		503: {errs.ErrCryptoPolicyUnavailable},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -337,10 +352,13 @@ func (cli *httpCAClient) UpdateCAMetadata(ctx context.Context, input services.Up
 
 func (cli *httpCAClient) ReissueCA(ctx context.Context, input services.ReissueCAInput) (*models.CACertificate, error) {
 	response, err := cli.post[*models.CACertificate](ctx, "/v1/cas/"+input.CAID+"/reissue", nil, map[int][]error{
+		503: {errs.ErrCryptoPolicyUnavailable},
 		404: {
 			errs.ErrCANotFound,
 		},
 		400: {
+			errs.ErrCryptoPolicyViolation,
+			errs.ErrCryptoProfileNotFound,
 			errs.ErrCAAlreadyRevoked,
 			errs.ErrCAExpired,
 			errs.ErrValidateBadRequest,
@@ -509,13 +527,7 @@ func (cli *httpCAClient) CreateIssuanceProfile(ctx context.Context, input servic
 		HonorSubject:           input.Profile.HonorSubject,
 		Subject:                input.Profile.Subject,
 		HonorExtensions:        input.Profile.HonorExtensions,
-		CryptoEnforcement: resources.CreateIssuanceProfileCryptoEnforcementBody{
-			Enabled:              input.Profile.CryptoEnforcement.Enabled,
-			AllowRSAKeys:         input.Profile.CryptoEnforcement.AllowRSAKeys,
-			AllowECDSAKeys:       input.Profile.CryptoEnforcement.AllowECDSAKeys,
-			AllowedRSAKeySizes:   input.Profile.CryptoEnforcement.AllowedRSAKeySizes,
-			AllowedECDSAKeySizes: input.Profile.CryptoEnforcement.AllowedECDSAKeySizes,
-		},
+		CryptoProfileID:        input.Profile.CryptoProfileID,
 	}, map[int][]error{
 		400: {
 			errs.ErrValidateBadRequest,
@@ -541,13 +553,7 @@ func (cli *httpCAClient) UpdateIssuanceProfile(ctx context.Context, input servic
 		HonorSubject:           input.Profile.HonorSubject,
 		Subject:                input.Profile.Subject,
 		HonorExtensions:        input.Profile.HonorExtensions,
-		CryptoEnforcement: resources.CreateIssuanceProfileCryptoEnforcementBody{
-			Enabled:              input.Profile.CryptoEnforcement.Enabled,
-			AllowRSAKeys:         input.Profile.CryptoEnforcement.AllowRSAKeys,
-			AllowECDSAKeys:       input.Profile.CryptoEnforcement.AllowECDSAKeys,
-			AllowedRSAKeySizes:   input.Profile.CryptoEnforcement.AllowedRSAKeySizes,
-			AllowedECDSAKeySizes: input.Profile.CryptoEnforcement.AllowedECDSAKeySizes,
-		},
+		CryptoProfileID:        input.Profile.CryptoProfileID,
 	}, map[int][]error{
 		400: {
 			errs.ErrValidateBadRequest,

@@ -167,7 +167,13 @@
       "create",
       "ui"
     ],
-    "relations": [],
+    "relations": [
+      {
+        "name": "crypto_profile_id",
+        "target_entity": "crypto_profile",
+        "foreign_key": "crypto_profile_id"
+      }
+    ],
     "schema_name": "ca",
     "filterable": [
       { "column": "name",                                    "type": "string"    },
@@ -188,11 +194,7 @@
       { "column": "subject_state",                           "type": "string"    },
       { "column": "subject_locality",                        "type": "string"    },
       { "column": "honor_extensions",                        "type": "bool"      },
-      { "column": "crypto_enforcement_enabled",              "type": "bool"      },
-      { "column": "crypto_enforcement_allow_rsa_keys",       "type": "bool"      },
-      { "column": "crypto_enforcement_allowed_rsa_key_sizes","type": "string"    },
-      { "column": "crypto_enforcement_allow_ecdsa_keys",     "type": "bool"      },
-      { "column": "crypto_enforcement_allowed_ecdsa_key_sizes","type": "string"  }
+      { "column": "crypto_profile_id",                       "type": "string"    }
     ]
   },
   {
@@ -311,6 +313,29 @@
       { "column": "object_type",              "type": "string"    },
       { "column": "state",                    "type": "string"    },
       { "column": "cryptographic_usage_mask", "type": "int"       }
+    ]
+  },
+  {
+    "entity_type": "crypto_profile",
+    "table_name": "crypto_profiles",
+    "primary_key": "id",
+    "atomic_actions": [
+      "read",
+      "update",
+      "delete"
+    ],
+    "global_actions": [
+      "create",
+      "ui"
+    ],
+    "relations": [],
+    "schema_name": "kms",
+    "filterable": [
+      { "column": "id",          "type": "string"    },
+      { "column": "name",        "type": "string"    },
+      { "column": "description", "type": "string"    },
+      { "column": "created_at",  "type": "timestamp" },
+      { "column": "updated_at",  "type": "timestamp" }
     ]
   },
   {

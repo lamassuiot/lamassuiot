@@ -1,5 +1,7 @@
 package models
 
+import "encoding/json"
+
 type IssuanceProfile struct {
 	ID          string `json:"id" gorm:"primaryKey"`
 	Name        string `json:"name"`
@@ -19,13 +21,19 @@ type IssuanceProfile struct {
 
 	HonorExtensions bool `json:"honor_extensions"`
 
-	CryptoEnforcement IssuanceProfileCryptoEnforcement `json:"crypto_enforcement" gorm:"embedded;embeddedPrefix:crypto_enforcement_"`
+	// CryptoProfileID names the crypto profile (kms) the public key of every certificate issued with this profile must
+	// satisfy, after the system crypto policy. Nil: no profile check.
+	CryptoProfileID *string `json:"crypto_profile_id" gorm:"column:crypto_profile_id"`
+	// LegacyCryptoEnforcement receives the 3.8 crypto_enforcement block of a client that still sends it. It is never
+	// stored nor returned: the server logs a warning and drops it (see DropLegacyCryptoEnforcement).
+	LegacyCryptoEnforcement json.RawMessage `json:"crypto_enforcement,omitempty" gorm:"-"`
 }
 
-type IssuanceProfileCryptoEnforcement struct {
-	Enabled              bool  `json:"enabled"`
-	AllowRSAKeys         bool  `json:"allow_rsa_keys"`
-	AllowedRSAKeySizes   []int `json:"allowed_rsa_key_sizes" gorm:"type:text;serializer:json"`
-	AllowECDSAKeys       bool  `json:"allow_ecdsa_keys"`
-	AllowedECDSAKeySizes []int `json:"allowed_ecdsa_key_sizes" gorm:"type:text;serializer:json"`
+// DropLegacyCryptoEnforcement clears the 3.8 crypto_enforcement block and reports whether the request carried one.
+func (p *IssuanceProfile) DropLegacyCryptoEnforcement() bool {
+	if p == nil || len(p.LegacyCryptoEnforcement) == 0 {
+		return false
+	}
+	p.LegacyCryptoEnforcement = nil
+	return true
 }

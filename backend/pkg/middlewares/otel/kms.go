@@ -35,6 +35,13 @@ func (mw KMSOTelTracer) GetCryptoEngineProvider(ctx context.Context) ([]*models.
 	return mw.next.GetCryptoEngineProvider(ctx)
 }
 
+func (mw KMSOTelTracer) GetCryptoPolicy(ctx context.Context) (*models.CryptoPolicy, error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.GetCryptoPolicy(ctx)
+}
+
 func (mw KMSOTelTracer) GetKeys(ctx context.Context, input services.GetKeysInput) (string, error) {
 	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
 	defer span.End()
@@ -167,4 +174,39 @@ func (mw KMSOTelTracer) GetKeyAttributes(ctx context.Context, input services.Get
 	defer span.End()
 
 	return mw.next.GetKeyAttributes(ctx, input)
+}
+
+func (mw KMSOTelTracer) GetCryptoProfiles(ctx context.Context, input services.GetCryptoProfilesInput) (string, error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.GetCryptoProfiles(ctx, input)
+}
+
+func (mw KMSOTelTracer) GetCryptoProfile(ctx context.Context, input services.GetCryptoProfileInput) (*models.CryptoProfile, error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.GetCryptoProfile(ctx, input)
+}
+
+func (mw KMSOTelTracer) CreateCryptoProfile(ctx context.Context, input services.CreateCryptoProfileInput) (*models.CryptoProfile, error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.CreateCryptoProfile(ctx, input)
+}
+
+func (mw KMSOTelTracer) UpdateCryptoProfile(ctx context.Context, input services.UpdateCryptoProfileInput) (*models.CryptoProfile, error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.UpdateCryptoProfile(ctx, input)
+}
+
+func (mw KMSOTelTracer) DeleteCryptoProfile(ctx context.Context, input services.DeleteCryptoProfileInput) error {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.DeleteCryptoProfile(ctx, input)
 }

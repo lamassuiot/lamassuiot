@@ -3,9 +3,7 @@ package x509engines
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -13,7 +11,6 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
-	"slices"
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
@@ -29,6 +26,30 @@ type X509Engine struct {
 	vaDomains        []string
 	softCryptoEngine *software.SoftwareCryptoEngine
 	kmsSDK           services.KMSService
+	keyPolicy        KeyPolicy
+}
+
+// KeyPolicy decides whether a public key may be certified: the system crypto policy and, when profileID is set, the
+// crypto profile of the issuance profile.
+type KeyPolicy interface {
+	Check(ctx context.Context, pub crypto.PublicKey, profileID *string) error
+}
+
+// WithKeyPolicy returns a copy of the engine that asks p before certifying any public key.
+func (engine X509Engine) WithKeyPolicy(p KeyPolicy) X509Engine {
+	engine.keyPolicy = p
+	return engine
+}
+
+func (engine X509Engine) checkKeyPolicy(ctx context.Context, pub crypto.PublicKey, profile models.IssuanceProfile) error {
+	if engine.keyPolicy == nil {
+		return nil
+	}
+	if err := engine.keyPolicy.Check(ctx, pub, profile.CryptoProfileID); err != nil {
+		chelpers.ConfigureLogger(ctx, engine.logger).Infof("public key refused by the crypto policy: %s", err)
+		return err
+	}
+	return nil
 }
 
 func NewX509Engine(logger *logrus.Entry, vaDomains []string, kmsSDK services.KMSService) X509Engine {
@@ -44,8 +65,7 @@ func NewX509Engine(logger *logrus.Entry, vaDomains []string, kmsSDK services.KMS
 func (engine X509Engine) CreateRootCA(ctx context.Context, signer crypto.Signer, keyID string, caID string, subject models.Subject, validity models.Validity, profile models.IssuanceProfile) (*x509.Certificate, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, engine.logger)
 
-	if err := engine.validateCryptoEnforcement(ctx, signer.Public(), profile.CryptoEnforcement); err != nil {
-		lFunc.Errorf("public key does not comply with crypto enforcement rules: %s", err)
+	if err := engine.checkKeyPolicy(ctx, signer.Public(), profile); err != nil {
 		return nil, err
 	}
 
@@ -110,8 +130,7 @@ func (engine X509Engine) CreateRootCA(ctx context.Context, signer crypto.Signer,
 func (engine X509Engine) SignCertificateRequest(ctx context.Context, csr *x509.CertificateRequest, ca *x509.Certificate, caID string, caSigner crypto.Signer, profile models.IssuanceProfile) (*x509.Certificate, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, engine.logger)
 
-	// Validate CSR public key against crypto enforcement rules
-	if err := engine.validateCryptoEnforcement(ctx, csr.PublicKey, profile.CryptoEnforcement); err != nil {
+	if err := engine.checkKeyPolicy(ctx, csr.PublicKey, profile); err != nil {
 		return nil, err
 	}
 
@@ -252,57 +271,6 @@ func (engine X509Engine) addDistributionPoints(template *x509.Certificate, crlCA
 		template.OCSPServer = append(template.OCSPServer, fmt.Sprintf("http://%s/ocsp", domain))
 		template.CRLDistributionPoints = append(template.CRLDistributionPoints, fmt.Sprintf("http://%s/crl/%s", domain, url.PathEscape(crlCAID)))
 	}
-}
-
-// validateCryptoEnforcement validates that the public key algorithm and size comply with
-// the issuance profile's crypto enforcement rules.
-//
-// Parameters:
-//   - ctx: context for logging
-//   - publicKey: the public key to validate
-//   - enforcement: the crypto enforcement rules from the issuance profile
-//
-// Returns an error if the public key does not meet the enforcement requirements.
-func (engine X509Engine) validateCryptoEnforcement(
-	ctx context.Context,
-	publicKey crypto.PublicKey,
-	enforcement models.IssuanceProfileCryptoEnforcement,
-) error {
-	if !enforcement.Enabled {
-		return nil
-	}
-
-	lFunc := chelpers.ConfigureLogger(ctx, engine.logger)
-
-	// Check RSA keys
-	if rsa, ok := publicKey.(*rsa.PublicKey); ok {
-		if !enforcement.AllowRSAKeys {
-			lFunc.Errorf("public key is RSA, but issuance profile does not allow RSA keys")
-			return fmt.Errorf("public key is RSA, but issuance profile does not allow RSA keys")
-		}
-		if enforcement.AllowedRSAKeySizes != nil {
-			if !slices.Contains(enforcement.AllowedRSAKeySizes, rsa.N.BitLen()) {
-				lFunc.Errorf("public key uses RSA key with size %d, but issuance profile does not allow this key size", rsa.N.BitLen())
-				return fmt.Errorf("public key uses RSA key with size %d, but issuance profile does not allow this key size", rsa.N.BitLen())
-			}
-		}
-	}
-
-	// Check ECDSA keys
-	if ecdsa, ok := publicKey.(*ecdsa.PublicKey); ok {
-		if !enforcement.AllowECDSAKeys {
-			lFunc.Errorf("public key is ECDSA, but issuance profile does not allow ECDSA keys")
-			return fmt.Errorf("public key is ECDSA, but issuance profile does not allow ECDSA keys")
-		}
-		if enforcement.AllowedECDSAKeySizes != nil {
-			if !slices.Contains(enforcement.AllowedECDSAKeySizes, ecdsa.Params().BitSize) {
-				lFunc.Errorf("public key uses ECDSA key with size %d, but issuance profile does not allow this key size", ecdsa.Params().BitSize)
-				return fmt.Errorf("public key uses ECDSA key with size %d, but issuance profile does not allow this key size", ecdsa.Params().BitSize)
-			}
-		}
-	}
-
-	return nil
 }
 
 // applyIssuanceProfileToTemplate applies an issuance profile to a pre-populated certificate template.

@@ -29,7 +29,8 @@ func (r *kmsHttpRoutes) handleError(ctx *gin.Context, err error) {
 	switch {
 	case errors.Is(err, errs.ErrKeyNotFound):
 		ctx.JSON(404, gin.H{"err": err.Error()})
-	case errors.Is(err, errs.ErrKeyEngineRequired), errors.Is(err, errs.ErrKeyAliasAmbiguous), errors.Is(err, errs.ErrKeyAliasReservedFormat), errors.Is(err, errs.ErrValidateBadRequest):
+	case errors.Is(err, errs.ErrKeyEngineRequired), errors.Is(err, errs.ErrKeyAliasAmbiguous), errors.Is(err, errs.ErrKeyAliasReservedFormat), errors.Is(err, errs.ErrValidateBadRequest),
+		errors.Is(err, errs.ErrCryptoPolicyViolation):
 		ctx.JSON(400, gin.H{"err": err.Error()})
 	case errors.Is(err, errs.ErrKeyInUse), errors.Is(err, errs.ErrKeyAlreadyExists), errors.Is(err, errs.ErrKeyNameExists), errors.Is(err, errs.ErrKeyAliasExists),
 		errors.Is(err, errs.ErrKeyWrongState), errors.Is(err, errs.ErrKeyDestroyed), errors.Is(err, errs.ErrKeyUsageNotAllowed),
@@ -59,6 +60,15 @@ func (r *kmsHttpRoutes) GetCryptoEngineProvider(ctx *gin.Context) {
 	}
 
 	ctx.JSON(200, engine)
+}
+
+func (r *kmsHttpRoutes) GetCryptoPolicy(ctx *gin.Context) {
+	policy, err := r.svc.GetCryptoPolicy(ctx.Request.Context())
+	if err != nil {
+		ctx.JSON(500, gin.H{"err": err.Error()})
+		return
+	}
+	ctx.JSON(200, policy)
 }
 
 func (r *kmsHttpRoutes) GetKeys(ctx *gin.Context) {
@@ -164,12 +174,13 @@ func (r *kmsHttpRoutes) CreateKey(ctx *gin.Context) {
 		return
 	}
 	key, err := r.svc.CreateKey(ctx.Request.Context(), services.CreateKeyInput{
-		Algorithm: requestBody.Algorithm,
-		Size:      requestBody.Size,
-		EngineID:  requestBody.EngineID,
-		Name:      requestBody.Name,
-		Tags:      requestBody.Tags,
-		Metadata:  requestBody.Metadata,
+		Algorithm:       requestBody.Algorithm,
+		Size:            requestBody.Size,
+		EngineID:        requestBody.EngineID,
+		Name:            requestBody.Name,
+		Tags:            requestBody.Tags,
+		Metadata:        requestBody.Metadata,
+		CryptoProfileID: requestBody.CryptoProfileID,
 	})
 
 	if err != nil {
@@ -204,11 +215,12 @@ func (r *kmsHttpRoutes) ImportKey(ctx *gin.Context) {
 	}
 
 	key, err := r.svc.ImportKey(ctx.Request.Context(), services.ImportKeyInput{
-		PrivateKey: privKey,
-		EngineID:   requestBody.EngineID,
-		Name:       requestBody.Name,
-		Tags:       requestBody.Tags,
-		Metadata:   requestBody.Metadata,
+		PrivateKey:      privKey,
+		EngineID:        requestBody.EngineID,
+		Name:            requestBody.Name,
+		Tags:            requestBody.Tags,
+		Metadata:        requestBody.Metadata,
+		CryptoProfileID: requestBody.CryptoProfileID,
 	})
 
 	if err != nil {

@@ -221,3 +221,34 @@ func (s *PostgresStorageEngine) GetKMSStorage() (storage.KMSKeysRepo, error) {
 	}
 	return s.KMS, nil
 }
+
+func (s *PostgresStorageEngine) GetCryptoProfileStorage() (storage.CryptoProfileRepo, error) {
+	if s.CryptoProfiles == nil {
+		psqlCli, err := CreatePostgresDBConnection(s.logger, s.Config, KMS_SCHEMA)
+		if err != nil {
+			return nil, fmt.Errorf("could not create postgres client: %s", err)
+		}
+		repo, err := NewCryptoProfileRepository(s.logger, psqlCli)
+		if err != nil {
+			return nil, fmt.Errorf("could not initialize postgres crypto profile client: %s", err)
+		}
+		s.CryptoProfiles = repo
+	}
+	return s.CryptoProfiles, nil
+}
+
+func (s *PostgresStorageEngine) GetKMSCryptoPolicyStateStorage() (storage.CryptoPolicyStateRepo, error) {
+	return s.cryptoPolicyState(KMS_SCHEMA, KMSCryptoPolicyLock)
+}
+
+func (s *PostgresStorageEngine) GetCACryptoPolicyStateStorage() (storage.CryptoPolicyStateRepo, error) {
+	return s.cryptoPolicyState(CA_SCHEMA, CACryptoPolicyLock)
+}
+
+func (s *PostgresStorageEngine) cryptoPolicyState(schema, lockName string) (storage.CryptoPolicyStateRepo, error) {
+	psqlCli, err := CreatePostgresDBConnection(s.logger, s.Config, schema)
+	if err != nil {
+		return nil, fmt.Errorf("could not create postgres client: %s", err)
+	}
+	return NewCryptoPolicyStateRepository(psqlCli, lockName), nil
+}

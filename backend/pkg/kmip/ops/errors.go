@@ -14,6 +14,8 @@ var reasons = []struct {
 }{
 	{errs.ErrKeyNotFound, kmip.ReasonItemNotFound},
 	{errs.ErrValidateBadRequest, kmip.ReasonInvalidField},
+	// The system crypto policy or a crypto profile refuses the key spec.
+	{errs.ErrCryptoPolicyViolation, kmip.ReasonInvalidField},
 	{errs.ErrKeyWrongState, kmip.ReasonWrongKeyLifecycleState},
 	{errs.ErrKeyStateChanged, kmip.ReasonWrongKeyLifecycleState},
 	{errs.ErrKeyDestroyed, kmip.ReasonObjectDestroyed},

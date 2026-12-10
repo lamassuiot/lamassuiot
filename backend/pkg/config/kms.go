@@ -1,7 +1,11 @@
 package config
 
 import (
+	"time"
+
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/keypolicy"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 )
 
 type KMSConfig struct {
@@ -19,9 +23,39 @@ type KMSConfig struct {
 // CryptoPolicy turns on the AES compatibility modes (C4 D3). Both are off by default: AES-GCM is the only mode a default
 // deployment offers. ECB leaks patterns of the plaintext and CBC has no integrity; turn them on only for clients that
 // cannot use GCM.
+//
+// RestrictedAlgorithms is the system crypto policy, a deny-list of key families and sizes that no new key or new
+// certificate may use. Absent or null means the factory default (the v4 baseline: RSA below 3072, ECDSA below 384,
+// AES below 256); an explicit empty list means no restriction.
 type CryptoPolicy struct {
-	AllowECB bool `mapstructure:"allow_ecb"`
-	AllowCBC bool `mapstructure:"allow_cbc"`
+	AESModes             models.AESModes         `mapstructure:"aes_modes"`
+	RestrictedAlgorithms *[]models.AlgorithmRule `mapstructure:"restricted_algorithms"`
+	Recompute            CryptoMarksRecompute    `mapstructure:"recompute"`
+}
+
+// EffectiveRestrictedAlgorithms resolves the factory default when the operator did not set the list.
+func (p CryptoPolicy) EffectiveRestrictedAlgorithms() []models.AlgorithmRule {
+	if p.RestrictedAlgorithms == nil {
+		return keypolicy.DefaultRestricted()
+	}
+	return *p.RestrictedAlgorithms
+}
+
+// CryptoMarksRecompute paces the startup routine that recomputes the crypto marks of existing objects.
+type CryptoMarksRecompute struct {
+	BatchSize int           `mapstructure:"batch_size"`
+	Pause     time.Duration `mapstructure:"pause"`
+}
+
+// WithDefaults fills a batch of 500 objects and a pause of 250ms between batches.
+func (r CryptoMarksRecompute) WithDefaults() CryptoMarksRecompute {
+	if r.BatchSize <= 0 {
+		r.BatchSize = 500
+	}
+	if r.Pause <= 0 {
+		r.Pause = 250 * time.Millisecond
+	}
+	return r
 }
 
 type CryptoEngines struct {

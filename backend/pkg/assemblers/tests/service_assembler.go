@@ -38,10 +38,20 @@ type TestServiceBuilder struct {
 	kmsCryptoPolicy      config.CryptoPolicy
 }
 
-// WithKMSCryptoPolicy turns on AES compatibility modes in the KMS under test (the KMIP conformance target, C4 D4).
+// WithKMSCryptoPolicy sets the crypto policy of the KMS under test: the AES compatibility modes (the KMIP conformance
+// target, C4 D4) and the system restrictions. Unlike a deployment, a nil RestrictedAlgorithms means no restriction here,
+// so the RSA-2048 and P-256 fixtures keep working; set it to the factory default to test the strict policy.
 func (b TestServiceBuilder) WithKMSCryptoPolicy(p config.CryptoPolicy) TestServiceBuilder {
 	b.kmsCryptoPolicy = p
 	return b
+}
+
+func (b TestServiceBuilder) testKMSCryptoPolicy() config.CryptoPolicy {
+	p := b.kmsCryptoPolicy
+	if p.RestrictedAlgorithms == nil {
+		p.RestrictedAlgorithms = &[]models.AlgorithmRule{}
+	}
+	return p
 }
 
 func (b TestServiceBuilder) WithEventBus() TestServiceBuilder {
@@ -105,7 +115,7 @@ func (b TestServiceBuilder) Build(t *testing.T) (*TestServer, error) {
 	}
 
 	cryptoConfig := PrepareCryptoEnginesForTest(cryptoEngines)
-	cryptoConfig.Policy = b.kmsCryptoPolicy
+	cryptoConfig.Policy = b.testKMSCryptoPolicy()
 
 	if b.withService == nil {
 		b.withService = []Service{CA}
@@ -146,7 +156,7 @@ func (b TestServiceBuilder) BuildSuite() (*TestServer, error) {
 	}
 
 	cryptoConfig := PrepareCryptoEnginesForTest(cryptoEngines)
-	cryptoConfig.Policy = b.kmsCryptoPolicy
+	cryptoConfig.Policy = b.testKMSCryptoPolicy()
 
 	if b.withService == nil {
 		b.withService = []Service{CA}
@@ -203,10 +213,12 @@ type KMSTestServer struct {
 	AfterSuite func()
 }
 type CATestServer struct {
-	Service    services.CAService
-	HttpCASDK  services.CAService
-	BeforeEach func() error
-	AfterSuite func()
+	Service   services.CAService
+	HttpCASDK services.CAService
+	// HttpServerURL is the base URL of the CA's HTTP API, for requests the SDK cannot send.
+	HttpServerURL string
+	BeforeEach    func() error
+	AfterSuite    func()
 }
 
 type DMSManagerTestServer struct {
@@ -422,8 +434,9 @@ func BuildCATestServer(storageEngine *TestStorageEngineConfig, eventBus *TestEve
 	}
 
 	return &CATestServer{
-		Service:   *svc,
-		HttpCASDK: sdk.NewHttpCAClient(NewTestHTTPClient(), fmt.Sprintf("http://127.0.0.1:%d", port)),
+		Service:       *svc,
+		HttpCASDK:     sdk.NewHttpCAClient(NewTestHTTPClient(), fmt.Sprintf("http://127.0.0.1:%d", port)),
+		HttpServerURL: fmt.Sprintf("http://127.0.0.1:%d", port),
 		BeforeEach: func() error {
 			return nil
 		},

@@ -18,6 +18,13 @@ func (m *MockKMSService) GetCryptoEngineProvider(ctx context.Context) ([]*models
 	return args.Get(0).([]*models.CryptoEngineProvider), args.Error(1)
 }
 
+// GetCryptoPolicy returns the effective system crypto policy
+func (m *MockKMSService) GetCryptoPolicy(ctx context.Context) (*models.CryptoPolicy, error) {
+	args := m.Called(ctx)
+	p, _ := args.Get(0).(*models.CryptoPolicy)
+	return p, args.Error(1)
+}
+
 // GetKeyStats returns key statistics with optional filtering
 func (m *MockKMSService) GetKeyStats(ctx context.Context, input services.GetKeyStatsInput) (*models.KeyStats, error) {
 	args := m.Called(ctx, input)
@@ -130,4 +137,32 @@ func (m *MockKMSService) GetKeyAttributes(ctx context.Context, input services.Ge
 	args := m.Called(ctx, input)
 	out, _ := args.Get(0).(*services.KeyAttributes)
 	return out, args.Error(1)
+}
+
+func (m *MockKMSService) GetCryptoProfiles(ctx context.Context, input services.GetCryptoProfilesInput) (string, error) {
+	args := m.Called(ctx, input)
+	return args.String(0), args.Error(1)
+}
+
+func (m *MockKMSService) GetCryptoProfile(ctx context.Context, input services.GetCryptoProfileInput) (*models.CryptoProfile, error) {
+	args := m.Called(ctx, input)
+	p, _ := args.Get(0).(*models.CryptoProfile)
+	return p, args.Error(1)
+}
+
+func (m *MockKMSService) CreateCryptoProfile(ctx context.Context, input services.CreateCryptoProfileInput) (*models.CryptoProfile, error) {
+	args := m.Called(ctx, input)
+	p, _ := args.Get(0).(*models.CryptoProfile)
+	return p, args.Error(1)
+}
+
+func (m *MockKMSService) UpdateCryptoProfile(ctx context.Context, input services.UpdateCryptoProfileInput) (*models.CryptoProfile, error) {
+	args := m.Called(ctx, input)
+	p, _ := args.Get(0).(*models.CryptoProfile)
+	return p, args.Error(1)
+}
+
+func (m *MockKMSService) DeleteCryptoProfile(ctx context.Context, input services.DeleteCryptoProfileInput) error {
+	args := m.Called(ctx, input)
+	return args.Error(0)
 }

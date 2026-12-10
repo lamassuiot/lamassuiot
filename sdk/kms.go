@@ -38,6 +38,10 @@ func (cli *httpKMSClient) GetCryptoEngineProvider(ctx context.Context) ([]*model
 	return engine, nil
 }
 
+func (cli *httpKMSClient) GetCryptoPolicy(ctx context.Context) (*models.CryptoPolicy, error) {
+	return cli.get[*models.CryptoPolicy](ctx, "/v1/crypto-policy", nil, map[int][]error{})
+}
+
 func (cli *httpKMSClient) GetKeys(ctx context.Context, input services.GetKeysInput) (string, error) {
 	path := "/v1/keys"
 	return cli.iterGet[models.Key, *resources.GetKeysResponse](ctx, path, input.ExhaustiveRun, input.QueryParameters, input.ApplyFunc, map[int][]error{})
@@ -87,14 +91,15 @@ func (cli *httpKMSClient) GetKeyStats(ctx context.Context, input services.GetKey
 
 func (cli *httpKMSClient) CreateKey(ctx context.Context, input services.CreateKeyInput) (*models.Key, error) {
 	response, err := cli.post[*models.Key](ctx, "/v1/keys", resources.CreateKeyBody{
-		Algorithm: input.Algorithm,
-		Size:      input.Size,
-		EngineID:  input.EngineID,
-		Name:      input.Name,
-		Tags:      input.Tags,
-		Metadata:  input.Metadata,
+		Algorithm:       input.Algorithm,
+		Size:            input.Size,
+		EngineID:        input.EngineID,
+		Name:            input.Name,
+		Tags:            input.Tags,
+		Metadata:        input.Metadata,
+		CryptoProfileID: input.CryptoProfileID,
 	}, map[int][]error{
-		400: {errs.ErrValidateBadRequest},
+		400: {errs.ErrValidateBadRequest, errs.ErrCryptoPolicyViolation},
 		409: {errs.ErrKeyNameExists},
 	})
 	if err != nil {
@@ -113,12 +118,14 @@ func (cli *httpKMSClient) ImportKey(ctx context.Context, input services.ImportKe
 	keyB64 := base64.StdEncoding.EncodeToString([]byte(keyPem))
 
 	response, err := cli.post[*models.Key](ctx, "/v1/keys/import", resources.ImportKeyBody{
-		PrivateKey: keyB64,
-		EngineID:   input.EngineID,
-		Name:       input.Name,
-		Tags:       input.Tags,
-		Metadata:   input.Metadata,
+		PrivateKey:      keyB64,
+		EngineID:        input.EngineID,
+		Name:            input.Name,
+		Tags:            input.Tags,
+		Metadata:        input.Metadata,
+		CryptoProfileID: input.CryptoProfileID,
 	}, map[int][]error{
+		400: {errs.ErrValidateBadRequest, errs.ErrCryptoPolicyViolation},
 		409: {errs.ErrKeyAlreadyExists, errs.ErrKeyNameExists},
 	})
 	if err != nil {
@@ -345,4 +352,35 @@ func (cli *httpKMSClient) GetKeyAttributes(ctx context.Context, input services.G
 		path += "?" + url.Values{"name": input.Names}.Encode()
 	}
 	return cli.get[*services.KeyAttributes](ctx, path, nil, lifecycleKnownErrors)
+}
+
+var cryptoProfileErrors = map[int][]error{
+	400: {errs.ErrInvalidCryptoRule, errs.ErrValidateBadRequest},
+	404: {errs.ErrCryptoProfileNotFound},
+	409: {errs.ErrCryptoProfileNameExists, errs.ErrCryptoProfileInUse},
+}
+
+func (cli *httpKMSClient) GetCryptoProfiles(ctx context.Context, input services.GetCryptoProfilesInput) (string, error) {
+	return cli.iterGet[models.CryptoProfile, resources.IterableList[models.CryptoProfile]](ctx, "/v1/crypto-profiles",
+		input.ExhaustiveRun, input.QueryParameters, input.ApplyFunc, map[int][]error{})
+}
+
+func (cli *httpKMSClient) GetCryptoProfile(ctx context.Context, input services.GetCryptoProfileInput) (*models.CryptoProfile, error) {
+	return cli.get[*models.CryptoProfile](ctx, "/v1/crypto-profiles/"+url.PathEscape(input.ID), nil, cryptoProfileErrors)
+}
+
+func (cli *httpKMSClient) CreateCryptoProfile(ctx context.Context, input services.CreateCryptoProfileInput) (*models.CryptoProfile, error) {
+	return cli.post[*models.CryptoProfile](ctx, "/v1/crypto-profiles", resources.CryptoProfileBody{
+		Name: input.Name, Description: input.Description, AllowedAlgorithms: input.AllowedAlgorithms,
+	}, cryptoProfileErrors)
+}
+
+func (cli *httpKMSClient) UpdateCryptoProfile(ctx context.Context, input services.UpdateCryptoProfileInput) (*models.CryptoProfile, error) {
+	return cli.put[*models.CryptoProfile](ctx, "/v1/crypto-profiles/"+url.PathEscape(input.ID), resources.CryptoProfileBody{
+		Name: input.Name, Description: input.Description, AllowedAlgorithms: input.AllowedAlgorithms,
+	}, cryptoProfileErrors)
+}
+
+func (cli *httpKMSClient) DeleteCryptoProfile(ctx context.Context, input services.DeleteCryptoProfileInput) error {
+	return cli.delete(ctx, "/v1/crypto-profiles/"+url.PathEscape(input.ID), cryptoProfileErrors)
 }

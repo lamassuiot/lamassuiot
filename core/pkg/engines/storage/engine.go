@@ -17,6 +17,7 @@ type CommonStorageEngine struct {
 	Events          EventRepository
 	Subscriptions   SubscriptionsRepository
 	KMS             KMSKeysRepo
+	CryptoProfiles  CryptoProfileRepo
 }
 
 type StorageEngine interface {
@@ -30,6 +31,9 @@ type StorageEngine interface {
 	GetEventsStorage() (EventRepository, error)
 	GetSubscriptionsStorage() (SubscriptionsRepository, error)
 	GetKMSStorage() (KMSKeysRepo, error)
+	GetCryptoProfileStorage() (CryptoProfileRepo, error)
+	GetKMSCryptoPolicyStateStorage() (CryptoPolicyStateRepo, error)
+	GetCACryptoPolicyStateStorage() (CryptoPolicyStateRepo, error)
 }
 
 // map of available storage engines with config.StorageProvider as key and function to build the storage engine as value

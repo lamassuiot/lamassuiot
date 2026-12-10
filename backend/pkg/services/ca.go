@@ -16,7 +16,6 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/x509engines"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
@@ -43,6 +42,8 @@ type CAServiceBackend struct {
 	vaServerDomains         []string
 	allowCascadeDelete      bool
 	logger                  *logrus.Entry
+	// keyPolicy checks every public key the CA certifies and computes the crypto marks; nil without a KMS (unit tests).
+	keyPolicy *keyPolicyGate
 }
 
 type CAServiceBuilder struct {
@@ -66,6 +67,9 @@ func NewCAService(builder CAServiceBuilder) (services.CAService, error) {
 		allowCascadeDelete:      builder.AllowCascadeDelete,
 		kmsService:              builder.KMSService,
 		logger:                  builder.Logger,
+	}
+	if builder.KMSService != nil {
+		svc.keyPolicy = newKeyPolicyGate(builder.KMSService, time.Minute, time.Now)
 	}
 
 	svc.service = svc
@@ -512,9 +516,13 @@ func (svc *CAServiceBackend) ImportCA(ctx context.Context, input services.Import
 		status = models.StatusExpired
 	}
 
+	marks, err := svc.withCryptoMarks(ctx, nil, caCert.PublicKey)
+	if err != nil {
+		return nil, err
+	}
 	ca := &models.CACertificate{
 		ID:         caID,
-		Metadata:   map[string]any{},
+		Metadata:   marks,
 		ProfileID:  input.ProfileID,
 		CreationTS: time.Now(),
 		Level:      level,
@@ -531,7 +539,7 @@ func (svc *CAServiceBackend) ImportCA(ctx context.Context, input services.Import
 			ValidFrom:           caCert.NotBefore,
 			ValidTo:             caCert.NotAfter,
 			RevocationTimestamp: time.Time{},
-			Metadata:            map[string]any{},
+			Metadata:            maps.Clone(marks),
 			Type:                importType,
 			IssuerCAMetadata:    issuerMeta,
 			EngineID:            engineID,
@@ -671,6 +679,9 @@ func (svc *CAServiceBackend) resolveCAIssuanceProfile(ctx context.Context, lFunc
 	if inlineProfile != nil {
 		// Priority 1: Use inline profile if provided
 		lFunc.Debugf("using inline CA issuance profile for CA certificate creation")
+		inlineCopy := *inlineProfile
+		inlineProfile = &inlineCopy
+		svc.dropLegacyCryptoEnforcement(ctx, inlineProfile)
 
 		// Validate that inline profile has SignAsCA=true for CA creation
 		if !inlineProfile.SignAsCA {
@@ -707,7 +718,7 @@ func (svc *CAServiceBackend) resolveCAIssuanceProfile(ctx context.Context, lFunc
 		return nil, errs.ErrValidateBadRequest
 	}
 	// Priority 3: Use hard-coded default
-	engine := x509engines.NewX509Engine(lFunc, svc.vaServerDomains, svc.kmsService)
+	engine := svc.newX509Engine(lFunc)
 	caIssuanceProfile := engine.GetDefaultCAIssuanceProfile(ctx, *defaultValidity)
 	lFunc.Debugf("using default CA issuance profile for CA certificate creation")
 
@@ -775,6 +786,8 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 			Size:      input.KeyMetadata.Bits,
 			EngineID:  input.EngineID,
 			Name:      fmt.Sprintf("Key For CA CN=%s", input.Subject.CommonName),
+			// The KMS refuses the key spec before generating it when the system policy or the CA profile forbids it.
+			CryptoProfileID: derefString(caIssuanceProfile.CryptoProfileID),
 		})
 		if err != nil {
 			lFunc.Errorf("could not create key for CA %s: %s", input.Subject.CommonName, err)
@@ -796,7 +809,7 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 	}
 
 	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService)
-	engine := x509engines.NewX509Engine(lFunc, svc.vaServerDomains, svc.kmsService)
+	engine := svc.newX509Engine(lFunc)
 
 	var akid string
 	// Check if CA is Root (self-signed) or Subordinate (signed by another CA). Non self-signed/root CAs require a parent CA
@@ -889,6 +902,10 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 	}
 
 	if certificate == nil {
+		marks, err := svc.withCryptoMarks(ctx, nil, ca.PublicKey)
+		if err != nil {
+			return nil, err
+		}
 		// Root creation signs directly with the new CA's key.
 		certificate, err = svc.certStorage.Insert(ctx, &models.Certificate{
 			SubjectKeyID:   key.Digest,
@@ -908,7 +925,7 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 			ValidTo:             ca.NotAfter,
 			RevocationTimestamp: time.Time{},
 			IssuerCAMetadata:    issuerCAMeta,
-			Metadata:            map[string]any{},
+			Metadata:            marks,
 			Type:                models.CertificateTypeManaged,
 			EngineID:            key.EngineID,
 			KeyID:               key.ID,
@@ -918,8 +935,12 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 			return nil, err
 		}
 	}
+	caMetadata, err := svc.withCryptoMarks(ctx, input.Metadata, ca.PublicKey)
+	if err != nil {
+		return nil, err
+	}
 	caCert := models.CACertificate{
-		ID: caID, Metadata: input.Metadata, ProfileID: input.ProfileID,
+		ID: caID, Metadata: caMetadata, ProfileID: input.ProfileID,
 		CreationTS: time.Now(), Level: caLevel,
 		CertificateSerialNumber: certificate.SerialNumber,
 		Certificate:             *certificate,
@@ -1648,8 +1669,11 @@ func (svc *CAServiceBackend) ReissueCA(ctx context.Context, input services.Reiss
 		return nil, err
 	}
 
-	// Create new certificate metadata with link to old certificate
-	newMetadata := map[string]any{}
+	// Create new certificate metadata with link to old certificate; it keeps the crypto marks signing set.
+	newMetadata := maps.Clone(signedCert.Metadata)
+	if newMetadata == nil {
+		newMetadata = map[string]any{}
+	}
 	newMetadata[models.CAMetadataReissuedFromKey] = oldSerialNumber
 	newMetadata[models.CAMetadataReissueReasonKey] = "certificate-reissuance"
 
@@ -1805,7 +1829,7 @@ func (svc *CAServiceBackend) signCertificate(ctx context.Context, input services
 		return nil, errs.ErrCAStatus
 	}
 
-	engine := x509engines.NewX509Engine(lFunc, svc.vaServerDomains, svc.kmsService)
+	engine := svc.newX509Engine(lFunc)
 
 	caCert := (*x509.Certificate)(ca.Certificate.Certificate)
 	csr := (*x509.CertificateRequest)(input.CertRequest)
@@ -1816,7 +1840,9 @@ func (svc *CAServiceBackend) signCertificate(ctx context.Context, input services
 
 	// Give preference to the embedded IssuanceProfile if it's present
 	if input.IssuanceProfile != nil {
-		profile = input.IssuanceProfile
+		profileCopy := *input.IssuanceProfile
+		profile = &profileCopy
+		svc.dropLegacyCryptoEnforcement(ctx, profile)
 	} else if input.IssuanceProfileID != "" {
 		profile, err = svc.service.GetIssuanceProfileByID(ctx, services.GetIssuanceProfileByIDInput{
 			ProfileID: input.IssuanceProfileID,
@@ -1871,8 +1897,13 @@ func (svc *CAServiceBackend) signCertificate(ctx context.Context, input services
 		engineID, keyID = subjectKey.EngineID, subjectKey.ID
 	}
 
+	marks, err := svc.withCryptoMarks(ctx, nil, x509Cert.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+
 	cert := models.Certificate{
-		Metadata:    map[string]any{},
+		Metadata:    marks,
 		Type:        certType,
 		Certificate: (*models.X509Certificate)(x509Cert),
 		Extensions:  certificateExtensionsFromX509(x509Cert),
@@ -1915,8 +1946,13 @@ func (svc *CAServiceBackend) ImportCertificate(ctx context.Context, input servic
 		return nil, err
 	}
 
+	metadata, err := svc.withCryptoMarks(ctx, input.Metadata, x509Cert.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+
 	newCert := models.Certificate{
-		Metadata:            input.Metadata,
+		Metadata:            metadata,
 		Type:                models.CertificateTypeImportedWithoutKey,
 		Certificate:         (*models.X509Certificate)(input.Certificate),
 		Extensions:          certificateExtensionsFromX509(x509Cert),
@@ -2285,6 +2321,9 @@ func (svc *CAServiceBackend) CreateIssuanceProfile(ctx context.Context, input se
 	if input.Profile.ExtendedKeyUsages == nil {
 		input.Profile.ExtendedKeyUsages = []models.X509ExtKeyUsage{}
 	}
+	if err := svc.checkIssuanceProfileCrypto(ctx, &input.Profile); err != nil {
+		return nil, err
+	}
 
 	p, err := svc.issuanceProfilesStorage.Insert(ctx, &input.Profile)
 	if err != nil {
@@ -2297,7 +2336,36 @@ func (svc *CAServiceBackend) CreateIssuanceProfile(ctx context.Context, input se
 }
 
 func (svc *CAServiceBackend) UpdateIssuanceProfile(ctx context.Context, input services.UpdateIssuanceProfileInput) (*models.IssuanceProfile, error) {
+	if err := svc.checkIssuanceProfileCrypto(ctx, &input.Profile); err != nil {
+		return nil, err
+	}
 	return svc.issuanceProfilesStorage.Update(ctx, &input.Profile)
+}
+
+// checkIssuanceProfileCrypto drops (with a warning) the 3.8 crypto_enforcement block a client may still send, and
+// refuses a crypto profile id the KMS does not know.
+func (svc *CAServiceBackend) checkIssuanceProfileCrypto(ctx context.Context, profile *models.IssuanceProfile) error {
+	svc.dropLegacyCryptoEnforcement(ctx, profile)
+	if profile.CryptoProfileID == nil {
+		return nil
+	}
+	if *profile.CryptoProfileID == "" {
+		profile.CryptoProfileID = nil
+		return nil
+	}
+	_, err := svc.kmsService.GetCryptoProfile(ctx, services.GetCryptoProfileInput{ID: *profile.CryptoProfileID})
+	if errors.Is(err, errs.ErrCryptoProfileNotFound) {
+		return fmt.Errorf("%w: %w", errs.ErrValidateBadRequest, err)
+	}
+	return err
+}
+
+// dropLegacyCryptoEnforcement removes the 3.8 crypto_enforcement block of an issuance profile, which crypto_profile_id
+// replaces, and logs that it was ignored.
+func (svc *CAServiceBackend) dropLegacyCryptoEnforcement(ctx context.Context, profile *models.IssuanceProfile) {
+	if profile.DropLegacyCryptoEnforcement() {
+		chelpers.ConfigureLogger(ctx, svc.logger).Warn("issuance profile: the crypto_enforcement block is ignored since v4; reference a crypto profile with crypto_profile_id instead")
+	}
 }
 
 func (svc *CAServiceBackend) DeleteIssuanceProfile(ctx context.Context, input services.DeleteIssuanceProfileInput) error {
@@ -2351,55 +2419,6 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 		return nil, errs.ErrCAStatus
 	}
 
-	// Get or create the key
-	var key *models.Key
-	if reuseMode {
-		key, err = svc.kmsService.GetKey(ctx, services.GetKeyInput{
-			Identifier: input.KeySpec.KeyIdentifier,
-		})
-		if err != nil {
-			lFunc.Errorf("could not get key %s: %s", input.KeySpec.KeyIdentifier, err)
-			if errors.Is(err, errs.ErrKeyNotFound) {
-				return nil, errs.ErrKeyNotFound
-			}
-			return nil, err
-		}
-		if !key.HasPrivateKey {
-			lFunc.Errorf("key %s has no private key (a %s), a certificate needs a key pair", key.ID, key.ObjectType)
-			return nil, errs.ErrInvalidKeySpec
-		}
-	} else {
-		key, err = svc.kmsService.CreateKey(ctx, services.CreateKeyInput{
-			Algorithm: input.KeySpec.Type.String(),
-			Size:      input.KeySpec.Bits,
-			EngineID:  input.KeySpec.EngineID,
-			Name:      fmt.Sprintf("Key For Cert CN=%s", input.Subject.CommonName),
-		})
-		if err != nil {
-			lFunc.Errorf("could not create key for cert %s: %s", input.Subject.CommonName, err)
-			return nil, err
-		}
-	}
-
-	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService)
-
-	// Build CSR from Subject
-	subject := chelpers.SubjectToPkixName(input.Subject)
-
-	entropy := software.NewLamassuEntropy(ctx)
-	csrDerBytes, err := x509.CreateCertificateRequest(entropy, &x509.CertificateRequest{
-		Subject: subject,
-	}, signer)
-	if err != nil {
-		lFunc.Errorf("could not create CSR for cert %s: %s", input.Subject.CommonName, err)
-		return nil, err
-	}
-
-	csr, err := x509.ParseCertificateRequest(csrDerBytes)
-	if err != nil {
-		return nil, err
-	}
-
 	// Resolve issuance profile: inline > referenced > CA default
 	var profile *models.IssuanceProfile
 	if input.IssuanceProfile != nil {
@@ -2429,6 +2448,57 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 			lFunc.Errorf("could not get CA default issuance profile %s: %s", ca.ProfileID, err)
 			return nil, err
 		}
+	}
+
+	// Get or create the key
+	var key *models.Key
+	if reuseMode {
+		key, err = svc.kmsService.GetKey(ctx, services.GetKeyInput{
+			Identifier: input.KeySpec.KeyIdentifier,
+		})
+		if err != nil {
+			lFunc.Errorf("could not get key %s: %s", input.KeySpec.KeyIdentifier, err)
+			if errors.Is(err, errs.ErrKeyNotFound) {
+				return nil, errs.ErrKeyNotFound
+			}
+			return nil, err
+		}
+		if !key.HasPrivateKey {
+			lFunc.Errorf("key %s has no private key (a %s), a certificate needs a key pair", key.ID, key.ObjectType)
+			return nil, errs.ErrInvalidKeySpec
+		}
+	} else {
+		key, err = svc.kmsService.CreateKey(ctx, services.CreateKeyInput{
+			Algorithm: input.KeySpec.Type.String(),
+			Size:      input.KeySpec.Bits,
+			EngineID:  input.KeySpec.EngineID,
+			Name:      fmt.Sprintf("Key For Cert CN=%s", input.Subject.CommonName),
+			// The KMS refuses the key spec before generating it when the system policy or the profile forbids it.
+			CryptoProfileID: derefString(profile.CryptoProfileID),
+		})
+		if err != nil {
+			lFunc.Errorf("could not create key for cert %s: %s", input.Subject.CommonName, err)
+			return nil, err
+		}
+	}
+
+	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService)
+
+	// Build CSR from Subject
+	subject := chelpers.SubjectToPkixName(input.Subject)
+
+	entropy := software.NewLamassuEntropy(ctx)
+	csrDerBytes, err := x509.CreateCertificateRequest(entropy, &x509.CertificateRequest{
+		Subject: subject,
+	}, signer)
+	if err != nil {
+		lFunc.Errorf("could not create CSR for cert %s: %s", input.Subject.CommonName, err)
+		return nil, err
+	}
+
+	csr, err := x509.ParseCertificateRequest(csrDerBytes)
+	if err != nil {
+		return nil, err
 	}
 
 	lFunc.Debugf("signing certificate for CN=%s with CA %s", input.Subject.CommonName, input.CAID)

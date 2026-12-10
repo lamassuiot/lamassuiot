@@ -117,6 +117,238 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /crypto-policy:
+    get:
+      tags:
+        - Engines
+      summary: Get the system crypto policy
+      description: >-
+        Returns the effective system crypto policy: the restricted algorithms (a deny-list that applies to every new key
+        and every new certificate), the AES compatibility modes and the policy hash. The policy is set in the KMS
+        configuration (crypto_policy); a missing restricted_algorithms means the factory default (RSA below 3072, ECDSA
+        below 384, AES below 256).
+      operationId: getCryptoPolicy
+      x-authz:
+        namespace: pki
+        schema_name: kms
+        entity_type: kms_key
+        check: filter
+      responses:
+        '200':
+          description: The effective system crypto policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoPolicy'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /crypto-profiles:
+    get:
+      tags:
+        - Crypto profiles
+      summary: List crypto profiles
+      operationId: getCryptoProfiles
+      x-authz:
+        namespace: pki
+        schema_name: kms
+        entity_type: crypto_profile
+        check: filter
+      responses:
+        '200':
+          description: Crypto profiles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoProfileList'
+        '400':
+          description: Bad request - invalid filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+        - Crypto profiles
+      summary: Create a crypto profile
+      description: >-
+        Creates a named allow-list of key families and sizes. Anything the list does not mention is refused. A rule the
+        system crypto policy restricts is accepted and reported in blocked_rules: the system policy always applies first.
+      operationId: createCryptoProfile
+      x-authz:
+        namespace: pki
+        schema_name: kms
+        entity_type: crypto_profile
+        action: create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CryptoProfileBody'
+      responses:
+        '201':
+          description: Crypto profile created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoProfile'
+        '400':
+          description: Bad request - empty name or invalid rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Another crypto profile has this name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /crypto-profiles/{id}:
+    get:
+      tags:
+        - Crypto profiles
+      summary: Get a crypto profile
+      operationId: getCryptoProfile
+      x-authz:
+        namespace: pki
+        schema_name: kms
+        entity_type: crypto_profile
+        action: read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Crypto profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoProfile'
+        '404':
+          description: Crypto profile not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags:
+        - Crypto profiles
+      summary: Replace a crypto profile
+      operationId: updateCryptoProfile
+      x-authz:
+        namespace: pki
+        schema_name: kms
+        entity_type: crypto_profile
+        action: update
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CryptoProfileBody'
+      responses:
+        '200':
+          description: Crypto profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CryptoProfile'
+        '400':
+          description: Bad request - empty name or invalid rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Crypto profile not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Another crypto profile has this name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+        - Crypto profiles
+      summary: Delete a crypto profile
+      operationId: deleteCryptoProfile
+      x-authz:
+        namespace: pki
+        schema_name: kms
+        entity_type: crypto_profile
+        action: delete
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Crypto profile deleted
+        '404':
+          description: Crypto profile not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: An issuance profile references the crypto profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /keys:
     get:
       tags:
@@ -191,7 +423,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Key'
         '400':
-          description: Bad request - invalid input
+          description: >-
+            Bad request - invalid input, or the key spec is refused by the system crypto policy
+            ("crypto policy violation: RSA 2048 is restricted by the system crypto policy (RSA below 3072)").
           content:
             application/json:
               schema:
@@ -235,7 +469,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Key'
         '400':
-          description: Bad request - invalid input or key format
+          description: Bad request - invalid input or key format, or the key spec is refused by the system crypto policy
           content:
             application/json:
               schema:
@@ -860,7 +1094,7 @@ paths:
       description: >-
         Encrypts a payload of at most 64 KiB with an AES key. AES-GCM is the default: the KMS generates the 96-bit IV and
         returns it with the 128-bit tag; a caller IV is refused for GCM. ECB and CBC are offered only when the operator
-        turns them on (crypto_policy.allow_ecb, crypto_policy.allow_cbc), and only with keys created with ECB or CBC as
+        turns them on (crypto_policy.aes_modes.allow_ecb, crypto_policy.aes_modes.allow_cbc), and only with keys created with ECB or CBC as
         their mode (over KMIP); a key is bound to its mode family, so a GCM key never uses ECB or CBC and an ECB/CBC key
         never uses GCM.
       operationId: encryptMessage
@@ -1034,6 +1268,94 @@ paths:
 
 components:
   schemas:
+    CryptoPolicy:
+      type: object
+      required: [restricted_algorithms, aes_modes, hash, baseline]
+      properties:
+        restricted_algorithms:
+          type: array
+          description: Deny-list. A family-only rule denies the family; a sized rule denies sizes below min_size or in sizes.
+          items:
+            $ref: '#/components/schemas/AlgorithmRule'
+        aes_modes:
+          type: object
+          description: AES compatibility modes the operator turned on (crypto_policy.aes_modes); both off by default.
+          required: [allow_ecb, allow_cbc]
+          properties:
+            allow_ecb:
+              type: boolean
+            allow_cbc:
+              type: boolean
+        hash:
+          type: string
+          description: Order-independent SHA-256 of the restricted algorithms (hex).
+        baseline:
+          type: string
+          description: Deprecation baseline the marks are computed against.
+          example: v4
+    CryptoProfile:
+      type: object
+      required: [id, name, description, allowed_algorithms, blocked_rules, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        allowed_algorithms:
+          type: array
+          description: Allow-list. A family-only rule allows the family; a sized rule allows sizes at or above min_size or in sizes.
+          items:
+            $ref: '#/components/schemas/AlgorithmRule'
+        blocked_rules:
+          type: array
+          description: Allowed rules the system crypto policy currently restricts (computed, not stored).
+          items:
+            $ref: '#/components/schemas/AlgorithmRule'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CryptoProfileBody:
+      type: object
+      required: [name, allowed_algorithms]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        allowed_algorithms:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlgorithmRule'
+    CryptoProfileList:
+      type: object
+      properties:
+        next:
+          type: string
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/CryptoProfile'
+    AlgorithmRule:
+      type: object
+      required: [algorithm]
+      description: A key family and, optionally, a size threshold or an exact list of sizes (never both). ECDSA sizes are curve sizes.
+      properties:
+        algorithm:
+          type: string
+          enum: [RSA, ECDSA, AES]
+        min_size:
+          type: integer
+          minimum: 1
+        sizes:
+          type: array
+          items:
+            type: integer
+            minimum: 1
     Key:
       type: object
       description: Cryptographic key representation
@@ -1139,7 +1461,12 @@ components:
         metadata:
           type: object
           additionalProperties: true
-          description: Additional metadata as key-value pairs
+          description: >-
+            Additional metadata as key-value pairs. The server keeps two crypto marks:
+            `lamassu.io/crypto/system-compliant` (always present, `{"compliant": true}` or
+            `{"compliant": false, "violates": "<rule>"}` against the system crypto policy in force) and
+            `lamassu.io/crypto/deprecated` (present only when the key violates the v4 baseline: RSA below 3072, ECDSA
+            below 384, AES below 256; it carries since, date, reason, ref and violates).
           example:
             department: "security"
             owner: "admin"
@@ -1212,6 +1539,11 @@ components:
           example:
             purpose: "data-encryption"
             owner: "admin"
+        crypto_profile_id:
+          type: string
+          description: >-
+            Crypto profile the key spec must satisfy, after the system crypto policy. An unknown profile is a 400; a key
+            spec the profile does not allow is a 400 "crypto policy violation".
 
     GetKeysByPublicKeyBody:
       type: object
@@ -1260,6 +1592,11 @@ components:
           example:
             source: "legacy-system"
             imported_date: "2025-11-07"
+        crypto_profile_id:
+          type: string
+          description: >-
+            Crypto profile the key spec must satisfy, after the system crypto policy. An unknown profile is a 400; a key
+            spec the profile does not allow is a 400 "crypto policy violation".
 
     UpdateKeyMetadataBody:
       type: object

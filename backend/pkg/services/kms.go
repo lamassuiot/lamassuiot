@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/keypolicy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip/cryptopolicy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
@@ -38,7 +40,9 @@ type Engine struct {
 
 type KMSServiceBackend struct {
 	service               services.KMSService
-	policy                cryptopolicy.Policy // AES compatibility modes (C4 D3)
+	policy                cryptopolicy.Policy    // AES compatibility modes (C4 D3)
+	restricted            []models.AlgorithmRule // system crypto policy (deny-list), already resolved
+	cryptoProfiles        storage.CryptoProfileRepo
 	kmsStorage            storage.KMSKeysRepo
 	cryptoEngines         map[string]*cryptoengines.CryptoEngine
 	backends              map[string]cryptoengines.Backend
@@ -54,6 +58,10 @@ type KMSServiceBuilder struct {
 	KMSStorage    storage.KMSKeysRepo
 	// Policy turns on the AES compatibility modes (ECB, CBC); the zero value offers GCM only.
 	Policy cryptopolicy.Policy
+	// RestrictedAlgorithms is the resolved system crypto policy; nil means no restriction.
+	RestrictedAlgorithms []models.AlgorithmRule
+	// CryptoProfileStorage stores the crypto profiles; nil leaves the profile operations unavailable.
+	CryptoProfileStorage storage.CryptoProfileRepo
 }
 
 var kmsValidator *validator.Validate
@@ -96,6 +104,8 @@ func NewKMSService(builder KMSServiceBuilder) (services.KMSService, error) {
 		kmsStorage:            builder.KMSStorage,
 		logger:                builder.Logger,
 		policy:                builder.Policy,
+		restricted:            builder.RestrictedAlgorithms,
+		cryptoProfiles:        builder.CryptoProfileStorage,
 	}
 
 	svc.service = svc
@@ -455,6 +465,47 @@ func (svc *KMSServiceBackend) GetKeyStats(ctx context.Context, input services.Ge
 	return stats, nil
 }
 
+// GetCryptoPolicy returns the effective system crypto policy.
+func (svc *KMSServiceBackend) GetCryptoPolicy(ctx context.Context) (*models.CryptoPolicy, error) {
+	rules := slices.Clone(svc.restricted)
+	if rules == nil {
+		rules = []models.AlgorithmRule{}
+	}
+	return &models.CryptoPolicy{
+		RestrictedAlgorithms: rules,
+		AESModes:             models.AESModes{AllowECB: svc.policy.AllowECB, AllowCBC: svc.policy.AllowCBC},
+		Hash:                 keypolicy.Hash(rules),
+		Baseline:             keypolicy.BaselineV4,
+	}, nil
+}
+
+// checkKeyPolicy refuses a key spec the system crypto policy restricts and then, when profileID is set, one the crypto
+// profile does not allow. An unknown profile is a bad request, never a skipped check.
+func (svc *KMSServiceBackend) checkKeyPolicy(ctx context.Context, profileID, alg string, size int) error {
+	if err := keypolicy.CheckSystem(svc.restricted, alg, size); err != nil {
+		return err
+	}
+	if profileID == "" {
+		return nil
+	}
+	profile, err := svc.service.GetCryptoProfile(ctx, services.GetCryptoProfileInput{ID: profileID})
+	if errors.Is(err, errs.ErrCryptoProfileNotFound) {
+		return fmt.Errorf("%w: %w", errs.ErrValidateBadRequest, err)
+	}
+	if err != nil {
+		return err
+	}
+	return keypolicy.CheckProfile(*profile, alg, size)
+}
+
+// withCryptoMarks returns a copy of metadata (or a new map) carrying the crypto marks of the key spec.
+func (svc *KMSServiceBackend) withCryptoMarks(metadata map[string]any, alg string, size int) map[string]any {
+	out := make(map[string]any, len(metadata)+2)
+	maps.Copy(out, metadata)
+	maps.Copy(out, keypolicy.Marks(svc.restricted, alg, size))
+	return out
+}
+
 func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.CreateKeyInput) (*models.Key, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
 
@@ -490,6 +541,10 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 	err = svc.checkKeySpecEngineCompliance(op, input.Algorithm, input.Size, engineID, backend)
 	if err != nil {
 		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
+		return nil, err
+	}
+	if err := svc.checkKeyPolicy(ctx, input.CryptoProfileID, input.Algorithm, input.Size); err != nil {
+		lFunc.Infof("key refused: %s", err)
 		return nil, err
 	}
 
@@ -546,10 +601,7 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 		tags = []string{}
 	}
 
-	metadata := input.Metadata
-	if metadata == nil {
-		metadata = map[string]any{}
-	}
+	metadata := svc.withCryptoMarks(input.Metadata, input.Algorithm, input.Size)
 
 	kmsKey := models.Key{
 		ID:          id,
@@ -709,6 +761,10 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
 		return nil, err
 	}
+	if err := svc.checkKeyPolicy(ctx, input.CryptoProfileID, algorithm, size); err != nil {
+		lFunc.Infof("imported key refused: %s", err)
+		return nil, err
+	}
 
 	pubBytes, err := x509.MarshalPKIXPublicKey(publicKey)
 	if err != nil {
@@ -793,10 +849,7 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		tags = []string{}
 	}
 
-	metadata := input.Metadata
-	if metadata == nil {
-		metadata = map[string]any{}
-	}
+	metadata := svc.withCryptoMarks(input.Metadata, algorithm, size)
 
 	kmsKey := models.Key{
 		ID:            id,

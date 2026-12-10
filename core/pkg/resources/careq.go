@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
@@ -107,6 +108,8 @@ type CreateKeyBody struct {
 	Name      string         `json:"name"`
 	Tags      []string       `json:"tags"`
 	Metadata  map[string]any `json:"metadata"`
+	// CryptoProfileID names a crypto profile the key spec must satisfy, after the system crypto policy.
+	CryptoProfileID string `json:"crypto_profile_id,omitempty"`
 }
 
 type UpdateKeyMetadataBody struct {
@@ -177,6 +180,8 @@ type ImportKeyBody struct {
 	Name       string         `json:"name"`
 	Tags       []string       `json:"tags"`
 	Metadata   map[string]any `json:"metadata"`
+	// CryptoProfileID names a crypto profile the key spec must satisfy, after the system crypto policy.
+	CryptoProfileID string `json:"crypto_profile_id,omitempty"`
 }
 
 // GetKeysByPublicKeyBody carries a base64-encoded PEM PUBLIC KEY.
@@ -186,24 +191,18 @@ type GetKeysByPublicKeyBody struct {
 }
 
 type CreateUpdateIssuanceProfileBody struct {
-	Name                   string                                     `json:"name"`
-	Description            string                                     `json:"description"`
-	Validity               models.Validity                            `json:"validity"`
-	SignAsCA               bool                                       `json:"sign_as_ca"`
-	HonorKeyUsage          bool                                       `json:"honor_key_usage"`
-	KeyUsage               models.X509KeyUsage                        `json:"key_usage"`
-	HonorExtendedKeyUsages bool                                       `json:"honor_extended_key_usages"`
-	ExtendedKeyUsages      []models.X509ExtKeyUsage                   `json:"extended_key_usages"`
-	HonorSubject           bool                                       `json:"honor_subject"`
-	Subject                models.Subject                             `json:"subject"`
-	HonorExtensions        bool                                       `json:"honor_extensions"`
-	CryptoEnforcement      CreateIssuanceProfileCryptoEnforcementBody `json:"crypto_enforcement"`
-}
-
-type CreateIssuanceProfileCryptoEnforcementBody struct {
-	Enabled              bool  `json:"enabled"`
-	AllowRSAKeys         bool  `json:"allow_rsa_keys"`
-	AllowedRSAKeySizes   []int `json:"allowed_rsa_key_sizes"`
-	AllowECDSAKeys       bool  `json:"allow_ecdsa_keys"`
-	AllowedECDSAKeySizes []int `json:"allowed_ecdsa_key_sizes"`
+	Name                   string                   `json:"name"`
+	Description            string                   `json:"description"`
+	Validity               models.Validity          `json:"validity"`
+	SignAsCA               bool                     `json:"sign_as_ca"`
+	HonorKeyUsage          bool                     `json:"honor_key_usage"`
+	KeyUsage               models.X509KeyUsage      `json:"key_usage"`
+	HonorExtendedKeyUsages bool                     `json:"honor_extended_key_usages"`
+	ExtendedKeyUsages      []models.X509ExtKeyUsage `json:"extended_key_usages"`
+	HonorSubject           bool                     `json:"honor_subject"`
+	Subject                models.Subject           `json:"subject"`
+	HonorExtensions        bool                     `json:"honor_extensions"`
+	CryptoProfileID        *string                  `json:"crypto_profile_id"`
+	// LegacyCryptoEnforcement is the 3.8 crypto_enforcement block, accepted and ignored.
+	LegacyCryptoEnforcement json.RawMessage `json:"crypto_enforcement,omitempty"`
 }

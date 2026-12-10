@@ -35,6 +35,7 @@ The command refuses any other database and exits with code `2`: a database whose
 | `va signer key` | VA roles whose signer certificate has no key | `va/20261111120000_crl_settings` |
 | `va archived settings id` | CAs whose id is `legacy-<ski>` of a VA role whose CA was deleted | `va/20261111120000_crl_settings` |
 | `va ambiguous crl urls` | CA ids equal to the SKI of another VA role | `va/20261111120000_crl_settings` |
+| `crypto policy` | warning: CAs whose key the system crypto policy of the configuration (`crypto_policy.restricted_algorithms`, strict by default) restricts, which can no longer be reissued, and issuance profiles with crypto enforcement on that allow a restricted key spec | — |
 
 Each problem uses the same wording as the migration that would abort, and names the CA ids, SKIs and serial numbers
 to fix. The checks read the 3.8 schema and compute what the earlier v4 migrations derive from it, such as the

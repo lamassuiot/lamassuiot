@@ -30,6 +30,10 @@ func (mw KMSAuditEventPublisher) GetCryptoEngineProvider(ctx context.Context) ([
 	return mw.next.GetCryptoEngineProvider(ctx)
 }
 
+func (mw KMSAuditEventPublisher) GetCryptoPolicy(ctx context.Context) (*models.CryptoPolicy, error) {
+	return mw.next.GetCryptoPolicy(ctx)
+}
+
 func (mw KMSAuditEventPublisher) GetKeys(ctx context.Context, input services.GetKeysInput) (string, error) {
 	return mw.next.GetKeys(ctx, input)
 }
@@ -186,4 +190,33 @@ func (mw KMSAuditEventPublisher) CheckKey(ctx context.Context, input services.Ch
 
 func (mw KMSAuditEventPublisher) GetKeyAttributes(ctx context.Context, input services.GetKeyAttributesInput) (output *services.KeyAttributes, err error) {
 	return mw.next.GetKeyAttributes(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) GetCryptoProfiles(ctx context.Context, input services.GetCryptoProfilesInput) (string, error) {
+	return mw.next.GetCryptoProfiles(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) GetCryptoProfile(ctx context.Context, input services.GetCryptoProfileInput) (*models.CryptoProfile, error) {
+	return mw.next.GetCryptoProfile(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) CreateCryptoProfile(ctx context.Context, input services.CreateCryptoProfileInput) (output *models.CryptoProfile, err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateCryptoProfile, input, err, output)
+	}()
+	return mw.next.CreateCryptoProfile(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) UpdateCryptoProfile(ctx context.Context, input services.UpdateCryptoProfileInput) (output *models.CryptoProfile, err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateCryptoProfile, input, err, output)
+	}()
+	return mw.next.UpdateCryptoProfile(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) DeleteCryptoProfile(ctx context.Context, input services.DeleteCryptoProfileInput) (err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDeleteCryptoProfile, input, err, nil)
+	}()
+	return mw.next.DeleteCryptoProfile(ctx, input)
 }

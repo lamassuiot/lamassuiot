@@ -23,3 +23,10 @@ func TestOrderForMigrationMovesDependenciesFirst(t *testing.T) {
 	assert.Less(t, slices.Index(got, "kms"), slices.Index(got, "ca"))
 	assert.ElementsMatch(t, []string{"ca", "alerts", "kms", "authz", "va"}, got, "no schema is added or lost, even the unknown ones")
 }
+
+// The DMS manager migration writes crypto profiles into the kms schema, so the KMS schema is migrated first.
+func TestMigrateSchemaMigratesKMSBeforeDMSManager(t *testing.T) {
+	assert.Equal(t, []string{KMS_SCHEMA}, schemaDependencies[DMS_SCHEMA])
+	got := OrderForMigration([]string{"dmsmanager", "kms"})
+	assert.Less(t, slices.Index(got, "kms"), slices.Index(got, "dmsmanager"))
+}

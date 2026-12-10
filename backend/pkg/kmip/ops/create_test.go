@@ -1,6 +1,9 @@
 package ops_test
 
 import (
+	"fmt"
+
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"testing"
 	"time"
 
@@ -143,4 +146,12 @@ func TestCreateRefusesMisplacedCurve(t *testing.T) {
 	assertReason(t, send(svc, kmip.OpCreateKeyPair, structure("CommonAttributes", enumLeaf("CryptographicAlgorithm", uint32(kmip.EC)),
 		leaf("CryptographicLength", ttlv.TypeInteger, int32(384)), curve)), kmip.ReasonInvalidAttribute)
 	svc.AssertNotCalled(t, "CreateKey", mock.Anything, mock.Anything)
+}
+
+// A key spec the system crypto policy refuses is a client error: Invalid Field, with the rule in the message.
+func TestCreateRefusedByCryptoPolicy(t *testing.T) {
+	svc := new(svcmock.MockKMSService)
+	svc.On("CreateKey", mock.Anything, mock.Anything).Return((*models.Key)(nil),
+		fmt.Errorf("%w: AES 128 is restricted by the system crypto policy (AES below 256)", errs.ErrCryptoPolicyViolation))
+	assertReason(t, send(svc, kmip.OpCreate, symmetricType(), aesAttributes(name("weak"))), kmip.ReasonInvalidField)
 }

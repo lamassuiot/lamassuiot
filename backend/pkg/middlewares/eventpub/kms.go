@@ -28,6 +28,10 @@ func (mw KMSEventPublisher) GetCryptoEngineProvider(ctx context.Context) ([]*mod
 	return mw.Next.GetCryptoEngineProvider(ctx)
 }
 
+func (mw KMSEventPublisher) GetCryptoPolicy(ctx context.Context) (*models.CryptoPolicy, error) {
+	return mw.Next.GetCryptoPolicy(ctx)
+}
+
 func (mw KMSEventPublisher) GetKeys(ctx context.Context, input services.GetKeysInput) (string, error) {
 	return mw.Next.GetKeys(ctx, input)
 }
@@ -233,4 +237,54 @@ func (mw KMSEventPublisher) CheckKey(ctx context.Context, input services.CheckKe
 
 func (mw KMSEventPublisher) GetKeyAttributes(ctx context.Context, input services.GetKeyAttributesInput) (output *services.KeyAttributes, err error) {
 	return mw.Next.GetKeyAttributes(ctx, input)
+}
+
+func (mw KMSEventPublisher) GetCryptoProfiles(ctx context.Context, input services.GetCryptoProfilesInput) (string, error) {
+	return mw.Next.GetCryptoProfiles(ctx, input)
+}
+
+func (mw KMSEventPublisher) GetCryptoProfile(ctx context.Context, input services.GetCryptoProfileInput) (*models.CryptoProfile, error) {
+	return mw.Next.GetCryptoProfile(ctx, input)
+}
+
+func (mw KMSEventPublisher) CreateCryptoProfile(ctx context.Context, input services.CreateCryptoProfileInput) (output *models.CryptoProfile, err error) {
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventCreateCryptoProfile)
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, "crypto-profile/unknown")
+	defer func() {
+		if err == nil {
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crypto-profile/%s", output.ID))
+			mw.eventMWPub.PublishCloudEvent(ctx, output)
+		}
+	}()
+	return mw.Next.CreateCryptoProfile(ctx, input)
+}
+
+func (mw KMSEventPublisher) UpdateCryptoProfile(ctx context.Context, input services.UpdateCryptoProfileInput) (output *models.CryptoProfile, err error) {
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateCryptoProfile)
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crypto-profile/%s", input.ID))
+	prev, err := mw.Next.GetCryptoProfile(ctx, services.GetCryptoProfileInput{ID: input.ID})
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err == nil {
+			mw.eventMWPub.PublishCloudEvent(ctx, models.UpdateModel[models.CryptoProfile]{Previous: *prev, Updated: *output})
+		}
+	}()
+	return mw.Next.UpdateCryptoProfile(ctx, input)
+}
+
+func (mw KMSEventPublisher) DeleteCryptoProfile(ctx context.Context, input services.DeleteCryptoProfileInput) (err error) {
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventDeleteCryptoProfile)
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crypto-profile/%s", input.ID))
+	prev, err := mw.Next.GetCryptoProfile(ctx, services.GetCryptoProfileInput{ID: input.ID})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == nil {
+			mw.eventMWPub.PublishCloudEvent(ctx, prev)
+		}
+	}()
+	return mw.Next.DeleteCryptoProfile(ctx, input)
 }

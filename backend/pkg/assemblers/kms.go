@@ -3,9 +3,11 @@ package assemblers
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	cebuilder "github.com/lamassuiot/lamassuiot/v4/backend/pkg/cryptoengines/builder"
+	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/cryptomarks"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	auditpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
@@ -16,8 +18,10 @@ import (
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/keypolicy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip/cryptopolicy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
 	sdk "github.com/lamassuiot/lamassuiot/v4/sdk"
@@ -59,9 +63,13 @@ func AssembleKMSService(conf config.KMSConfig) (*services.KMSService, error) {
 	lStorage := helpers.SetupLogger(conf.Storage.LogLevel, "KMS", "Storage")
 	lCryptoEng := helpers.SetupLogger(conf.CryptoEngineConfig.LogLevel, "KMS", "CryptoEngine")
 
-	kmsStorage, err := createKMSStorageInstance(lStorage, conf.Storage)
+	storageEngine, kmsStorage, err := createKMSStorageInstance(lStorage, conf.Storage)
 	if err != nil {
 		return nil, fmt.Errorf("could not create CA storage instance: %s", err)
+	}
+	cryptoProfileStorage, err := storageEngine.GetCryptoProfileStorage()
+	if err != nil {
+		return nil, fmt.Errorf("could not get crypto profile storage: %s", err)
 	}
 
 	engines, err := createCryptoEngines(lCryptoEng, conf)
@@ -81,12 +89,19 @@ func AssembleKMSService(conf config.KMSConfig) (*services.KMSService, error) {
 
 	warnDeprecatedMigrateKeysFormat(lSvc, conf.CryptoEngineConfig)
 	warnCryptoPolicy(lSvc, conf.CryptoPolicy)
+	restricted := conf.CryptoPolicy.EffectiveRestrictedAlgorithms()
+	if err := keypolicy.Validate(restricted); err != nil {
+		return nil, fmt.Errorf("crypto_policy.restricted_algorithms: %w", err)
+	}
+	logSystemCryptoPolicy(lSvc, restricted)
 
 	svc, err := lservices.NewKMSService(lservices.KMSServiceBuilder{
-		Logger:        lSvc,
-		KMSStorage:    kmsStorage,
-		CryptoEngines: engines,
-		Policy:        cryptopolicy.Policy{AllowECB: conf.CryptoPolicy.AllowECB, AllowCBC: conf.CryptoPolicy.AllowCBC},
+		Logger:               lSvc,
+		KMSStorage:           kmsStorage,
+		CryptoEngines:        engines,
+		Policy:               cryptopolicy.Policy{AllowECB: conf.CryptoPolicy.AESModes.AllowECB, AllowCBC: conf.CryptoPolicy.AESModes.AllowCBC},
+		RestrictedAlgorithms: restricted,
+		CryptoProfileStorage: cryptoProfileStorage,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("could not create KMS service: %v", err)
@@ -124,21 +139,61 @@ func AssembleKMSService(conf config.KMSConfig) (*services.KMSService, error) {
 		kmsSvc.SetService(svc)
 	}
 
+	policyState, err := storageEngine.GetKMSCryptoPolicyStateStorage()
+	if err != nil {
+		return nil, fmt.Errorf("could not get crypto policy state storage: %s", err)
+	}
+	go recomputeKeyMarks(lSvc, svc, kmsStorage, policyState, conf.CryptoPolicy.Recompute)
+
 	return &svc, nil
 }
 
-func createKMSStorageInstance(logger *log.Entry, conf cconfig.PluggableStorageEngine) (storage.KMSKeysRepo, error) {
+// recomputeKeyMarks brings the crypto marks of the keys up to the system crypto policy when it changed since the last
+// run. It writes through the wrapped service, so every changed key publishes its kms.metadata.update event.
+func recomputeKeyMarks(logger *log.Entry, svc services.KMSService, keys storage.KMSKeysRepo, state storage.CryptoPolicyStateRepo, opts config.CryptoMarksRecompute) {
+	ctx := helpers.InitJobContext(cryptoMarksJob)
+	policy, err := svc.GetCryptoPolicy(ctx)
+	if err != nil {
+		logger.Errorf("crypto marks: could not read the system crypto policy: %s", err)
+		return
+	}
+	target := cryptomarks.Target{
+		Name: "keys",
+		Page: func(ctx context.Context, bookmark string, size int) ([]cryptomarks.Object, string, error) {
+			objs := []cryptomarks.Object{}
+			next, err := keys.SelectAll(ctx, storage.StorageListRequest[models.Key]{
+				QueryParams: &resources.QueryParameters{NextBookmark: bookmark, PageSize: size},
+				ApplyFunc: func(k models.Key) {
+					objs = append(objs, cryptomarks.Object{ID: k.ID, Algorithm: k.Algorithm, Size: k.Size, Metadata: k.Metadata})
+				},
+			})
+			return objs, next, err
+		},
+		Patch: func(ctx context.Context, id string, patches []models.PatchOperation) error {
+			_, err := svc.UpdateKeyMetadata(ctx, services.UpdateKeyMetadataInput{ID: id, Patches: patches})
+			return err
+		},
+	}
+	if _, err := cryptomarks.Recompute(ctx, logger, state, *policy, []cryptomarks.Target{target}, opts); err != nil {
+		logger.Errorf("crypto marks: %s", err)
+	}
+}
+
+// cryptoMarksJob is the identity the crypto marks recompute runs as, in events and audit records.
+const cryptoMarksJob = "crypto-policy-recompute"
+
+func createKMSStorageInstance(logger *log.Entry, conf cconfig.PluggableStorageEngine) (storage.StorageEngine, storage.KMSKeysRepo, error) {
 	engine, err := builder.BuildStorageEngine(logger, conf)
 	if err != nil {
-		return nil, fmt.Errorf("could not create storage engine: %s", err)
+		return nil, nil, fmt.Errorf("could not create storage engine: %s", err)
 	}
 
 	kmsStorage, err := engine.GetKMSStorage()
 	if err != nil {
-		return nil, fmt.Errorf("could not get KMS storage: %s", err)
+		return nil, nil, fmt.Errorf("could not get KMS storage: %s", err)
 	}
 
-	return kmsStorage, nil
+	return engine, kmsStorage, nil
 }
 
 func createCryptoEngines(logger *log.Entry, conf config.KMSConfig) (map[string]*lservices.Engine, error) {
@@ -171,12 +226,25 @@ func warnDeprecatedMigrateKeysFormat(logger *log.Entry, conf config.CryptoEngine
 	return true
 }
 
+// logSystemCryptoPolicy logs the effective system crypto policy; no restriction at all is a warning.
+func logSystemCryptoPolicy(logger *log.Entry, restricted []models.AlgorithmRule) {
+	if len(restricted) == 0 {
+		logger.Warn("system crypto policy: restricted algorithms: none (crypto_policy.restricted_algorithms is empty): weak keys such as RSA-2048 or P-256 are accepted")
+		return
+	}
+	parts := make([]string, len(restricted))
+	for i, r := range restricted {
+		parts[i] = keypolicy.DescribeDeny(r)
+	}
+	logger.Infof("system crypto policy: restricted algorithms: %s", strings.Join(parts, ", "))
+}
+
 // warnCryptoPolicy logs each AES compatibility mode the operator turned on (C4 D3): they are weaker than GCM.
 func warnCryptoPolicy(logger *log.Entry, policy config.CryptoPolicy) {
-	if policy.AllowECB {
-		logger.Warn("crypto_policy.allow_ecb is on: AES-ECB is offered (no IV, leaks equal blocks) for keys created with ECB as their mode; use it only for clients that cannot use GCM")
+	if policy.AESModes.AllowECB {
+		logger.Warn("crypto_policy.aes_modes.allow_ecb is on: AES-ECB is offered (no IV, leaks equal blocks) for keys created with ECB as their mode; use it only for clients that cannot use GCM")
 	}
-	if policy.AllowCBC {
-		logger.Warn("crypto_policy.allow_cbc is on: AES-CBC is offered (no integrity) for keys created with ECB or CBC as their mode; use it only for clients that cannot use GCM")
+	if policy.AESModes.AllowCBC {
+		logger.Warn("crypto_policy.aes_modes.allow_cbc is on: AES-CBC is offered (no integrity) for keys created with ECB or CBC as their mode; use it only for clients that cannot use GCM")
 	}
 }

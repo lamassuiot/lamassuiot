@@ -86,8 +86,8 @@ func TestCreateKeyWithTagsAndMetadata(t *testing.T) {
 					return fmt.Errorf("created key should not be nil")
 				}
 
-				if len(createdKey.Metadata) != 4 {
-					return fmt.Errorf("expected 4 metadata entries, got %d", len(createdKey.Metadata))
+				if len(userMetadata(createdKey.Metadata)) != 4 {
+					return fmt.Errorf("expected 4 metadata entries, got %d", len(userMetadata(createdKey.Metadata)))
 				}
 
 				if createdKey.Metadata["owner"] != "security-team" {
@@ -142,8 +142,8 @@ func TestCreateKeyWithTagsAndMetadata(t *testing.T) {
 					return fmt.Errorf("expected 2 tags, got %d", len(createdKey.Tags))
 				}
 
-				if len(createdKey.Metadata) != 2 {
-					return fmt.Errorf("expected 2 metadata entries, got %d", len(createdKey.Metadata))
+				if len(userMetadata(createdKey.Metadata)) != 2 {
+					return fmt.Errorf("expected 2 metadata entries, got %d", len(userMetadata(createdKey.Metadata)))
 				}
 
 				return nil
@@ -181,8 +181,8 @@ func TestCreateKeyWithTagsAndMetadata(t *testing.T) {
 					return fmt.Errorf("metadata should be empty map, not nil")
 				}
 
-				if len(createdKey.Metadata) != 0 {
-					return fmt.Errorf("expected 0 metadata entries, got %d", len(createdKey.Metadata))
+				if len(userMetadata(createdKey.Metadata)) != 0 {
+					return fmt.Errorf("expected 0 metadata entries, got %d", len(userMetadata(createdKey.Metadata)))
 				}
 
 				return nil
@@ -213,8 +213,8 @@ func TestCreateKeyWithTagsAndMetadata(t *testing.T) {
 					return fmt.Errorf("expected 0 tags, got %d", len(createdKey.Tags))
 				}
 
-				if len(createdKey.Metadata) != 0 {
-					return fmt.Errorf("expected 0 metadata entries, got %d", len(createdKey.Metadata))
+				if len(userMetadata(createdKey.Metadata)) != 0 {
+					return fmt.Errorf("expected 0 metadata entries, got %d", len(userMetadata(createdKey.Metadata)))
 				}
 
 				return nil
@@ -325,8 +325,8 @@ func TestImportKeyWithTagsAndMetadata(t *testing.T) {
 					return fmt.Errorf("imported key should not be nil")
 				}
 
-				if len(importedKey.Metadata) != 3 {
-					return fmt.Errorf("expected 3 metadata entries, got %d", len(importedKey.Metadata))
+				if len(userMetadata(importedKey.Metadata)) != 3 {
+					return fmt.Errorf("expected 3 metadata entries, got %d", len(userMetadata(importedKey.Metadata)))
 				}
 
 				if importedKey.Metadata["import-source"] != "legacy-system" {
@@ -376,8 +376,8 @@ func TestImportKeyWithTagsAndMetadata(t *testing.T) {
 					return fmt.Errorf("expected 2 tags, got %d", len(importedKey.Tags))
 				}
 
-				if len(importedKey.Metadata) != 2 {
-					return fmt.Errorf("expected 2 metadata entries, got %d", len(importedKey.Metadata))
+				if len(userMetadata(importedKey.Metadata)) != 2 {
+					return fmt.Errorf("expected 2 metadata entries, got %d", len(userMetadata(importedKey.Metadata)))
 				}
 
 				return nil
@@ -419,8 +419,8 @@ func TestImportKeyWithTagsAndMetadata(t *testing.T) {
 					return fmt.Errorf("metadata should be empty map, not nil")
 				}
 
-				if len(importedKey.Metadata) != 0 {
-					return fmt.Errorf("expected 0 metadata entries, got %d", len(importedKey.Metadata))
+				if len(userMetadata(importedKey.Metadata)) != 0 {
+					return fmt.Errorf("expected 0 metadata entries, got %d", len(userMetadata(importedKey.Metadata)))
 				}
 
 				return nil
@@ -490,8 +490,8 @@ func TestCreateAndRetrieveKeyWithTagsAndMetadata(t *testing.T) {
 				}
 
 				// Verify metadata persisted
-				if len(retrievedKey.Metadata) != 1 {
-					return fmt.Errorf("expected 1 metadata entry after retrieval, got %d", len(retrievedKey.Metadata))
+				if len(userMetadata(retrievedKey.Metadata)) != 1 {
+					return fmt.Errorf("expected 1 metadata entry after retrieval, got %d", len(userMetadata(retrievedKey.Metadata)))
 				}
 
 				if retrievedKey.Metadata["test-run"] != "persistence-check" {
@@ -522,4 +522,15 @@ func TestCreateAndRetrieveKeyWithTagsAndMetadata(t *testing.T) {
 			}
 		})
 	}
+}
+
+// userMetadata drops the crypto marks the server adds to every key, leaving what the caller set.
+func userMetadata(m map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range m {
+		if k != models.CryptoMarkDeprecatedKey && k != models.CryptoMarkSystemCompliantKey {
+			out[k] = v
+		}
+	}
+	return out
 }

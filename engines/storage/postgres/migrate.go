@@ -10,10 +10,12 @@ import (
 )
 
 // schemaDependencies lists the schemas that have to be migrated before another one: the certificates of
-// the CA schema reference the keys of the KMS schema.
+// the CA schema reference the keys of the KMS schema, and the CA and DMS manager migrations turn the crypto
+// enforcement of their issuance profiles into crypto profiles of the KMS schema.
 var schemaDependencies = map[string][]string{
-	CA_SCHEMA: {KMS_SCHEMA},
-	VA_SCHEMA: {CA_SCHEMA},
+	CA_SCHEMA:  {KMS_SCHEMA},
+	DMS_SCHEMA: {KMS_SCHEMA},
+	VA_SCHEMA:  {CA_SCHEMA},
 }
 
 // MigrationSchemaOrder returns the Lamassu schemas in the order they are migrated: every schema comes

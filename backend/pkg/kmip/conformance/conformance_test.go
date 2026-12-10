@@ -12,6 +12,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/kmip/dispatch"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/kmip/ops"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/kmip"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,7 +35,7 @@ func c4Capabilities() Capabilities {
 // engine in Docker, the C3 and C4 handlers registered, ECB and CBC turned on.
 func inProcessTarget(t *testing.T) Target {
 	server, err := tests.TestServiceBuilder{}.WithDatabase(postgres.KMS_SCHEMA, postgres.CA_SCHEMA).
-		WithKMSCryptoPolicy(config.CryptoPolicy{AllowECB: true, AllowCBC: true}).Build(t)
+		WithKMSCryptoPolicy(config.CryptoPolicy{AESModes: models.AESModes{AllowECB: true, AllowCBC: true}}).Build(t)
 	require.NoError(t, err)
 	d := dispatch.New(dispatch.WithAuthorizer(dispatch.AllowAll))
 	ops.Register(d, server.KMS.Service)

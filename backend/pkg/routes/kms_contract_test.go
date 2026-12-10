@@ -113,6 +113,15 @@ func TestKMSEveryEndpointRunsItsDeclaredGuard(t *testing.T) {
 					if resource {
 						expectedKey = map[string]string{"id": test.wantID}
 					}
+					if route.Authz.EntityType != "kms_key" {
+						// A crypto profile is authorized on its id as given: it is not a key identifier.
+						if resource {
+							expectedKey = map[string]string{"id": test.identifier}
+						}
+						assert.Equal(t, expectedKey, engine.key)
+						assert.Empty(t, svc.lookups)
+						return
+					}
 					assert.Equal(t, expectedKey, engine.key)
 					if resource && test.lookup {
 						assert.Equal(t, []string{test.identifier}, svc.lookups)
@@ -147,7 +156,7 @@ func TestKMSResourceResolutionFailuresStopBeforeAuthorization(t *testing.T) {
 			svc := &kmsAliasService{key: test.key, err: test.lookupError}
 			router, contract, engine := kmsGuardRouter(true, svc)
 			for _, route := range contract.Declarations() {
-				if !strings.Contains(route.Path, ":id") {
+				if !strings.Contains(route.Path, ":id") || route.Authz.EntityType != "kms_key" {
 					continue
 				}
 				t.Run(route.Method+" "+route.Path, func(t *testing.T) {

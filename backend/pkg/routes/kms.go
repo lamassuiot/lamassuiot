@@ -60,6 +60,15 @@ func registerKMSRoutes(parentRouterGroup *gin.RouterGroup, svc services.KMSServi
 
 	rv1.GET("/stats", kmsAuthzMw.List(), routes.GetStats)
 	rv1.GET("/engines", kmsAuthzMw.List(), routes.GetCryptoEngineProvider)
+	rv1.GET("/crypto-policy", kmsAuthzMw.List(), routes.GetCryptoPolicy)
+
+	profileAuthzMw := pkiAuthz(engine, "kms", "crypto_profile", logger)
+	profileIDKey := map[string]string{"id": "id"}
+	rv1.GET("/crypto-profiles", profileAuthzMw.List(), routes.GetCryptoProfiles)
+	rv1.POST("/crypto-profiles", profileAuthzMw.Global("create"), routes.CreateCryptoProfile)
+	rv1.GET("/crypto-profiles/:id", profileAuthzMw.Resource("read", profileIDKey), routes.GetCryptoProfile)
+	rv1.PUT("/crypto-profiles/:id", profileAuthzMw.Resource("update", profileIDKey), routes.UpdateCryptoProfile)
+	rv1.DELETE("/crypto-profiles/:id", profileAuthzMw.Resource("delete", profileIDKey), routes.DeleteCryptoProfile)
 
 	rv1.GET("/keys", kmsAuthzMw.List(), routes.GetKeys)
 	rv1.GET("/keys/:id", kmsAuthzMw.ResourceCustom("read", "id", keyIDExtractor), routes.GetKeyByID)

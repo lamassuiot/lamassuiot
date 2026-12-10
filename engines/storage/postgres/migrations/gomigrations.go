@@ -19,6 +19,7 @@ func RegisterGoMigrations(dbname string) {
 		ca.Register20261027100000CertificateKeyID()
 		ca.Register20261027120000BackfillCertificateIssuer()
 		ca.Register20261030120000CertificateKeyForeignKey()
+		ca.Register20261211110000IssuanceProfileCryptoProfile()
 	case "kms":
 		kms.Register20261201100000ManagedObjects()
 	case "devicemanager":
@@ -29,5 +30,6 @@ func RegisterGoMigrations(dbname string) {
 		dmsmanager.Register20260604110000ReenrollAuthSettings()
 		dmsmanager.Register20261021120000WebhookHTTPClientConfig()
 		dmsmanager.Register20261022120000ReenrollValidationCAs()
+		dmsmanager.Register20261211120000IssuanceProfileCryptoProfile()
 	}
 }

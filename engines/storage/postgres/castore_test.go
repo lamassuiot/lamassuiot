@@ -28,6 +28,11 @@ type keylessImportKMS struct {
 	services.KMSService
 }
 
+// GetCryptoPolicy serves no restriction: the CA marks the imported certificate against it.
+func (keylessImportKMS) GetCryptoPolicy(context.Context) (*models.CryptoPolicy, error) {
+	return &models.CryptoPolicy{RestrictedAlgorithms: []models.AlgorithmRule{}, Baseline: "v4"}, nil
+}
+
 func (keylessImportKMS) GetKey(context.Context, services.GetKeyInput) (*models.Key, error) {
 	return nil, errs.ErrKeyNotFound
 }

@@ -80,3 +80,26 @@ func TestPreloadTerminalNetworkAccessPolicy(t *testing.T) {
 	assert.Equal(t, "Terminal Network", policy.HTTPRules[0].SchemaName)
 	assert.Equal(t, []string{"terminal-network-connect"}, policy.HTTPRules[0].Actions)
 }
+
+// The KMS system policies cover the crypto profiles of the KMS: a principal with "KMS - Full Access" manages them and
+// "KMS - Reader" reads them (the CA reads the profile of every issuance profile through the KMS).
+func TestPreloadKMSPoliciesCoverCryptoProfiles(t *testing.T) {
+	conf := authzconfig.AuthzConfig{Schemas: map[string]string{"pki": "../../pki.json", "authz": "../../authz.json"}}
+	policyStore := store.NewInMemoryPolicyStore()
+	pm, err := newInitPolicyManager(conf, policyStore)
+	require.NoError(t, err)
+	require.NoError(t, preloadPolicies(context.Background(), pm, "../../cmd/preload", logrus.NewEntry(logrus.New())))
+
+	actionsOn := func(policyID string) []string {
+		policy, err := policyStore.Get(context.Background(), policyID)
+		require.NoError(t, err)
+		for _, r := range policy.Rules {
+			if r.SchemaName == "kms" && r.EntityType == "crypto_profile" {
+				return r.Actions
+			}
+		}
+		return nil
+	}
+	assert.ElementsMatch(t, []string{"read", "update", "delete", "create", "ui"}, actionsOn("lamassu.a66e2570-3117-45b0-8e90-e4a9f0610b43"))
+	assert.ElementsMatch(t, []string{"read", "ui"}, actionsOn("lamassu.0aa383b1-1308-48c6-ae23-7c0eb4fd2a51"))
+}

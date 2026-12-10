@@ -45,6 +45,10 @@ const (
 	EventEncryptKMSKey EventType = "kms.encrypt"
 	EventDecryptKMSKey EventType = "kms.decrypt"
 
+	EventCreateCryptoProfile EventType = "crypto_profile.create"
+	EventUpdateCryptoProfile EventType = "crypto_profile.update"
+	EventDeleteCryptoProfile EventType = "crypto_profile.delete"
+
 	EventCreateIssuanceProfileKey EventType = "profile.issuance.create"
 	EventUpdateIssuanceProfileKey EventType = "profile.issuance.update"
 	EventDeleteIssuanceProfileKey EventType = "profile.issuance.delete"

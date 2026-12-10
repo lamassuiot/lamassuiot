@@ -435,6 +435,11 @@ func TestKMSMigrations(t *testing.T) {
 	if t.Failed() {
 		t.Fatalf("failed while running migration v20261210100000_symmetric_keys_view")
 	}
+
+	migrationTest_KMS_20261211100000_crypto_profiles(t, logger, con)
+	if t.Failed() {
+		t.Fatalf("failed while running migration v20261211100000_crypto_profiles")
+	}
 }
 
 // TestKMSKeyIdentityMigrationWithAKMSOnlyUser covers deployments that migrate each schema with its own user: the kms

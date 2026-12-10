@@ -85,6 +85,10 @@ func (r *caHttpRoutes) CreateCA(ctx *gin.Context) {
 		CAIssuanceProfile:   requestBody.CAIssuanceProfile,
 	})
 	if err != nil {
+		if code, ok := cryptoPolicyErrorStatus(err); ok {
+			ctx.JSON(code, gin.H{"err": err.Error()})
+			return
+		}
 		writeCACreationError(ctx, err)
 		return
 	}
@@ -205,6 +209,10 @@ func (r *caHttpRoutes) ImportCA(ctx *gin.Context) {
 		CARequestID:   requestBody.CARequestID,
 	})
 	if err != nil {
+		if code, ok := cryptoPolicyErrorStatus(err); ok {
+			ctx.JSON(code, gin.H{"err": err.Error()})
+			return
+		}
 		if errors.Is(err, errs.ErrCAValidCertAndPrivKey) {
 			ctx.JSON(http.StatusBadRequest, gin.H{"err": errs.ErrCAValidCertAndPrivKey.Error()})
 		} else {
@@ -516,6 +524,10 @@ func (r *caHttpRoutes) ReissueCA(ctx *gin.Context) {
 	})
 
 	if err != nil {
+		if code, ok := cryptoPolicyErrorStatus(err); ok {
+			ctx.JSON(code, gin.H{"err": err.Error()})
+			return
+		}
 		switch err {
 		case errs.ErrCANotFound:
 			ctx.JSON(404, gin.H{"err": err.Error()})
@@ -748,6 +760,10 @@ func (r *caHttpRoutes) SignCertificate(ctx *gin.Context) {
 		IssuanceProfileID: requestBody.ProfileID,
 	})
 	if err != nil {
+		if code, ok := cryptoPolicyErrorStatus(err); ok {
+			ctx.JSON(code, gin.H{"err": err.Error()})
+			return
+		}
 		if writeKeyLifecycleError(ctx, err) {
 			return
 		}
@@ -789,6 +805,10 @@ func (r *caHttpRoutes) CreateCertificate(ctx *gin.Context) {
 		Metadata:          requestBody.Metadata,
 	})
 	if err != nil {
+		if code, ok := cryptoPolicyErrorStatus(err); ok {
+			ctx.JSON(code, gin.H{"err": err.Error()})
+			return
+		}
 		if writeKeyLifecycleError(ctx, err) {
 			return
 		}
@@ -1036,6 +1056,10 @@ func (r *caHttpRoutes) ImportCertificate(ctx *gin.Context) {
 	})
 
 	if err != nil {
+		if code, ok := cryptoPolicyErrorStatus(err); ok {
+			ctx.JSON(code, gin.H{"err": err.Error()})
+			return
+		}
 		switch err {
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
@@ -1113,29 +1137,28 @@ func (r *caHttpRoutes) CreateIssuanceProfile(ctx *gin.Context) {
 
 	profile, err := r.svc.CreateIssuanceProfile(ctx.Request.Context(), services.CreateIssuanceProfileInput{
 		Profile: models.IssuanceProfile{
-			Name:                   requestBody.Name,
-			Description:            requestBody.Description,
-			Validity:               requestBody.Validity,
-			SignAsCA:               requestBody.SignAsCA,
-			HonorKeyUsage:          requestBody.HonorKeyUsage,
-			KeyUsage:               requestBody.KeyUsage,
-			HonorExtendedKeyUsages: requestBody.HonorExtendedKeyUsages,
-			ExtendedKeyUsages:      requestBody.ExtendedKeyUsages,
-			HonorSubject:           requestBody.HonorSubject,
-			Subject:                requestBody.Subject,
-			HonorExtensions:        requestBody.HonorExtensions,
-			CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-				Enabled:              requestBody.CryptoEnforcement.Enabled,
-				AllowRSAKeys:         requestBody.CryptoEnforcement.AllowRSAKeys,
-				AllowECDSAKeys:       requestBody.CryptoEnforcement.AllowECDSAKeys,
-				AllowedRSAKeySizes:   requestBody.CryptoEnforcement.AllowedRSAKeySizes,
-				AllowedECDSAKeySizes: requestBody.CryptoEnforcement.AllowedECDSAKeySizes,
-			},
+			Name:                    requestBody.Name,
+			Description:             requestBody.Description,
+			Validity:                requestBody.Validity,
+			SignAsCA:                requestBody.SignAsCA,
+			HonorKeyUsage:           requestBody.HonorKeyUsage,
+			KeyUsage:                requestBody.KeyUsage,
+			HonorExtendedKeyUsages:  requestBody.HonorExtendedKeyUsages,
+			ExtendedKeyUsages:       requestBody.ExtendedKeyUsages,
+			HonorSubject:            requestBody.HonorSubject,
+			Subject:                 requestBody.Subject,
+			HonorExtensions:         requestBody.HonorExtensions,
+			CryptoProfileID:         requestBody.CryptoProfileID,
+			LegacyCryptoEnforcement: requestBody.LegacyCryptoEnforcement,
 		},
 	})
 
 	if err != nil {
-		switch err {
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
+			ctx.JSON(400, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrIssuanceProfileNotFound):
+			ctx.JSON(404, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
 		}
@@ -1167,29 +1190,28 @@ func (r *caHttpRoutes) UpdateIssuanceProfile(ctx *gin.Context) {
 		Profile: models.IssuanceProfile{
 			ID: params.ID,
 
-			Name:                   requestBody.Name,
-			Description:            requestBody.Description,
-			Validity:               requestBody.Validity,
-			SignAsCA:               requestBody.SignAsCA,
-			HonorKeyUsage:          requestBody.HonorKeyUsage,
-			KeyUsage:               requestBody.KeyUsage,
-			HonorExtendedKeyUsages: requestBody.HonorExtendedKeyUsages,
-			ExtendedKeyUsages:      requestBody.ExtendedKeyUsages,
-			HonorSubject:           requestBody.HonorSubject,
-			Subject:                requestBody.Subject,
-			HonorExtensions:        requestBody.HonorExtensions,
-			CryptoEnforcement: models.IssuanceProfileCryptoEnforcement{
-				Enabled:              requestBody.CryptoEnforcement.Enabled,
-				AllowRSAKeys:         requestBody.CryptoEnforcement.AllowRSAKeys,
-				AllowECDSAKeys:       requestBody.CryptoEnforcement.AllowECDSAKeys,
-				AllowedRSAKeySizes:   requestBody.CryptoEnforcement.AllowedRSAKeySizes,
-				AllowedECDSAKeySizes: requestBody.CryptoEnforcement.AllowedECDSAKeySizes,
-			},
+			Name:                    requestBody.Name,
+			Description:             requestBody.Description,
+			Validity:                requestBody.Validity,
+			SignAsCA:                requestBody.SignAsCA,
+			HonorKeyUsage:           requestBody.HonorKeyUsage,
+			KeyUsage:                requestBody.KeyUsage,
+			HonorExtendedKeyUsages:  requestBody.HonorExtendedKeyUsages,
+			ExtendedKeyUsages:       requestBody.ExtendedKeyUsages,
+			HonorSubject:            requestBody.HonorSubject,
+			Subject:                 requestBody.Subject,
+			HonorExtensions:         requestBody.HonorExtensions,
+			CryptoProfileID:         requestBody.CryptoProfileID,
+			LegacyCryptoEnforcement: requestBody.LegacyCryptoEnforcement,
 		},
 	})
 
 	if err != nil {
-		switch err {
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
+			ctx.JSON(400, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrIssuanceProfileNotFound):
+			ctx.JSON(404, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
 		}
@@ -1225,4 +1247,16 @@ func (r *caHttpRoutes) DeleteIssuanceProfile(ctx *gin.Context) {
 	}
 
 	ctx.JSON(204, gin.H{})
+}
+
+// cryptoPolicyErrorStatus maps the crypto policy errors of an issuance or an import: a key the system policy or a crypto
+// profile refuses, or an unknown crypto profile, is the client's (400); a policy the CA could not load yet is 503.
+func cryptoPolicyErrorStatus(err error) (int, bool) {
+	switch {
+	case errors.Is(err, errs.ErrCryptoPolicyViolation), errors.Is(err, errs.ErrCryptoProfileNotFound):
+		return 400, true
+	case errors.Is(err, errs.ErrCryptoPolicyUnavailable):
+		return 503, true
+	}
+	return 0, false
 }
