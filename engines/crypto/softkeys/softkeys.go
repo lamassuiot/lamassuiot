@@ -1,6 +1,6 @@
 // Package softkeys is the native cryptoengines.Backend of the engines that keep keys as secrets: the key is generated
 // in the KMS process and stored as PEM in a SecretStore (a directory, Vault KV2, AWS or Azure secrets). Each engine
-// supplies only its SecretStore (N1, docs/superpowers/specs/kmip-21/0n-n1-n2-native-backends.md).
+// supplies only its SecretStore.
 package softkeys
 
 import (
