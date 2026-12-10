@@ -263,6 +263,17 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 			return -1, -1, fmt.Errorf("could not assemble Alerts Service: %s", err)
 		}
 
+		_, tenantManagerPort, err := lamassu.AssembleTenantManagerServiceWithHTTPServer(config.TenantManagerConfig{
+			OpenAPI:     cconfig.OpenAPIConfig{Enabled: true},
+			Logs:        svcLogs,
+			Server:      svcServer,
+			Storage:     conf.Storage,
+			AuthzClient: authzClientConf,
+		}, apiInfo)
+		if err != nil {
+			return -1, -1, fmt.Errorf("could not assemble Tenant Manager Service: %s", err)
+		}
+
 		if conf.AWSIoTManager.Enabled {
 			err = AssembleAWSIoT(conf, caSDKBuilder, dmsMngrSDKBuilder, deviceMngrSDKBuilder)
 			if err != nil {
@@ -414,6 +425,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 		addRouteMap("DMS Manager", "/api/dmsmanager/", dmsPort)
 		addRouteMap("VA", "/api/va/", vaPort)
 		addRouteMap("Alerts", "/api/alerts/", alertsPort)
+		addRouteMap("Tenant Manager", "/api/tenantmanager/", tenantManagerPort)
 
 		if conf.WfxNorthPort > 0 {
 			registerRoute("wfx NBI", "/api/wfx/nbi/", conf.WfxNorthPort, "/api/wfx/")
