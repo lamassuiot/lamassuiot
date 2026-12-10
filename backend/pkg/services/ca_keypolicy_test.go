@@ -125,6 +125,33 @@ func TestKeyPolicyGateSystemBeforeProfile(t *testing.T) {
 	assert.NoError(t, gate.Check(ctx, p384(t), &empty), "an empty profile id means no profile")
 }
 
+// CheckSpec is the pre-flight the CA runs before asking the KMS for a new key: same order and messages as Check.
+func TestKeyPolicyGateCheckSpec(t *testing.T) {
+	kms := new(svcmock.MockKMSService)
+	kms.On("GetCryptoPolicy", mock.Anything).Return(policyOf(keypolicy.DefaultRestricted()), nil)
+	kms.On("GetCryptoProfile", mock.Anything, services.GetCryptoProfileInput{ID: "p521"}).Return(&models.CryptoProfile{
+		ID: "p521", Name: "p521", AllowedAlgorithms: []models.AlgorithmRule{{Algorithm: "ECDSA", MinSize: 521}}}, nil)
+	kms.On("GetCryptoProfile", mock.Anything, services.GetCryptoProfileInput{ID: "missing"}).Return(nil,
+		errs.ErrCryptoProfileNotFound)
+	gate := newKeyPolicyGate(kms, time.Minute, time.Now)
+	ctx := context.Background()
+
+	err := gate.CheckSpec(ctx, "RSA", 2048, "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "system crypto policy")
+
+	assert.NoError(t, gate.CheckSpec(ctx, "ECDSA", 384, ""), "no profile: only the system policy applies")
+
+	err = gate.CheckSpec(ctx, "ECDSA", 384, "p521")
+	require.Error(t, err)
+	assert.Equal(t, "crypto policy violation: ECDSA 384 is not allowed by crypto profile p521", err.Error())
+
+	assert.NoError(t, gate.CheckSpec(ctx, "ECDSA", 521, "p521"))
+
+	err = gate.CheckSpec(ctx, "ECDSA", 521, "missing")
+	assert.True(t, errors.Is(err, errs.ErrCryptoProfileNotFound), err)
+}
+
 func TestKeyPolicyGateMarks(t *testing.T) {
 	kms := new(svcmock.MockKMSService)
 	kms.On("GetCryptoPolicy", mock.Anything).Return(policyOf(nil), nil)

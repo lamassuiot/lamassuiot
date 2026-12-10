@@ -91,13 +91,12 @@ func (cli *httpKMSClient) GetKeyStats(ctx context.Context, input services.GetKey
 
 func (cli *httpKMSClient) CreateKey(ctx context.Context, input services.CreateKeyInput) (*models.Key, error) {
 	response, err := cli.post[*models.Key](ctx, "/v1/keys", resources.CreateKeyBody{
-		Algorithm:       input.Algorithm,
-		Size:            input.Size,
-		EngineID:        input.EngineID,
-		Name:            input.Name,
-		Tags:            input.Tags,
-		Metadata:        input.Metadata,
-		CryptoProfileID: input.CryptoProfileID,
+		Algorithm: input.Algorithm,
+		Size:      input.Size,
+		EngineID:  input.EngineID,
+		Name:      input.Name,
+		Tags:      input.Tags,
+		Metadata:  input.Metadata,
 	}, map[int][]error{
 		400: {errs.ErrValidateBadRequest, errs.ErrCryptoPolicyViolation},
 		409: {errs.ErrKeyNameExists},
@@ -118,12 +117,11 @@ func (cli *httpKMSClient) ImportKey(ctx context.Context, input services.ImportKe
 	keyB64 := base64.StdEncoding.EncodeToString([]byte(keyPem))
 
 	response, err := cli.post[*models.Key](ctx, "/v1/keys/import", resources.ImportKeyBody{
-		PrivateKey:      keyB64,
-		EngineID:        input.EngineID,
-		Name:            input.Name,
-		Tags:            input.Tags,
-		Metadata:        input.Metadata,
-		CryptoProfileID: input.CryptoProfileID,
+		PrivateKey: keyB64,
+		EngineID:   input.EngineID,
+		Name:       input.Name,
+		Tags:       input.Tags,
+		Metadata:   input.Metadata,
 	}, map[int][]error{
 		400: {errs.ErrValidateBadRequest, errs.ErrCryptoPolicyViolation},
 		409: {errs.ErrKeyAlreadyExists, errs.ErrKeyNameExists},

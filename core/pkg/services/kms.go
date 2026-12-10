@@ -122,8 +122,6 @@ type CreateKeyInput struct {
 	UsageLimits    *kmip.UsageLimits
 	// Parameters is the default Cryptographic Parameters of a symmetric key, checked against the crypto policy.
 	Parameters *kmip.CryptographicParameters
-	// CryptoProfileID names a crypto profile the key spec must also satisfy, after the system crypto policy.
-	CryptoProfileID string
 }
 
 // SignMessageInput addresses the key with exactly one of Identifier (REST: see GetKeyInput) and ObjectID (KMIP: the
@@ -172,8 +170,6 @@ type ImportKeyInput struct {
 	Name       string
 	Tags       []string
 	Metadata   map[string]any
-	// CryptoProfileID names a crypto profile the key spec must also satisfy, after the system crypto policy.
-	CryptoProfileID string
 }
 
 type UpdateKeyMetadataInput struct {

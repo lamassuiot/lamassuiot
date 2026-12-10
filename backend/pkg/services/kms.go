@@ -479,23 +479,10 @@ func (svc *KMSServiceBackend) GetCryptoPolicy(ctx context.Context) (*models.Cryp
 	}, nil
 }
 
-// checkKeyPolicy refuses a key spec the system crypto policy restricts and then, when profileID is set, one the crypto
-// profile does not allow. An unknown profile is a bad request, never a skipped check.
-func (svc *KMSServiceBackend) checkKeyPolicy(ctx context.Context, profileID, alg string, size int) error {
-	if err := keypolicy.CheckSystem(svc.restricted, alg, size); err != nil {
-		return err
-	}
-	if profileID == "" {
-		return nil
-	}
-	profile, err := svc.service.GetCryptoProfile(ctx, services.GetCryptoProfileInput{ID: profileID})
-	if errors.Is(err, errs.ErrCryptoProfileNotFound) {
-		return fmt.Errorf("%w: %w", errs.ErrValidateBadRequest, err)
-	}
-	if err != nil {
-		return err
-	}
-	return keypolicy.CheckProfile(*profile, alg, size)
+// checkKeyPolicy refuses a key spec the system crypto policy restricts. Crypto profiles are not applied here: the CA
+// checks the profile of its issuance profile before it asks for a key.
+func (svc *KMSServiceBackend) checkKeyPolicy(alg string, size int) error {
+	return keypolicy.CheckSystem(svc.restricted, alg, size)
 }
 
 // withCryptoMarks returns a copy of metadata (or a new map) carrying the crypto marks of the key spec.
@@ -543,7 +530,7 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
 		return nil, err
 	}
-	if err := svc.checkKeyPolicy(ctx, input.CryptoProfileID, input.Algorithm, input.Size); err != nil {
+	if err := svc.checkKeyPolicy(input.Algorithm, input.Size); err != nil {
 		lFunc.Infof("key refused: %s", err)
 		return nil, err
 	}
@@ -761,7 +748,7 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
 		return nil, err
 	}
-	if err := svc.checkKeyPolicy(ctx, input.CryptoProfileID, algorithm, size); err != nil {
+	if err := svc.checkKeyPolicy(algorithm, size); err != nil {
 		lFunc.Infof("imported key refused: %s", err)
 		return nil, err
 	}

@@ -108,8 +108,6 @@ type CreateKeyBody struct {
 	Name      string         `json:"name"`
 	Tags      []string       `json:"tags"`
 	Metadata  map[string]any `json:"metadata"`
-	// CryptoProfileID names a crypto profile the key spec must satisfy, after the system crypto policy.
-	CryptoProfileID string `json:"crypto_profile_id,omitempty"`
 }
 
 type UpdateKeyMetadataBody struct {
@@ -180,8 +178,6 @@ type ImportKeyBody struct {
 	Name       string         `json:"name"`
 	Tags       []string       `json:"tags"`
 	Metadata   map[string]any `json:"metadata"`
-	// CryptoProfileID names a crypto profile the key spec must satisfy, after the system crypto policy.
-	CryptoProfileID string `json:"crypto_profile_id,omitempty"`
 }
 
 // GetKeysByPublicKeyBody carries a base64-encoded PEM PUBLIC KEY.

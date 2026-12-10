@@ -9,7 +9,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/keypolicy"
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -42,24 +41,4 @@ func TestCryptoPolicyRefusesRestrictedKeyOverREST(t *testing.T) {
 	assert.Equal(t, keypolicy.DefaultRestricted(), policy.RestrictedAlgorithms)
 	assert.Equal(t, keypolicy.Hash(keypolicy.DefaultRestricted()), policy.Hash)
 	assert.Equal(t, "v4", policy.Baseline)
-}
-
-func TestCryptoProfileOnCreateKeyOverHTTP(t *testing.T) {
-	kms, err := StartKMSServiceTestServer(t)
-	require.NoError(t, err)
-	ctx := context.Background()
-	p, err := kms.HttpKMSSDK.CreateCryptoProfile(ctx, services.CreateCryptoProfileInput{Name: "p384",
-		AllowedAlgorithms: []models.AlgorithmRule{{Algorithm: "ECDSA", MinSize: 384}}})
-	require.NoError(t, err)
-
-	_, err = kms.HttpKMSSDK.CreateKey(ctx, services.CreateKeyInput{Algorithm: "ECDSA", Size: 256, Name: "weak", CryptoProfileID: p.ID})
-	assert.True(t, errors.Is(err, errs.ErrCryptoPolicyViolation), "profile refusal: %v", err)
-	assert.Contains(t, err.Error(), "crypto profile p384")
-
-	key, err := kms.HttpKMSSDK.CreateKey(ctx, services.CreateKeyInput{Algorithm: "ECDSA", Size: 384, Name: "fit", CryptoProfileID: p.ID})
-	require.NoError(t, err)
-	assert.Equal(t, 384, key.Size)
-
-	_, err = kms.HttpKMSSDK.CreateKey(ctx, services.CreateKeyInput{Algorithm: "ECDSA", Size: 384, Name: "x", CryptoProfileID: "missing"})
-	assert.True(t, errors.Is(err, errs.ErrValidateBadRequest), "unknown profile is a 400: %v", err)
 }

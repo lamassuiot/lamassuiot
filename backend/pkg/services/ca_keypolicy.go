@@ -131,18 +131,24 @@ func keySpec(pub crypto.PublicKey) (string, int) {
 // Check refuses a public key the system crypto policy restricts and then, when profileID is set, one the crypto profile
 // does not allow.
 func (g *keyPolicyGate) Check(ctx context.Context, pub crypto.PublicKey, profileID *string) error {
+	alg, size := keySpec(pub)
+	return g.CheckSpec(ctx, alg, size, derefString(profileID))
+}
+
+// CheckSpec is Check for a key that does not exist yet: the CA runs it before asking the KMS to generate one, so a
+// refused spec leaves no orphan key behind. The KMS itself only applies the system policy to key creation.
+func (g *keyPolicyGate) CheckSpec(ctx context.Context, alg string, size int, profileID string) error {
 	policy, err := g.Policy(ctx)
 	if err != nil {
 		return err
 	}
-	alg, size := keySpec(pub)
 	if err := keypolicy.CheckSystem(policy.RestrictedAlgorithms, alg, size); err != nil {
 		return err
 	}
-	if profileID == nil || *profileID == "" {
+	if profileID == "" {
 		return nil
 	}
-	profile, err := g.profile(ctx, *profileID)
+	profile, err := g.profile(ctx, profileID)
 	if err != nil {
 		return err
 	}
@@ -181,6 +187,14 @@ func (svc *CAServiceBackend) withCryptoMarks(ctx context.Context, metadata map[s
 	}
 	maps.Copy(out, marks)
 	return out, nil
+}
+
+// checkNewKeySpec refuses, before the KMS generates a key, a spec that the system policy or the crypto profile forbids.
+func (svc *CAServiceBackend) checkNewKeySpec(ctx context.Context, alg string, size int, profileID *string) error {
+	if svc.keyPolicy == nil {
+		return nil
+	}
+	return svc.keyPolicy.CheckSpec(ctx, alg, size, derefString(profileID))
 }
 
 func derefString(s *string) string {

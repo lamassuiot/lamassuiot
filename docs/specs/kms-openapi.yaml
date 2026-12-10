@@ -1539,11 +1539,6 @@ components:
           example:
             purpose: "data-encryption"
             owner: "admin"
-        crypto_profile_id:
-          type: string
-          description: >-
-            Crypto profile the key spec must satisfy, after the system crypto policy. An unknown profile is a 400; a key
-            spec the profile does not allow is a 400 "crypto policy violation".
 
     GetKeysByPublicKeyBody:
       type: object
@@ -1592,11 +1587,6 @@ components:
           example:
             source: "legacy-system"
             imported_date: "2025-11-07"
-        crypto_profile_id:
-          type: string
-          description: >-
-            Crypto profile the key spec must satisfy, after the system crypto policy. An unknown profile is a 400; a key
-            spec the profile does not allow is a 400 "crypto policy violation".
 
     UpdateKeyMetadataBody:
       type: object

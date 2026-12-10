@@ -781,13 +781,16 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 		if input.KeyMetadata.Type == models.KeyTypeAES {
 			return nil, fmt.Errorf("%w: a CA needs a signing key, not an AES key", errs.ErrValidateBadRequest)
 		}
+		// The KMS only applies the system policy; the CA profile is checked here, before a key is generated.
+		if err = svc.checkNewKeySpec(ctx, input.KeyMetadata.Type.String(), input.KeyMetadata.Bits, caIssuanceProfile.CryptoProfileID); err != nil {
+			lFunc.Errorf("key spec for CA %s refused: %s", input.Subject.CommonName, err)
+			return nil, err
+		}
 		key, err = svc.kmsService.CreateKey(ctx, services.CreateKeyInput{
 			Algorithm: input.KeyMetadata.Type.String(),
 			Size:      input.KeyMetadata.Bits,
 			EngineID:  input.EngineID,
 			Name:      fmt.Sprintf("Key For CA CN=%s", input.Subject.CommonName),
-			// The KMS refuses the key spec before generating it when the system policy or the CA profile forbids it.
-			CryptoProfileID: derefString(caIssuanceProfile.CryptoProfileID),
 		})
 		if err != nil {
 			lFunc.Errorf("could not create key for CA %s: %s", input.Subject.CommonName, err)
@@ -2468,13 +2471,16 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 			return nil, errs.ErrInvalidKeySpec
 		}
 	} else {
+		// The KMS only applies the system policy; the issuance profile's crypto profile is checked here, before a key is generated.
+		if err = svc.checkNewKeySpec(ctx, input.KeySpec.Type.String(), input.KeySpec.Bits, profile.CryptoProfileID); err != nil {
+			lFunc.Errorf("key spec for cert %s refused: %s", input.Subject.CommonName, err)
+			return nil, err
+		}
 		key, err = svc.kmsService.CreateKey(ctx, services.CreateKeyInput{
 			Algorithm: input.KeySpec.Type.String(),
 			Size:      input.KeySpec.Bits,
 			EngineID:  input.KeySpec.EngineID,
 			Name:      fmt.Sprintf("Key For Cert CN=%s", input.Subject.CommonName),
-			// The KMS refuses the key spec before generating it when the system policy or the profile forbids it.
-			CryptoProfileID: derefString(profile.CryptoProfileID),
 		})
 		if err != nil {
 			lFunc.Errorf("could not create key for cert %s: %s", input.Subject.CommonName, err)

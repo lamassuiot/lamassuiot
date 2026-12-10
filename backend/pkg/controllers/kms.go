@@ -174,13 +174,12 @@ func (r *kmsHttpRoutes) CreateKey(ctx *gin.Context) {
 		return
 	}
 	key, err := r.svc.CreateKey(ctx.Request.Context(), services.CreateKeyInput{
-		Algorithm:       requestBody.Algorithm,
-		Size:            requestBody.Size,
-		EngineID:        requestBody.EngineID,
-		Name:            requestBody.Name,
-		Tags:            requestBody.Tags,
-		Metadata:        requestBody.Metadata,
-		CryptoProfileID: requestBody.CryptoProfileID,
+		Algorithm: requestBody.Algorithm,
+		Size:      requestBody.Size,
+		EngineID:  requestBody.EngineID,
+		Name:      requestBody.Name,
+		Tags:      requestBody.Tags,
+		Metadata:  requestBody.Metadata,
 	})
 
 	if err != nil {
@@ -215,12 +214,11 @@ func (r *kmsHttpRoutes) ImportKey(ctx *gin.Context) {
 	}
 
 	key, err := r.svc.ImportKey(ctx.Request.Context(), services.ImportKeyInput{
-		PrivateKey:      privKey,
-		EngineID:        requestBody.EngineID,
-		Name:            requestBody.Name,
-		Tags:            requestBody.Tags,
-		Metadata:        requestBody.Metadata,
-		CryptoProfileID: requestBody.CryptoProfileID,
+		PrivateKey: privKey,
+		EngineID:   requestBody.EngineID,
+		Name:       requestBody.Name,
+		Tags:       requestBody.Tags,
+		Metadata:   requestBody.Metadata,
 	})
 
 	if err != nil {
