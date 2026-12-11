@@ -35,6 +35,10 @@ func TestCreateCAReusedKeyMetadata(t *testing.T) {
 				ProfileID:    profile.ID,
 			})
 			require.NoError(t, err)
+			// A fresh root must be labelled like any reuse of the same key material.
+			require.Equal(t,
+				models.KeyStrengthMetadata{Type: keySpec.keyType, Bits: keySpec.bits, Strength: keySpec.strength},
+				original.Certificate.KeyMetadata)
 			for _, scenario := range []struct {
 				name, parent string
 				metadata     models.KeyMetadata

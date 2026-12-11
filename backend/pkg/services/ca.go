@@ -880,16 +880,10 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 
 	if certificate == nil {
 		// Root creation signs directly with the new CA's key.
-		keyMetadata := models.KeyStrengthMetadata{
-			Type:     input.KeyMetadata.Type,
-			Bits:     input.KeyMetadata.Bits,
-			Strength: models.KeyStrengthHigh,
-		}
-		if input.KeyMetadata.KeyID != "" {
-			// The request identifies an existing key; its certificate is authoritative
-			// even when type and bits are omitted or disagree with the actual key.
-			keyMetadata = helpers.KeyStrengthMetadataFromCertificate(ca)
-		}
+		// The certificate is authoritative for fresh and reused keys alike: it
+		// keeps the strength label consistent for identical key material and
+		// reflects the actual key when type and bits are omitted or disagree.
+		keyMetadata := helpers.KeyStrengthMetadataFromCertificate(ca)
 		certificate, err = svc.certStorage.Insert(ctx, &models.Certificate{
 			SubjectKeyID:        key.KeyID,
 			AuthorityKeyID:      akid,
