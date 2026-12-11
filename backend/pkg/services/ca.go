@@ -880,18 +880,18 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 
 	if certificate == nil {
 		// Root creation signs directly with the new CA's key.
+		// The certificate is authoritative for fresh and reused keys alike: it
+		// keeps the strength label consistent for identical key material and
+		// reflects the actual key when type and bits are omitted or disagree.
+		keyMetadata := helpers.KeyStrengthMetadataFromCertificate(ca)
 		certificate, err = svc.certStorage.Insert(ctx, &models.Certificate{
-			SubjectKeyID:   key.KeyID,
-			AuthorityKeyID: akid,
-			Certificate:    (*models.X509Certificate)(ca),
-			Extensions:     certificateExtensionsFromX509(ca),
-			Status:         models.StatusActive,
-			SerialNumber:   helpers.SerialNumberToHexString(ca.SerialNumber),
-			KeyMetadata: models.KeyStrengthMetadata{
-				Type:     input.KeyMetadata.Type,
-				Bits:     input.KeyMetadata.Bits,
-				Strength: models.KeyStrengthHigh,
-			},
+			SubjectKeyID:        key.KeyID,
+			AuthorityKeyID:      akid,
+			Certificate:         (*models.X509Certificate)(ca),
+			Extensions:          certificateExtensionsFromX509(ca),
+			Status:              models.StatusActive,
+			SerialNumber:        helpers.SerialNumberToHexString(ca.SerialNumber),
+			KeyMetadata:         keyMetadata,
 			Subject:             input.Subject,
 			Issuer:              chelpers.PkixNameToSubject(ca.Issuer),
 			ValidFrom:           ca.NotBefore,
