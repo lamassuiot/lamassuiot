@@ -184,6 +184,10 @@ Signed-off-by: Your Name <your.email@example.com>
 
 This line certifies that you wrote the code or otherwise have the right to submit it under the open source license indicated in the repository.
 
+The open source license is `AGPL-3.0-only` (see [LICENSING.md](LICENSING.md)).
+It does not cover the Enterprise directory `ee/`, whose contributions have their
+own conditions: see [`ee/README.md`](ee/README.md) before changing anything there.
+
 # Pull requests and CI
 
 Pull requests run CI checks, including module tests and Codecov coverage
