@@ -18,11 +18,20 @@ in this repository.
 
 Without a commercial license agreement, you may copy, modify, compile, and run
 the Enterprise Components only for development and testing, including the
-preparation and submission of contributions to Lamassu IoT through its
-contribution channels. This permission does not cover production use, use to
-provide services to third parties, or any other distribution of the Enterprise
-Components, in source or binary form, modified or not. Copies made under this
-permission must keep this license file.
+preparation of contributions to Lamassu IoT. Under this permission you may also:
+
+  a) submit your modifications to LKS S. Coop. as contributions through the
+     contribution channels of Lamassu IoT, such as a fork and a pull request;
+     and
+
+  b) make and share the copies that development, testing, and the continuous
+     integration of those contributions need, such as build artifacts, test
+     images, and copies for the people and systems taking part in that work.
+
+This permission does not cover production use, use to provide services to third
+parties, or any other distribution of the Enterprise Components, in source or
+binary form, modified or not. Copies made under this permission must keep this
+license file.
 
 The source code of the Enterprise Components is publicly visible so that anyone
 can read and review it. Public visibility does not grant any right to use the
