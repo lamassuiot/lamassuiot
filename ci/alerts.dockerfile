@@ -53,5 +53,6 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 #     (covers TLS for SMTP notifications and AMQP event bus)
 #   - a pre-configured non-root user (UID/GID 65532) with no shell or package manager
 FROM gcr.io/distroless/static-debian13:nonroot
+COPY LICENSE NOTICE LICENSING.md /licenses/
 COPY --from=builder /app/alerts /alerts
 CMD ["/alerts"]

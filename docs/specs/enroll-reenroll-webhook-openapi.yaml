@@ -7,6 +7,9 @@ info:
     or reenrollment authorization. Lamassu sends the request using the configured
     HTTP method (POST by default, or PUT) and authorizes the operation only when
     the webhook returns a successful response containing `authorized: true`.
+  license:
+    name: AGPL-3.0-only
+    url: https://www.gnu.org/licenses/agpl-3.0.html
 
 externalDocs:
   description: Lamassu DMS Manager API

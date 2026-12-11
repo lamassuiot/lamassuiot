@@ -54,5 +54,6 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # Usage: docker run <image> "<pg-conn-string>" <command> [args...]
 #   e.g. docker run <image> "host=localhost user=postgres dbname=ca sslmode=disable" up
 FROM gcr.io/distroless/static-debian13:nonroot
+COPY LICENSE NOTICE LICENSING.md /licenses/
 COPY --from=builder /app/goose-lamassu /goose-lamassu
 ENTRYPOINT ["/goose-lamassu"]

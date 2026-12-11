@@ -1,3 +1,10 @@
+// unitMap, ParseDuration, quote, leadingInt, leadingFraction and fmtInt are
+// adapted from the time package of the Go standard library:
+//
+// Copyright 2009 The Go Authors.
+// Use of that source code is governed by a BSD-style license that can be
+// found in the NOTICE file.
+
 package models
 
 import (
