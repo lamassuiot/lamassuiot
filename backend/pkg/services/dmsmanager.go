@@ -129,7 +129,7 @@ func (svc DMSManagerServiceBackend) CreateDMS(ctx context.Context, input service
 
 	dms, err = svc.dmsStorage.Insert(ctx, dms)
 	if err != nil {
-		lFunc.Errorf("could not insert DMS '%s': %s", dms.ID, err)
+		lFunc.Errorf("could not insert DMS '%s': %s", input.ID, err)
 		return nil, err
 	}
 	lFunc.Debugf("DMS '%s' persisted into storage engine", dms.ID)
