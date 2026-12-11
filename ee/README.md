@@ -11,9 +11,12 @@ the core. The root [LICENSE](../LICENSE) does not apply to this directory, and
 the [Scope](../LICENSING.md#scope) section of `LICENSING.md` lists `ee/` as an
 exception.
 
-Enterprise components may be used only under a written commercial license
-agreement with LKS S. Coop. Their source code is publicly visible so that anyone
-can read and review it; that visibility grants no right to use them.
+Enterprise components may be used in production only under a written commercial
+license agreement with LKS S. Coop. Without one, the [LICENSE](LICENSE) allows
+copying, modifying, compiling, and running them only for development and
+testing, including preparing contributions. Their source code is publicly
+visible so that anyone can read and review it; that visibility grants no other
+right.
 
 ## Boundary with the core
 
@@ -35,6 +38,15 @@ provided with the agreement; it is not published in this repository.
 
 ## Contributing
 
-Contributions to `ee/` require a written contribution or assignment agreement
-with LKS S. Coop. Contact LKS S. Coop. before opening a pull request that
-touches this directory.
+Contributions to `ee/` are covered by the same agreements as the rest of this
+repository: the Lamassu Individual Contributor License Agreement (ICLA) when you
+contribute on your own behalf, or the Corporate Contributor License Agreement
+(CCLA) when an organization has rights in your contribution. Both are published
+with their signing instructions at <https://cla.developers.lamassu.cloud/>. They
+license LKS S. Coop. to offer contributions under commercial terms, which is how
+`ee/` is licensed, so no additional agreement is needed. You keep the ownership
+of your contribution.
+
+Signing the ICLA or CCLA is a condition for contributing; it does not grant any
+right to use the Enterprise components. The right to build and run them while
+you develop and test comes from the [LICENSE](LICENSE) in this directory.

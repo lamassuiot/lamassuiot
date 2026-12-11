@@ -66,8 +66,11 @@ Third-party code keeps its own license:
 
 Enterprise components live under [`ee/`](ee/) and are not covered by
 `AGPL-3.0-only`. They are licensed under the
-[Lamassu Enterprise License](ee/LICENSE): they may be used only under a written
-commercial license agreement with LKS S. Coop. Their source code is publicly
-visible so that anyone can read and review it; that visibility grants no right
-to use them. See [`ee/README.md`](ee/README.md) for the boundary with the core
-and how to obtain a commercial license. Today `ee/` contains no code.
+[Lamassu Enterprise License](ee/LICENSE): production use requires a written
+commercial license agreement with LKS S. Coop.; without one, the license allows
+copying, modifying, compiling, and running them only for development and
+testing, including preparing contributions. Their source code is publicly
+visible so that anyone can read and review it; that visibility grants no other
+right. See [`ee/README.md`](ee/README.md) for the boundary with the core, the
+contributor agreements and how to obtain a commercial license. Today `ee/`
+contains no code.

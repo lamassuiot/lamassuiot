@@ -9,16 +9,26 @@ part of the Lamassu IoT core and are not licensed under the GNU Affero General
 Public License. The LICENSE file at the root of this repository does not apply
 to them.
 
-The Enterprise Components may be used, copied, modified, compiled, distributed,
-or deployed only under a written commercial license agreement with LKS S. Coop.,
-and only within the scope, term, and limits that agreement sets. The text of the
-commercial license agreement is provided by LKS S. Coop. with the agreement; it
-is not published in this repository.
+Except as permitted in the next paragraph, the Enterprise Components may be
+used, copied, modified, compiled, distributed, or deployed only under a written
+commercial license agreement with LKS S. Coop., and only within the scope,
+term, and limits that agreement sets. The text of the commercial license
+agreement is provided by LKS S. Coop. with the agreement; it is not published
+in this repository.
+
+Without a commercial license agreement, you may copy, modify, compile, and run
+the Enterprise Components only for development and testing, including the
+preparation and submission of contributions to Lamassu IoT through its
+contribution channels. This permission does not cover production use, use to
+provide services to third parties, or any other distribution of the Enterprise
+Components, in source or binary form, modified or not. Copies made under this
+permission must keep this license file.
 
 The source code of the Enterprise Components is publicly visible so that anyone
 can read and review it. Public visibility does not grant any right to use the
-Enterprise Components. Access to this repository, possession of a copy, or the
-ability to build the code does not imply any rights beyond those granted in
+Enterprise Components beyond the development and testing permission above.
+Access to this repository, possession of a copy, or the ability to build the
+code does not imply any right other than that permission and those granted in
 writing by LKS S. Coop.
 
 Notices of copyright, license, authorship, attribution, and provenance in the

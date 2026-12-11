@@ -185,8 +185,19 @@ Signed-off-by: Your Name <your.email@example.com>
 This line certifies that you wrote the code or otherwise have the right to submit it under the open source license indicated in the repository.
 
 The open source license is `AGPL-3.0-only` (see [LICENSING.md](LICENSING.md)).
-It does not cover the Enterprise directory `ee/`, whose contributions have their
-own conditions: see [`ee/README.md`](ee/README.md) before changing anything there.
+
+## Contributor License Agreement
+
+Every contribution to this repository, inside or outside `ee/`, requires the
+Lamassu Individual Contributor License Agreement (ICLA) when you contribute on
+your own behalf, or the Corporate Contributor License Agreement (CCLA) when an
+organization has rights in your contribution. Both are published with their
+signing instructions at <https://cla.developers.lamassu.cloud/>.
+
+The Enterprise directory `ee/` is not covered by `AGPL-3.0-only`. The same ICLA
+or CCLA applies to contributions there; the permission to build and run its code
+while you develop and test is in [`ee/LICENSE`](ee/LICENSE). See
+[`ee/README.md`](ee/README.md) before changing anything under `ee/`.
 
 # Pull requests and CI
 
