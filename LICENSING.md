@@ -28,11 +28,13 @@ not carry per-file license headers. The exceptions are:
   under `BSD-3-Clause`.
 - Third-party Go modules, which are not part of this repository and keep their
   own licenses (see [Third-party code](#third-party-code)).
-- Enterprise components under an `ee/` directory, if any (see
+- Enterprise components under [`ee/`](ee/), which are licensed under the
+  [Lamassu Enterprise License](ee/LICENSE) (see
   [Enterprise components](#enterprise-components)).
 
 The container images built from [`ci/`](ci/) ship `LICENSE`, `NOTICE` and this
-file under `/licenses/`.
+file under `/licenses/`. They copy only core directories and contain no
+Enterprise code.
 
 ## Versions published under MPL-2.0
 
@@ -62,6 +64,10 @@ Third-party code keeps its own license:
 
 ## Enterprise components
 
-Enterprise components, if added under an `ee/` directory, are not covered by
-`AGPL-3.0-only`. They are offered only under the commercial license, as stated
-in that directory.
+Enterprise components live under [`ee/`](ee/) and are not covered by
+`AGPL-3.0-only`. They are licensed under the
+[Lamassu Enterprise License](ee/LICENSE): they may be used only under a written
+commercial license agreement with LKS S. Coop. Their source code is publicly
+visible so that anyone can read and review it; that visibility grants no right
+to use them. See [`ee/README.md`](ee/README.md) for the boundary with the core
+and how to obtain a commercial license. Today `ee/` contains no code.

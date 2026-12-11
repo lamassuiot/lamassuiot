@@ -1,0 +1,42 @@
+Lamassu Enterprise License
+
+Copyright (C) LKS S. Coop.
+All Rights Reserved
+
+This directory (ee/) and everything under it contain the Enterprise components
+of Lamassu IoT (the "Enterprise Components"). The Enterprise Components are not
+part of the Lamassu IoT core and are not licensed under the GNU Affero General
+Public License. The LICENSE file at the root of this repository does not apply
+to them.
+
+The Enterprise Components may be used, copied, modified, compiled, distributed,
+or deployed only under a written commercial license agreement with LKS S. Coop.,
+and only within the scope, term, and limits that agreement sets. The text of the
+commercial license agreement is provided by LKS S. Coop. with the agreement; it
+is not published in this repository.
+
+The source code of the Enterprise Components is publicly visible so that anyone
+can read and review it. Public visibility does not grant any right to use the
+Enterprise Components. Access to this repository, possession of a copy, or the
+ability to build the code does not imply any rights beyond those granted in
+writing by LKS S. Coop.
+
+Notices of copyright, license, authorship, attribution, and provenance in the
+Enterprise Components must not be removed, hidden, or altered.
+
+All intellectual property rights in the Enterprise Components, including
+copyrights, patents, and trademarks, remain exclusively with LKS S. Coop. and
+its licensors, unless otherwise agreed in writing. No right is granted to the
+names, logos, or trademarks of LKS S. Coop.
+
+Third-party components included in or used by the Enterprise Components are not
+covered by this license. They keep their own licenses and notices.
+
+THE ENTERPRISE COMPONENTS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED. IN NO EVENT SHALL LKS S. Coop. BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES ARISING OUT OF THE USE
+OF THE ENTERPRISE COMPONENTS, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+To obtain a commercial license agreement, contact LKS S. Coop.:
+Email: lamassu@lksnext.com
+Website: https://www.lamassu.io

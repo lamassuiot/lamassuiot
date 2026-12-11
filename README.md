@@ -108,7 +108,10 @@ To report a security vulnerability, do **not** open a public issue — follow
 
 ## License
 
-This project is licensed under the [GNU Affero General Public License, version 3 only](LICENSE)
+The Lamassu IoT core is licensed under the [GNU Affero General Public License, version 3 only](LICENSE)
 (`AGPL-3.0-only`). A commercial license from LKS S. Coop. is available as an
-alternative. Versions published before the license change remain under the Mozilla
-Public License 2.0. See [LICENSING.md](LICENSING.md) and [NOTICE](NOTICE) for details.
+alternative. Enterprise components under [`ee/`](ee/) are not part of the core and
+are licensed under the [Lamassu Enterprise License](ee/LICENSE). Third-party
+components keep their own licenses. Versions published before the license change
+remain under the Mozilla Public License 2.0. See [LICENSING.md](LICENSING.md) and
+[NOTICE](NOTICE) for details.
