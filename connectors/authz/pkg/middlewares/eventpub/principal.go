@@ -35,9 +35,9 @@ func setEvent(ctx context.Context, eventType coremodels.EventType, subject strin
 }
 
 func (p *principalEventPublisher) CreatePrincipal(ctx context.Context, principal *authzmodels.Principal) (err error) {
-	ctx = setEvent(ctx, authzmodels.EventCreatePrincipalKey, fmt.Sprintf("principal/%s", principal.ID))
 	defer func() {
 		if err == nil {
+			ctx = setEvent(ctx, authzmodels.EventCreatePrincipalKey, fmt.Sprintf("principal/%s", principal.ID))
 			p.pub.PublishCloudEvent(ctx, principal)
 		}
 	}()

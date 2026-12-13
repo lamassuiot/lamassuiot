@@ -663,12 +663,14 @@ func (svc DMSManagerServiceBackend) authenticateEST(
 		}
 		lFunc = lFunc.WithField("auth-status", "verified")
 		lFunc.Infof("certificate verified")
+		chelpers.SetAuthenticatedPrincipal(ctx, x509Principal(clientCerts[0]))
 
 	case models.ESTAuthModeNoAuth:
 		lFunc = lFunc.WithField("auth-method", models.ESTAuthModeNoAuth)
 		lFunc = lFunc.WithField("auth-status", "verified")
 		lFunc = lFunc.WithField("auth-uri", "NoAuth")
 		lFunc.Warnf("DMS is configured with NoAuth, allowing %s", operation)
+		chelpers.SetAuthenticatedPrincipal(ctx, "anonymous")
 
 	case models.ESTAuthModeExternalWebhook:
 		lFunc = lFunc.WithField("auth-method", models.ESTAuthModeExternalWebhook)
@@ -678,6 +680,7 @@ func (svc DMSManagerServiceBackend) authenticateEST(
 		}
 		lFunc = lFunc.WithField("auth-status", "verified")
 		lFunc.Infof("external webhook authorized %s", operation)
+		chelpers.SetAuthenticatedPrincipal(ctx, "webhook:"+estAuthOptions.AuthOptionsExternalWebhook.Name)
 
 	case models.ESTAuthModeClientCertificateAndWebhook:
 		lFunc = lFunc.WithField("auth-method", models.ESTAuthModeClientCertificateAndWebhook)
@@ -702,6 +705,7 @@ func (svc DMSManagerServiceBackend) authenticateEST(
 		}
 		lFunc = lFunc.WithField("auth-status", "verified")
 		lFunc.Infof("combined auth: both client certificate and webhook validations passed")
+		chelpers.SetAuthenticatedPrincipal(ctx, x509Principal(clientCerts[0]))
 
 	default:
 		lFunc.Errorf("aborting %s. DMS is not correctly configured. No auth method configured. Specify an authentication method", operation)
@@ -709,6 +713,11 @@ func (svc DMSManagerServiceBackend) authenticateEST(
 	}
 
 	return lFunc, nil
+}
+
+// x509Principal identifies a validated EST client certificate for audit attribution.
+func x509Principal(cert *x509.Certificate) string {
+	return "x509:" + helpers.CertificateIdentity(cert)
 }
 
 // Validation:

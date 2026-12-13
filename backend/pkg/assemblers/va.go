@@ -8,6 +8,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	fssBuilder "github.com/lamassuiot/lamassuiot/v4/backend/pkg/fs-storage/builder"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/jobs"
+	auditpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	otel "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/otel"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
@@ -137,6 +138,11 @@ func createPublisherEventBus(conf config.VAconfig, crl services.CRLService) (ser
 		ServiceID: serviceID,
 		Logger:    lMessaging,
 	})(crl)
+	crl = auditpub.NewCRLAuditEventPublisher(*auditpub.NewAuditPublisher(&eventpub.CloudEventPublisher{
+		Publisher: pub,
+		ServiceID: serviceID,
+		Logger:    lMessaging,
+	}))(crl)
 
 	return crl, nil
 }
