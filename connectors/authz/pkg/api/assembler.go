@@ -145,7 +145,7 @@ func AssembleAuthzService(conf authzconfig.AuthzConfig) (*service.PrincipalManag
 
 	policyManager := service.NewPolicyManager(policyStore, service.WithPolicySchemas(eng.GetSchemas()))
 
-	if err := seedStorage(context.Background(), conf, principalManager, policyManager); err != nil {
+	if err := seedStorage(helpers.InitSystemContext("startup:authz"), conf, principalManager, policyManager); err != nil {
 		return nil, nil, nil, nil, err
 	}
 
