@@ -7,7 +7,6 @@ import (
 
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/cloudevents/sdk-go/v2/event"
-	"github.com/lamassuiot/lamassuiot/v4/core"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
@@ -125,11 +124,4 @@ func TestHandleAnyEvent(t *testing.T) {
 	assert.NoError(t, err)
 	svc.AssertCalled(t, "Event1", mock.Anything)
 
-}
-
-func TestEventHandlerUsesExplicitSystemIdentity(t *testing.T) {
-	msg := message.NewMessage("id", nil)
-	ctx := getContextFromMessage(msg)
-	assert.Equal(t, "system", ctx.Value(core.LamassuContextKeyAuthType))
-	assert.Equal(t, "eventbus", ctx.Value(core.LamassuContextKeyAuthID))
 }

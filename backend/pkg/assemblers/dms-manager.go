@@ -6,7 +6,6 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
-	auditpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
@@ -96,11 +95,6 @@ func AssembleDMSManagerService(conf config.DMSconfig, caService services.CAServi
 			ServiceID: "dms-manager",
 			Logger:    lMessaging,
 		})(svc)
-		svc = auditpub.NewDmsAuditEventPublisher(*auditpub.NewAuditPublisher(&eventpub.CloudEventPublisher{
-			Publisher: pub,
-			ServiceID: "dms-manager",
-			Logger:    lMessaging,
-		}))(svc)
 
 		//this utilizes the middlewares from within the DMS service (if svc.service.func is used instead of regular svc.func)
 		dmsSvc.SetService(svc)

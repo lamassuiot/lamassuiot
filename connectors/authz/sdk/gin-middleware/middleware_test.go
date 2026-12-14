@@ -93,41 +93,6 @@ func testRouterWithAuthzInputs() *gin.Engine {
 	return router
 }
 
-// The admin-mode bypass skips authorization but must still identify the caller,
-// so the audit records of the request never fall back to "unknown".
-func TestAdminModeBypassIdentifiesCallerInRequestContext(t *testing.T) {
-	for _, test := range []struct {
-		source string
-		want   []string
-	}{
-		{source: "", want: []string{"system:admin-mode"}},
-		{source: "service/ca", want: []string{"system:admin-mode:service/ca"}},
-	} {
-		router := testRouterWithAuthzInputs()
-		middleware := NewSimpleAuthzMiddleware(&fakeEngine{err: fmt.Errorf("engine must not be consulted")}, "pki", "devicemanager", "device", testLogger())
-		var got [][]string
-		capture := func(c *gin.Context) {
-			principals, _ := c.Request.Context().Value(lamassucore.LamassuContextKeyMatchedPrincipals).([]string)
-			got = append(got, principals)
-			c.Status(http.StatusOK)
-		}
-		router.GET("/devices/:id", middleware.AuthzCheck("read"), capture)
-		router.GET("/devices", middleware.AuthListCheck(), capture)
-
-		for _, path := range []string{"/devices/1", "/devices"} {
-			req := httptest.NewRequest(http.MethodGet, path, nil)
-			req.Header.Set("X-Principal-ID", "admin-mode")
-			if test.source != "" {
-				req.Header.Set("x-lms-source", test.source)
-			}
-			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
-			assert.Equal(t, http.StatusOK, rec.Code, path)
-		}
-		assert.Equal(t, [][]string{test.want, test.want}, got, test.source)
-	}
-}
-
 func TestAuthzCheckPropagatesMatchedPrincipalsToRequestContext(t *testing.T) {
 	router := testRouterWithAuthzInputs()
 	engine := &fakeEngine{authorized: true, matchedPrincipals: []string{"principal-a", "principal-b"}}

@@ -1,7 +1,6 @@
 package helpers
 
 import (
-	"crypto/x509"
 	"encoding/hex"
 	"math/big"
 )
@@ -14,10 +13,4 @@ func SerialNumberToHexString(n *big.Int) string {
 		return "00"
 	}
 	return hex.EncodeToString(n.Bytes())
-}
-
-// CertificateIdentity identifies a certificate as "<CN>/<serial>" for audit
-// attribution. The serial number disambiguates certificates sharing a CN.
-func CertificateIdentity(cert *x509.Certificate) string {
-	return cert.Subject.CommonName + "/" + SerialNumberToHexString(cert.SerialNumber)
 }
