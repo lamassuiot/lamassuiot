@@ -32,7 +32,7 @@ func TestAssembledDMSPublishesAuditWithPrincipal(t *testing.T) {
 	defer sub.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	messages, err := sub.Subscribe(ctx, "audit.dms.delete.error")
+	messages, err := sub.Subscribe(ctx, "audit.dms.delete")
 	require.NoError(t, err)
 	ctx = context.WithValue(ctx, core.LamassuContextKeyMatchedPrincipals, []string{"test-user"})
 	require.Error(t, svc.Service.DeleteDMS(ctx, services.DeleteDMSInput{ID: "missing-" + uuid.NewV7().String()}))
@@ -45,6 +45,7 @@ func TestAssembledDMSPublishesAuditWithPrincipal(t *testing.T) {
 		var body audit.AuditBody
 		require.NoError(t, event.DataAs(&body))
 		require.Equal(t, []string{"test-user"}, body.Principals)
+		require.Equal(t, audit.OutcomeFailure, body.Outcome)
 	case <-ctx.Done():
 		t.Fatal("assembled DMS did not publish an audit event")
 	}
@@ -60,7 +61,7 @@ func TestAssembledDMSAuditsAdminModeRequestsAsSystemPrincipal(t *testing.T) {
 	defer sub.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	messages, err := sub.Subscribe(ctx, "audit.dms.delete.error")
+	messages, err := sub.Subscribe(ctx, "audit.dms.delete")
 	require.NoError(t, err)
 	require.Error(t, svc.HttpDeviceManagerSDK.DeleteDMS(ctx, services.DeleteDMSInput{ID: "missing-" + uuid.NewV7().String()}))
 	select {
@@ -72,6 +73,7 @@ func TestAssembledDMSAuditsAdminModeRequestsAsSystemPrincipal(t *testing.T) {
 		var body audit.AuditBody
 		require.NoError(t, event.DataAs(&body))
 		require.Equal(t, []string{"system:admin-mode"}, body.Principals)
+		require.Equal(t, audit.OutcomeFailure, body.Outcome)
 	case <-ctx.Done():
 		t.Fatal("assembled DMS did not publish an audit event")
 	}
@@ -198,17 +200,17 @@ func TestAssembledDMSAuditsESTEnrollAsBootstrapCertificate(t *testing.T) {
 	for _, test := range []struct {
 		name         string
 		validationCA string
-		topic        string
+		outcome      string
 		want         string
 	}{
-		{name: "trusted", validationCA: f.bootstrapCA.ID, topic: "audit.dms.enroll", want: "x509:" + bootIdentity},
-		{name: "untrusted", validationCA: f.otherCA.ID, topic: "audit.dms.enroll.error", want: "x509-unverified:" + bootIdentity},
+		{name: "trusted", validationCA: f.bootstrapCA.ID, outcome: audit.OutcomeSuccess, want: "x509:" + bootIdentity},
+		{name: "untrusted", validationCA: f.otherCA.ID, outcome: audit.OutcomeFailure, want: "x509-unverified:" + bootIdentity},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dms := f.createDMS(test.validationCA)
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			messages := f.subscribe(ctx, test.topic)
+			messages := f.subscribe(ctx, "audit.dms.enroll")
 
 			err := f.enroll(dms.ID)
 			if test.name == "trusted" {
@@ -219,6 +221,7 @@ func TestAssembledDMSAuditsESTEnrollAsBootstrapCertificate(t *testing.T) {
 
 			_, body := receiveAudit(t, ctx, messages)
 			require.Equal(t, []string{test.want}, body.Principals)
+			require.Equal(t, test.outcome, body.Outcome)
 		})
 	}
 }

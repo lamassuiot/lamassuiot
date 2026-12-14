@@ -25,7 +25,7 @@ type ESTServerAuthOptionPSK struct {
 
 type ESTClientAuthOptionsMutualTLS struct {
 	Certificate *X509Certificate
-	PrivateKey  any
+	PrivateKey  any `audit:"redact"`
 }
 
 type EnrollReenrollEvent struct {

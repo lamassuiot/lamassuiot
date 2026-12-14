@@ -112,7 +112,7 @@ type HTTPClient struct {
 // Authentication related config
 type AuthJWTOptions struct {
 	ClientID         string   `mapstructure:"oidc_client_id" json:"oidc_client_id"`
-	ClientSecret     Password `mapstructure:"oidc_client_secret" json:"oidc_client_secret"`
+	ClientSecret     Password `mapstructure:"oidc_client_secret" json:"oidc_client_secret" audit:"redact"`
 	OIDCWellKnownURL string   `mapstructure:"oidc_well_known" json:"oidc_well_known"`
 }
 
@@ -124,9 +124,9 @@ type AuthJWTOptions struct {
 // in the API. Plain PEM is also accepted, as written by earlier configs.
 type AuthMTLSOptions struct {
 	CertFile    string `mapstructure:"cert_file" json:"cert_file,omitempty"`
-	KeyFile     string `mapstructure:"key_file" json:"key_file,omitempty"`
+	KeyFile     string `mapstructure:"key_file" json:"key_file,omitempty" audit:"redact"`
 	CertContent string `mapstructure:"cert_content" json:"cert_content,omitempty"`
-	KeyContent  string `mapstructure:"key_content" json:"key_content,omitempty"`
+	KeyContent  string `mapstructure:"key_content" json:"key_content,omitempty" audit:"redact"`
 }
 
 // ContentPEM returns CertContent and KeyContent decoded to PEM.
@@ -152,7 +152,7 @@ func decodePEMContent(field, value string) ([]byte, error) {
 }
 
 type AuthApiKeyOptions struct {
-	Key    string `mapstructure:"key" json:"key"`
+	Key    string `mapstructure:"key" json:"key" audit:"redact"`
 	Header string `mapstructure:"header" json:"header"`
 }
 

@@ -22,7 +22,7 @@ func TestAssembledCRLPublishesAuditForJob(t *testing.T) {
 	defer sub.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	messages, err := sub.Subscribe(ctx, "audit.va.crl-settings.delete.error")
+	messages, err := sub.Subscribe(ctx, "audit.va.crl-settings.delete")
 	require.NoError(t, err)
 	require.Error(t, svc.CRLService.DeleteCRLSettings(helpers.InitJobContext("test-crl-job"), services.DeleteCRLSettingsInput{}))
 	select {
@@ -34,6 +34,7 @@ func TestAssembledCRLPublishesAuditForJob(t *testing.T) {
 		var body audit.AuditBody
 		require.NoError(t, event.DataAs(&body))
 		require.Equal(t, []string{"system:job:test-crl-job"}, body.Principals)
+		require.Equal(t, audit.OutcomeFailure, body.Outcome)
 	case <-ctx.Done():
 		t.Fatal("assembled CRL service did not publish an audit event")
 	}

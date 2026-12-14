@@ -8,17 +8,42 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
 
+// AuditBody is the data of an audit record. Every record of an action has the
+// same event type; the outcome tells a success from a failure.
 type AuditBody struct {
-	Input      any      `json:"input"`
-	HasError   bool     `json:"has_error"`
-	Output     any      `json:"output"`
-	Principals []string `json:"principals"`
+	Principals []string    `json:"principals"`
+	Action     string      `json:"action"`
+	Outcome    string      `json:"outcome"`
+	Error      *AuditError `json:"error,omitempty"`
+	// Request and Result are the input and output of the operation, without the
+	// fields tagged `audit:"redact"`. Result is absent on failure.
+	Request any `json:"request,omitempty"`
+	Result  any `json:"result,omitempty"`
+	// Redacted is RedactionFailed when the credentials could not be removed:
+	// Request and Result are then left out.
+	Redacted string `json:"redacted,omitempty"`
 }
+
+// AuditError is why an operation failed: a code from errs.Code and the error
+// text.
+type AuditError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+const (
+	OutcomeSuccess  = "success"
+	OutcomeFailure  = "failure"
+	RedactionFailed = "failed"
+)
 
 type AuditPublisher struct {
 	eventpub.ICloudEventPublisher
@@ -31,9 +56,39 @@ func NewAuditPublisher(publisher eventpub.ICloudEventPublisher) *AuditPublisher 
 }
 
 func (audit *AuditPublisher) HandleServiceOutputAndPublishAuditRecord(ctx context.Context, eventType models.EventType, input any, err error, output any) {
-	var auditBody AuditBody
-	var auditEventType = fmt.Sprintf("audit.%s", eventType)
+	auditEventType := fmt.Sprintf("audit.%s", eventType)
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, auditEventType)
 
+	principals := auditPrincipals(ctx)
+	body := AuditBody{
+		Principals: principals,
+		Action:     string(eventType),
+		Outcome:    OutcomeSuccess,
+	}
+	if err != nil {
+		body.Outcome = OutcomeFailure
+		body.Error = &AuditError{Code: errs.Code(err), Message: err.Error()}
+		output = nil
+	}
+
+	request, redactErr := helpers.RedactForAudit(input)
+	var result any
+	if redactErr == nil {
+		result, redactErr = helpers.RedactForAudit(output)
+	}
+	if redactErr != nil {
+		logrus.WithField("audit", auditEventType).Errorf("could not remove the credentials of the audit record, publishing it without request and result: %s", redactErr)
+		body.Redacted = RedactionFailed
+	} else {
+		body.Request, body.Result = request, result
+	}
+
+	recordOnSpan(ctx, auditEventType, principals, err != nil)
+	audit.PublishCloudEvent(ctx, body)
+}
+
+// auditPrincipals returns who performed the operation, never empty.
+func auditPrincipals(ctx context.Context) []string {
 	principals, _ := ctx.Value(core.LamassuContextKeyMatchedPrincipals).([]string)
 	filtered := make([]string, 0, len(principals))
 	for _, principal := range principals {
@@ -41,42 +96,18 @@ func (audit *AuditPublisher) HandleServiceOutputAndPublishAuditRecord(ctx contex
 			filtered = append(filtered, principal)
 		}
 	}
-	principals = filtered
-	if len(principals) == 0 {
-		authType, _ := ctx.Value(core.LamassuContextKeyAuthType).(string)
-		authID, _ := ctx.Value(core.LamassuContextKeyAuthID).(string)
-		switch {
-		case authType == "job" && strings.TrimSpace(authID) != "":
-			principals = []string{"system:job:" + authID}
-		case authType == "system" && strings.TrimSpace(authID) != "":
-			principals = []string{"system:" + authID}
-		default:
-			principals = []string{"unknown"}
-		}
+	if len(filtered) > 0 {
+		return filtered
 	}
-
-	if err != nil {
-		auditEventType = fmt.Sprintf("audit.%s.error", eventType)
-		ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, auditEventType)
-
-		auditBody = AuditBody{
-			Input:      input,
-			HasError:   true,
-			Output:     err.Error(),
-			Principals: principals,
-		}
-	} else {
-		ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, auditEventType)
-		auditBody = AuditBody{
-			Input:      input,
-			HasError:   false,
-			Output:     output,
-			Principals: principals,
-		}
+	authType, _ := ctx.Value(core.LamassuContextKeyAuthType).(string)
+	authID, _ := ctx.Value(core.LamassuContextKeyAuthID).(string)
+	switch {
+	case authType == "job" && strings.TrimSpace(authID) != "":
+		return []string{"system:job:" + authID}
+	case authType == "system" && strings.TrimSpace(authID) != "":
+		return []string{"system:" + authID}
 	}
-
-	recordOnSpan(ctx, auditEventType, principals, err != nil)
-	audit.PublishCloudEvent(ctx, auditBody)
+	return []string{"unknown"}
 }
 
 // WithSubject names the resource an audit record is about, replacing the

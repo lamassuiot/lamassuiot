@@ -58,7 +58,6 @@ func (mw CAAuditEventPublisher) ImportCA(ctx context.Context, input services.Imp
 			id = output.ID
 		}
 		ctx := WithSubject(ctx, SubjectOf(models.CASubject, id))
-		input.Key = nil // Remove private key from audit logs
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventImportCAKey, input, err, output)
 	}()
 

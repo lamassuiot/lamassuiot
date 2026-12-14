@@ -95,7 +95,7 @@ type ImportCAInput struct {
 	ProfileID     string
 	CACertificate *models.X509Certificate   `validate:"required"`
 	CAChain       []*models.X509Certificate //Parent CAs. They MUST be sorted as follows. 0: Root-CA; 1: Subordinate CA from Root-CA; ...
-	Key           any
+	Key           any                       `audit:"redact"`
 	EngineID      string
 	CARequestID   string
 }
