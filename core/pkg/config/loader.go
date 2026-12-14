@@ -134,11 +134,11 @@ func credentialSchemaEnvIsSet(envPrefix string) bool {
 	return false
 }
 
-type pkcs11PINOverrideConfig interface {
-	UsesPKCS11PINOverrides() bool
+type cryptoEngineCredentialOverrideConfig interface {
+	UsesCryptoEngineCredentialOverrides() bool
 }
 
-func applyPKCS11PINEnv(vp *viper.Viper) error {
+func applyCryptoEngineCredentialEnv(vp *viper.Viper) error {
 	const enginesKey = "crypto_engines::engines"
 	engines, ok := vp.Get(enginesKey).([]any)
 	if !ok {
@@ -146,23 +146,25 @@ func applyPKCS11PINEnv(vp *viper.Viper) error {
 	}
 	// Viper treats lists as whole values, so apply overrides to a copy of the list.
 	engines = slices.Clone(engines)
+	ids, idCounts, err := decodeCryptoEngineIDs(engines)
+	if err != nil {
+		return err
+	}
 	overrides := make(map[string]string)
 	changed := false
 	for i, entry := range engines {
 		engine, ok := entry.(map[string]any)
-		if !ok || engine["type"] != string(PKCS11Provider) {
+		if !ok {
 			continue
 		}
 
-		id, _ := engine["id"].(string)
-		pin, hasPIN, err := resolvePKCS11PIN(id, engine["pin"], overrides)
+		id := ids[i]
+		resolved, err := resolveCryptoEngineCredentials(id, engine, idCounts[id] > 1, overrides)
 		if err != nil {
 			return err
 		}
-		if hasPIN {
-			engine = maps.Clone(engine)
-			engine["pin"] = pin
-			engines[i] = engine
+		if resolved != nil {
+			engines[i] = resolved
 			changed = true
 		}
 	}
@@ -170,6 +172,85 @@ func applyPKCS11PINEnv(vp *viper.Viper) error {
 		vp.Set(enginesKey, engines)
 	}
 	return nil
+}
+
+func decodeCryptoEngineIDs(engines []any) ([]string, map[string]int, error) {
+	ids := make([]string, len(engines))
+	counts := make(map[string]int, len(engines))
+	for i, entry := range engines {
+		engine, _ := entry.(map[string]any)
+		rawID := engine["id"]
+		// Match Viper's weak decoding of CryptoEngineConfig.ID for AWS lookup and duplicate detection.
+		if err := mapstructure.WeakDecode(rawID, &ids[i]); err != nil {
+			return nil, nil, fmt.Errorf("crypto engine at index %d: id must decode to a string (got %T)", i, rawID)
+		}
+		counts[ids[i]]++
+	}
+	return ids, counts, nil
+}
+
+func resolveCryptoEngineCredentials(id string, engine map[string]any, duplicateID bool, overrides map[string]string) (map[string]any, error) {
+	switch engine["type"] {
+	case string(PKCS11Provider):
+		pinID, _ := engine["id"].(string)
+		pin, hasPIN, err := resolvePKCS11PIN(pinID, engine["pin"], overrides)
+		if err != nil || !hasPIN {
+			return nil, err
+		}
+		resolved := maps.Clone(engine)
+		resolved["pin"] = pin
+		return resolved, nil
+	case string(AWSKMSProvider), string(AWSSecretsManagerProvider):
+		if engine["auth_method"] == "static" {
+			return resolveAWSStaticCredentials(id, engine, duplicateID, overrides)
+		}
+	}
+	return nil, nil
+}
+
+func resolveAWSStaticCredentials(id string, engine map[string]any, duplicateID bool, overrides map[string]string) (map[string]any, error) {
+	var resolved map[string]any
+	for _, field := range []string{"secret_access_key", "session_token"} {
+		envName := "LAMASSU_AWS_" + strings.ToUpper(field) + "_" + credentialSchemaEnvPart(strings.ToUpper(id))
+		value, set, err := resolveAWSCredentialEnv(id, envName, duplicateID, overrides)
+		if err != nil {
+			return nil, err
+		}
+		raw := engine[field]
+		if set {
+			raw = value
+		}
+		switch value := raw.(type) {
+		case nil, Password:
+			continue
+		case string:
+			if resolved == nil {
+				resolved = maps.Clone(engine)
+			}
+			resolved[field] = Password(value)
+		default:
+			return nil, fmt.Errorf("AWS engine %q: %s must be a string", id, field)
+		}
+	}
+	return resolved, nil
+}
+
+func resolveAWSCredentialEnv(id, envName string, duplicateID bool, overrides map[string]string) (string, bool, error) {
+	value, set := os.LookupEnv(envName)
+	if id == "" || !set {
+		return "", false, nil
+	}
+	if duplicateID {
+		return "", false, fmt.Errorf("duplicate engine ID %q for AWS credential environment variable %s", id, envName)
+	}
+	if previousID, exists := overrides[envName]; exists {
+		return "", false, fmt.Errorf("AWS engines %q and %q use the same environment variable %s", previousID, id, envName)
+	}
+	overrides[envName] = id
+	if value == "" {
+		return "", false, fmt.Errorf("credential environment variable %s is set but empty for AWS engine %q", envName, id)
+	}
+	return value, true, nil
 }
 
 func resolvePKCS11PIN(id string, rawPIN any, overrides map[string]string) (Password, bool, error) {
@@ -226,8 +307,8 @@ func readConfig[E any](configFilePath string, defaults *E) (*E, error) {
 	}
 
 	var config E
-	if cfg, ok := any(&config).(pkcs11PINOverrideConfig); ok && cfg.UsesPKCS11PINOverrides() {
-		if err := applyPKCS11PINEnv(vp); err != nil {
+	if cfg, ok := any(&config).(cryptoEngineCredentialOverrideConfig); ok && cfg.UsesCryptoEngineCredentialOverrides() {
+		if err := applyCryptoEngineCredentialEnv(vp); err != nil {
 			return nil, fmt.Errorf("could not configure credential environment overrides: %w", &credentialEnvError{err: err})
 		}
 	}
