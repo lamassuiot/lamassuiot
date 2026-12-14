@@ -37,6 +37,20 @@ Do not run it for unrelated changes.
 
 Documentation tasks follow the `pki-documentation-suite` agents, when available: `pki-source-code-specialist` first, then `pki-documentation-author`, the PKI and crypto reviewers, and `final-quality-gate`. Load `lamassu-style-guide` and `lamassu-glossary` for any doc edit.
 
+### Commits and pull requests
+
+CI (`.github/workflows/conventional-commits.yaml`) checks every non-merge commit subject in a pull request, and the pull request title, against the Conventional Commits format that `cliff.toml` uses to build `CHANGELOG.md`:
+
+```
+<type>[(<scope>)][!]: <subject>
+```
+
+- `type` must be one of `feat`, `fix`, `bump`, `revert`, `remove`, `security`, `test`, `chore`, `refactor`, `docs`, `build` or `ci`. Any other type fails the check; for example, use `chore` for formatting instead of `style`.
+- The scope is optional. It must start with an alphanumeric character; subsequent characters may also include `.`, `_`, `,` and `-`.
+- Mark a breaking change with `!` after the type or scope, and describe it in a `BREAKING CHANGE:` footer. The changelog template does not include that footer, so include a meaningful summary in the subject.
+- Sign off every commit (`git commit -s`): the DCO check requires a `Signed-off-by` line.
+- Do not add author, tool, or AI attribution to pull request titles or descriptions.
+
 ## Project Architecture
 
 ### Core Services
