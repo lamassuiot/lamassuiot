@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"math/big"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -135,4 +136,22 @@ func TestRedactForAuditFailsOnAnEmbeddedPointerItCannotReplace(t *testing.T) {
 	_, err := RedactForAudit(redactEmbeddedPointer{&redactSecret{Secret: "s"}})
 
 	require.Error(t, err)
+}
+
+// A map or slice that holds itself must not loop forever: the redaction ends
+// and keeps the cycle, as it does for pointers.
+func TestRedactForAuditHandlesMapsAndSlicesThatHoldThemselves(t *testing.T) {
+	m := map[string]any{"secret": redactSecret{Secret: "s"}}
+	m["self"] = m
+	out, err := RedactForAudit(m)
+	require.NoError(t, err)
+	redacted := out.(map[string]any)
+	require.Empty(t, redacted["secret"].(redactSecret).Secret)
+	require.Equal(t, reflect.ValueOf(redacted).Pointer(), reflect.ValueOf(redacted["self"]).Pointer())
+
+	s := []any{redactSecret{Secret: "s"}, nil}
+	s[1] = s
+	out, err = RedactForAudit(s)
+	require.NoError(t, err)
+	require.Empty(t, out.([]any)[0].(redactSecret).Secret)
 }

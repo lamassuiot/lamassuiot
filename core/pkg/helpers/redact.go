@@ -15,26 +15,36 @@ const AuditRedactTag = "redact"
 // slices, arrays, maps, interfaces and embedded structs. v itself is never
 // modified. Values that cannot contain a tagged field are reused as they are,
 // and unexported fields, which never reach JSON, are kept unchanged.
-func RedactForAudit(v any) (any, error) {
+func RedactForAudit(v any) (out any, err error) {
 	if v == nil {
 		return nil, nil
 	}
+	// A reflect panic must not take the service down: the audit record falls
+	// back to publishing without the value.
+	defer func() {
+		if p := recover(); p != nil {
+			out, err = nil, fmt.Errorf("cannot redact %T: %v", v, p)
+		}
+	}()
 	r := redactor{copies: map[pointerKey]reflect.Value{}}
-	out, err := r.walk(reflect.ValueOf(v))
+	redacted, err := r.walk(reflect.ValueOf(v))
 	if err != nil {
 		return nil, err
 	}
-	return out.Interface(), nil
+	return redacted.Interface(), nil
 }
 
+// pointerKey identifies a pointer, map or slice already walked. A slice also
+// needs its length: two slices of one array may differ in it.
 type pointerKey struct {
 	addr uintptr
 	typ  reflect.Type
+	len  int
 }
 
 type redactor struct {
-	// copies maps each pointer already walked to its copy, so a shared
-	// pointer stays shared and a cycle ends.
+	// copies maps each pointer, map and slice already walked to its copy, so
+	// a shared value stays shared and a cycle ends.
 	copies map[pointerKey]reflect.Value
 }
 
@@ -47,7 +57,7 @@ func (r redactor) walk(v reflect.Value) (reflect.Value, error) {
 		if v.IsNil() {
 			return v, nil
 		}
-		key := pointerKey{v.Pointer(), v.Type()}
+		key := pointerKey{v.Pointer(), v.Type(), 0}
 		if c, ok := r.copies[key]; ok {
 			return c, nil
 		}
@@ -78,7 +88,12 @@ func (r redactor) walk(v reflect.Value) (reflect.Value, error) {
 		if v.IsNil() {
 			return v, nil
 		}
+		key := pointerKey{v.Pointer(), v.Type(), v.Len()}
+		if c, ok := r.copies[key]; ok {
+			return c, nil
+		}
 		c := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		r.copies[key] = c
 		return c, r.walkElems(v, c)
 	case reflect.Array:
 		c := reflect.New(v.Type()).Elem()
@@ -87,7 +102,12 @@ func (r redactor) walk(v reflect.Value) (reflect.Value, error) {
 		if v.IsNil() {
 			return v, nil
 		}
+		key := pointerKey{v.Pointer(), v.Type(), 0}
+		if c, ok := r.copies[key]; ok {
+			return c, nil
+		}
 		c := reflect.MakeMapWithSize(v.Type(), v.Len())
+		r.copies[key] = c
 		for it := v.MapRange(); it.Next(); {
 			elem, err := r.walk(it.Value())
 			if err != nil {
