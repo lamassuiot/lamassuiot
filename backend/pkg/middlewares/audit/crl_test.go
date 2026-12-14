@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lamassuiot/lamassuiot/v4/core"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	svcmock "github.com/lamassuiot/lamassuiot/v4/core/pkg/services/mock"
@@ -43,6 +44,23 @@ func TestCalculateCRLAuditRecordsASummaryOfTheCRL(t *testing.T) {
 	encoded, err := json.Marshal(c.body.Output)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"crl_number":"42","entries":3,"this_update":"2026-12-14T10:00:00Z","next_update":"2026-12-15T10:00:00Z"}`, string(encoded))
+}
+
+// The service returns no CRL when it fails to issue one: the failed attempt is
+// audited all the same.
+func TestCalculateCRLAuditRecordsAFailureThatIssuedNoCRL(t *testing.T) {
+	c := &captureAudit{}
+	next := new(svcmock.MockVAService)
+	next.On("CalculateCRL", mock.Anything, mock.Anything).Return((*x509.RevocationList)(nil), errors.New("could not sign the CRL"))
+	svc := NewCRLAuditEventPublisher(*NewAuditPublisher(c))(next)
+
+	_, err := svc.CalculateCRL(context.Background(), services.CalculateCRLInput{CAID: "ca-1"})
+
+	require.Error(t, err)
+	require.NotNil(t, c.ctx, "no audit record was published")
+	require.Equal(t, "audit.va.role.crl.create.error", c.ctx.Value(core.LamassuContextKeyEventType))
+	require.True(t, c.body.HasError)
+	require.Equal(t, "could not sign the CRL", c.body.Output)
 }
 
 func crlAuditEventChecker(event models.EventType, expectations []func(*svcmock.MockVAService), operation func(services.CRLService), assertions func(*CloudEventPublisherMock, *svcmock.MockVAService)) {
