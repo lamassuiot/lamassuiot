@@ -65,7 +65,6 @@ func (mw KMSAuditEventPublisher) ImportKey(ctx context.Context, input services.I
 			id = output.ID
 		}
 		ctx := WithSubject(ctx, SubjectOf(models.KMSKeySubject, id))
-		input.PrivateKey = nil // Remove private key from audit logs
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventImportKMSKey, input, err, output)
 	}()
 

@@ -41,7 +41,7 @@ func TestCalculateCRLAuditRecordsASummaryOfTheCRL(t *testing.T) {
 	_, err := svc.CalculateCRL(context.Background(), services.CalculateCRLInput{CAID: "ca-1"})
 
 	require.NoError(t, err)
-	encoded, err := json.Marshal(c.body.Output)
+	encoded, err := json.Marshal(c.body.Result)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"crl_number":"42","entries":3,"this_update":"2026-12-14T10:00:00Z","next_update":"2026-12-15T10:00:00Z"}`, string(encoded))
 }
@@ -58,9 +58,10 @@ func TestCalculateCRLAuditRecordsAFailureThatIssuedNoCRL(t *testing.T) {
 
 	require.Error(t, err)
 	require.NotNil(t, c.ctx, "no audit record was published")
-	require.Equal(t, "audit.va.role.crl.create.error", c.ctx.Value(core.LamassuContextKeyEventType))
-	require.True(t, c.body.HasError)
-	require.Equal(t, "could not sign the CRL", c.body.Output)
+	require.Equal(t, "audit.va.role.crl.create", c.ctx.Value(core.LamassuContextKeyEventType))
+	require.Equal(t, OutcomeFailure, c.body.Outcome)
+	require.Equal(t, "could not sign the CRL", c.body.Error.Message)
+	require.Nil(t, c.body.Result)
 }
 
 func crlAuditEventChecker(event models.EventType, expectations []func(*svcmock.MockVAService), operation func(services.CRLService), assertions func(*CloudEventPublisherMock, *svcmock.MockVAService)) {

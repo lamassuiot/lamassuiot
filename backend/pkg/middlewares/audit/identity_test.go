@@ -57,10 +57,10 @@ func TestAuditAlwaysIdentifiesActor(t *testing.T) {
 	}
 }
 
-func TestAuditFailureRetainsAuditPrefix(t *testing.T) {
+func TestAuditFailureKeepsTheTypeOfItsAction(t *testing.T) {
 	c := &captureAudit{}
 	NewAuditPublisher(c).HandleServiceOutputAndPublishAuditRecord(context.Background(), models.EventCreateCAKey, nil, errors.New("failed"), nil)
-	require.Equal(t, "audit.ca.create.error", c.ctx.Value(core.LamassuContextKeyEventType))
+	require.Equal(t, "audit.ca.create", c.ctx.Value(core.LamassuContextKeyEventType))
 }
 
 type captureMessages struct{ messages []*message.Message }
@@ -138,8 +138,8 @@ func TestServerKeyGenAuditHasTheShapeOfTheEnrollAudit(t *testing.T) {
 		require.NoError(t, err)
 		return string(encoded)
 	}
-	require.JSONEq(t, encode(enroll.body.Input), encode(keygen.body.Input))
-	require.JSONEq(t, encode(enroll.body.Output), encode(keygen.body.Output))
+	require.JSONEq(t, encode(enroll.body.Request), encode(keygen.body.Request))
+	require.JSONEq(t, encode(enroll.body.Result), encode(keygen.body.Result))
 }
 
 // The settings decide how EST clients authenticate: creating or updating a
@@ -165,7 +165,7 @@ func TestDMSAuditRecordsTheSettingsOfTheDMS(t *testing.T) {
 				_, err = svc.UpdateDMS(context.Background(), services.UpdateDMSInput{ID: "dms1", Settings: &settings})
 			}
 			require.NoError(t, err)
-			encoded, err := json.Marshal(c.body.Input)
+			encoded, err := json.Marshal(c.body.Request)
 			require.NoError(t, err)
 			require.Contains(t, string(encoded), `"auth_mode":"NO_AUTH"`)
 			require.Contains(t, string(encoded), "boot-ca-1")

@@ -77,7 +77,7 @@ type VerifySignInput struct {
 }
 
 type ImportKeyInput struct {
-	PrivateKey any `validate:"required"`
+	PrivateKey any `validate:"required" audit:"redact"`
 	EngineID   string
 	Name       string
 	Tags       []string

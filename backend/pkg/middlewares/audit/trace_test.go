@@ -60,7 +60,7 @@ func TestAuditRecordIsSummarizedOnTheSpan(t *testing.T) {
 func TestFailedAuditRecordIsSummarizedOnTheSpan(t *testing.T) {
 	attrs := auditSpanEvent(t, context.Background(), errors.New("failed"))
 
-	require.Equal(t, "audit.dms.create.error", attrs["lamassu.audit.type"].AsString())
+	require.Equal(t, "audit.dms.create", attrs["lamassu.audit.type"].AsString())
 	require.Equal(t, []string{"unknown"}, attrs["lamassu.audit.principals"].AsStringSlice())
 	require.True(t, attrs["lamassu.audit.has_error"].AsBool())
 	_, hasSubject := attrs["lamassu.audit.subject"]
