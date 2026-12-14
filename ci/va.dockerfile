@@ -1,4 +1,4 @@
-ARG BUILDER=golang:1.27.3-bookworm
+ARG BUILDER=golang:1.27.4-bookworm
 
 # Optional pre-vendored dependencies. CI runs `go mod vendor` once and passes
 # the result with `--build-context vendor=./vendor`, which replaces this empty
