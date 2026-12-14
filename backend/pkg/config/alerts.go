@@ -15,11 +15,11 @@ type AlertsConfig struct {
 }
 
 type SMTPServer struct {
-	From     string `mapstructure:"from"`
-	Host     string `mapstructure:"host"`
-	Port     int    `mapstructure:"port"`
-	Username string `mapstructure:"username"`
-	Password string `mapstructure:"password"`
-	SSL      bool   `mapstructure:"ssl"`
-	Insecure bool   `mapstructure:"insecure"`
+	From     string           `mapstructure:"from"`
+	Host     string           `mapstructure:"host"`
+	Port     int              `mapstructure:"port"`
+	Username string           `mapstructure:"username"`
+	Password cconfig.Password `mapstructure:"password"`
+	SSL      bool             `mapstructure:"ssl"`
+	Insecure bool             `mapstructure:"insecure"`
 }

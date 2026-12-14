@@ -25,7 +25,7 @@ func RunDB(t *testing.T, logger *logrus.Entry, schemaName string) (func() error,
 		t.Fatalf("could not launch Postgres: %s", err)
 	}
 
-	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%d search_path=%s sslmode=disable", cfg.Hostname, cfg.Username, cfg.Password, "pki", cfg.Port, schemaName)
+	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%d search_path=%s sslmode=disable", cfg.Hostname, cfg.Username, string(cfg.Password), "pki", cfg.Port, schemaName)
 	con, err := gorm.Open(postgresDriver.New(
 		postgresDriver.Config{
 			DSN:                  dsn,

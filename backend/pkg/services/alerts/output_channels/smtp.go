@@ -35,7 +35,7 @@ func (s *SMTPOutputService) SendNotification(logger *logrus.Entry, ctx context.C
 	if err != nil {
 		return err
 	}
-	n := gomail.NewDialer(s.smtpServer.Host, s.smtpServer.Port, s.smtpServer.Username, s.smtpServer.Password)
+	n := gomail.NewDialer(s.smtpServer.Host, s.smtpServer.Port, s.smtpServer.Username, string(s.smtpServer.Password))
 	if s.smtpServer.Insecure {
 		n.TLSConfig = &tls.Config{InsecureSkipVerify: true}
 	}
