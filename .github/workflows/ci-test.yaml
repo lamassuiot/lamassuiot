@@ -201,6 +201,9 @@ jobs:
           - path: backend/pkg/assemblers/tests/alerts
             tag: backend-assemblers-alerts
             name: Alerts
+          - path: backend/pkg/assemblers/tests/tenant-manager
+            tag: backend-assemblers-tenant-manager
+            name: Tenant Manager
     name: ${{ matrix.module.name }}
     runs-on: ubuntu-latest
     permissions:

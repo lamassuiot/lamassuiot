@@ -166,6 +166,7 @@ const (
 	VA
 	DMS_MANAGER
 	ALERTS
+	TENANT_MANAGER
 )
 
 type TestEventBusConfig struct {
@@ -231,6 +232,14 @@ type AlertsTestServer struct {
 	AfterSuite           func()
 }
 
+type TenantManagerTestServer struct {
+	Port                 int
+	Service              services.TenantManagerService
+	HttpTenantManagerSDK services.TenantManagerService
+	BeforeEach           func() error
+	AfterSuite           func()
+}
+
 type TestServer struct {
 	KMS           *KMSTestServer
 	CA            *CATestServer
@@ -238,6 +247,7 @@ type TestServer struct {
 	DeviceManager *DeviceManagerTestServer
 	DMSManager    *DMSManagerTestServer
 	Alerts        *AlertsTestServer
+	TenantManager *TenantManagerTestServer
 
 	EventBus      *TestEventBusConfig
 	Storage       *TestStorageEngineConfig
@@ -613,6 +623,39 @@ func BuildAlertsTestServer(storageEngine *TestStorageEngineConfig, eventBus *Tes
 	}, nil
 }
 
+func BuildTenantManagerTestServer(storageEngine *TestStorageEngineConfig) (*TenantManagerTestServer, error) {
+	svc, port, err := assemblers.AssembleTenantManagerServiceWithHTTPServer(config.TenantManagerConfig{
+		Logs: cconfig.Logging{
+			Level: cconfig.Info,
+		},
+		Server: cconfig.HttpServer{
+			LogLevel:           cconfig.Info,
+			HealthCheckLogging: false,
+			Protocol:           cconfig.HTTP,
+		},
+		Storage: storageEngine.Config,
+	}, models.APIServiceInfo{
+		Version:   "test",
+		BuildSHA:  "-",
+		BuildTime: "-",
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &TenantManagerTestServer{
+		Port:                 port,
+		Service:              *svc,
+		HttpTenantManagerSDK: sdk.NewHttpTenantManagerClient(NewTestHTTPClient(), fmt.Sprintf("http://127.0.0.1:%d", port)),
+		BeforeEach: func() error {
+			return nil
+		},
+		AfterSuite: func() {
+			fmt.Println("TEST CLEANUP TENANT MANAGER")
+		},
+	}, nil
+}
+
 func AssembleServices(storageEngine *TestStorageEngineConfig, eventBus *TestEventBusConfig, cryptoEngines *TestCryptoEngineConfig, smtpConfig *config.SMTPServer, services []Service, monitor bool, allowCascadeDelete bool) (*TestServer, error) {
 	servicesMap := make(map[Service]any)
 
@@ -687,6 +730,16 @@ func AssembleServices(storageEngine *TestStorageEngineConfig, eventBus *TestEven
 		afterSuiteActions = append(afterSuiteActions, alertsTestServer.AfterSuite)
 	}
 
+	if slices.Contains(services, TENANT_MANAGER) {
+		tenantManagerTestServer, err := BuildTenantManagerTestServer(storageEngine)
+		if err != nil {
+			return nil, fmt.Errorf("could not build TenantManagerTestServer: %s", err)
+		}
+		servicesMap[TENANT_MANAGER] = tenantManagerTestServer
+		beforeEachActions = append(beforeEachActions, tenantManagerTestServer.BeforeEach)
+		afterSuiteActions = append(afterSuiteActions, tenantManagerTestServer.AfterSuite)
+	}
+
 	if eventBus.BeforeEach != nil {
 		beforeEachActions = append(beforeEachActions, eventBus.BeforeEach)
 	}
@@ -755,6 +808,12 @@ func AssembleServices(storageEngine *TestStorageEngineConfig, eventBus *TestEven
 		Alerts: func() *AlertsTestServer {
 			if servicesMap[ALERTS] != nil {
 				return servicesMap[ALERTS].(*AlertsTestServer)
+			}
+			return nil
+		}(),
+		TenantManager: func() *TenantManagerTestServer {
+			if servicesMap[TENANT_MANAGER] != nil {
+				return servicesMap[TENANT_MANAGER].(*TenantManagerTestServer)
 			}
 			return nil
 		}(),

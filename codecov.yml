@@ -114,6 +114,7 @@ coverage:
         - backend-assemblers-device-manager
         - backend-assemblers-dms-manager
         - backend-assemblers-alerts
+        - backend-assemblers-tenant-manager
     patch: off
 
 # Flag names must match the "tag"/"flags" values uploaded by .github/workflows/ci-test.yaml
@@ -219,6 +220,10 @@ flags:
         - backend/
     carryforward: true
   backend-assemblers-alerts:
+    paths:
+        - backend/
+    carryforward: true
+  backend-assemblers-tenant-manager:
     paths:
         - backend/
     carryforward: true
