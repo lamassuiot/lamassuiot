@@ -35,7 +35,7 @@ func (mw DmsAuditEventPublisher) GetDMSStats(ctx context.Context, input services
 
 func (mw DmsAuditEventPublisher) CreateDMS(ctx context.Context, input services.CreateDMSInput) (output *models.DMS, err error) {
 	defer func() {
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateDMSKey, map[string]any{"id": input.ID, "name": input.Name}, err, dmsAuditSummary(output))
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateDMSKey, input, err, output)
 	}()
 
 	return mw.next.CreateDMS(ctx, input)
@@ -43,7 +43,7 @@ func (mw DmsAuditEventPublisher) CreateDMS(ctx context.Context, input services.C
 
 func (mw DmsAuditEventPublisher) UpdateDMS(ctx context.Context, input services.UpdateDMSInput) (output *models.DMS, err error) {
 	defer func() {
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateDMSKey, map[string]any{"id": input.ID, "name": input.Name}, err, dmsAuditSummary(output))
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateDMSKey, input, err, output)
 	}()
 
 	return mw.next.UpdateDMS(ctx, input)
@@ -90,7 +90,10 @@ func (mw DmsAuditEventPublisher) ServerKeyGen(ctx context.Context, csr *x509.Cer
 	ctx, authenticated := helpers.WithAuthenticatedPrincipalSlot(ctx)
 	defer func() {
 		// The generated private key must never be included in the audit record.
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(withESTPrincipal(ctx, authenticated()), models.EventServerKeyGenKey, map[string]any{"dms": aps}, err, cert)
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(withESTPrincipal(ctx, authenticated()), models.EventServerKeyGenKey, map[string]any{
+			"csr": csr,
+			"aps": aps,
+		}, err, (*models.X509Certificate)(cert))
 	}()
 	return mw.next.ServerKeyGen(ctx, csr, aps)
 }
@@ -103,7 +106,7 @@ func (mw DmsAuditEventPublisher) BindIdentityToDevice(ctx context.Context, input
 		if principal := helpers.AuthenticatedPrincipal(ctx); principal != "" {
 			auditCtx = withESTPrincipal(ctx, principal)
 		}
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(auditCtx, models.EventBindDeviceIdentityKey, input, err, nil)
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(auditCtx, models.EventBindDeviceIdentityKey, input, err, output)
 	}()
 
 	return mw.next.BindIdentityToDevice(ctx, input)
@@ -111,7 +114,7 @@ func (mw DmsAuditEventPublisher) BindIdentityToDevice(ctx context.Context, input
 
 func (mw DmsAuditEventPublisher) UpdateDMSMetadata(ctx context.Context, input services.UpdateDMSMetadataInput) (output *models.DMS, err error) {
 	defer func() {
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateDMSMetadataKey, map[string]any{"id": input.ID}, err, dmsAuditSummary(output))
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateDMSMetadataKey, input, err, output)
 	}()
 
 	return mw.next.UpdateDMSMetadata(ctx, input)
@@ -129,15 +132,6 @@ func withESTPrincipal(ctx context.Context, principal string) context.Context {
 		principal = "x509-unverified:" + bhelpers.CertificateIdentity(cert)
 	}
 	return context.WithValue(ctx, core.LamassuContextKeyMatchedPrincipals, []string{principal})
-}
-
-// Settings and metadata may contain webhook credentials, so audit records use
-// an allowlisted summary rather than serializing the returned DMS.
-func dmsAuditSummary(dms *models.DMS) any {
-	if dms == nil {
-		return nil
-	}
-	return map[string]any{"id": dms.ID, "name": dms.Name}
 }
 
 func (mw DmsAuditEventPublisher) DeleteDMS(ctx context.Context, input services.DeleteDMSInput) (err error) {

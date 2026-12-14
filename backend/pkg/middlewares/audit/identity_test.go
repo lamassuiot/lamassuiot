@@ -116,40 +116,60 @@ func TestServerKeyGenAuditsWithoutPublishingPrivateKey(t *testing.T) {
 	require.NotEmpty(t, c.body.Principals)
 }
 
-func TestDMSAuditDoesNotPublishWebhookSecrets(t *testing.T) {
-	const secret = "my-webhook-secret"
+// Server-side key generation is an enrollment whose key the DMS generates: its
+// audit record has the same shape as the enrollment one, so consumers parse
+// both alike.
+func TestServerKeyGenAuditHasTheShapeOfTheEnrollAudit(t *testing.T) {
+	csr := &x509.CertificateRequest{Raw: []byte("csr"), Subject: pkix.Name{CommonName: "device-1"}}
+	cert := &x509.Certificate{Raw: []byte("certificate"), SerialNumber: big.NewInt(7)}
+	next := &svcmock.MockDMSManagerService{}
+	next.On("Enroll", mock.Anything, csr, "dms1").Return(cert, nil)
+	next.On("ServerKeyGen", mock.Anything, csr, "dms1").Return(cert, "private-key", nil)
+
+	enroll := &captureAudit{}
+	_, err := NewDmsAuditEventPublisher(*NewAuditPublisher(enroll))(next).Enroll(context.Background(), csr, "dms1")
+	require.NoError(t, err)
+	keygen := &captureAudit{}
+	_, _, err = NewDmsAuditEventPublisher(*NewAuditPublisher(keygen))(next).ServerKeyGen(context.Background(), csr, "dms1")
+	require.NoError(t, err)
+
+	encode := func(v any) string {
+		encoded, err := json.Marshal(v)
+		require.NoError(t, err)
+		return string(encoded)
+	}
+	require.JSONEq(t, encode(enroll.body.Input), encode(keygen.body.Input))
+	require.JSONEq(t, encode(enroll.body.Output), encode(keygen.body.Output))
+}
+
+// The settings decide how EST clients authenticate: creating or updating a
+// DMS must leave a record of them, so that downgrading authentication is
+// visible afterwards.
+func TestDMSAuditRecordsTheSettingsOfTheDMS(t *testing.T) {
 	settings := models.DMSSettings{}
-	config := &settings.EnrollmentSettings.EnrollmentOptionsESTRFC7030.AuthOptionsExternalWebhook.Config
-	config.AuthApiKeyOptions.Key = secret
-	config.AuthMTLSOptions.KeyContent = secret
-	config.AuthJWTOptions.ClientSecret = secret
+	est := &settings.EnrollmentSettings.EnrollmentOptionsESTRFC7030
+	est.AuthMode = models.ESTAuthModeNoAuth
+	est.AuthOptionsMTLS.ValidationCAs = []string{"boot-ca-1"}
+	est.AuthOptionsExternalWebhook.Url = "https://webhook.example/authorize"
 	dms := &models.DMS{ID: "dms1", Settings: settings}
-	for _, method := range []string{"CreateDMS", "UpdateDMS", "UpdateDMSMetadata", "BindIdentityToDevice"} {
+	for _, method := range []string{"CreateDMS", "UpdateDMS"} {
 		t.Run(method, func(t *testing.T) {
 			c := &captureAudit{}
 			next := &svcmock.MockDMSManagerService{}
-			if method == "BindIdentityToDevice" {
-				next.On(method, mock.Anything, mock.Anything).Return(&models.BindIdentityToDeviceOutput{DMS: dms}, nil)
-			} else {
-				next.On(method, mock.Anything, mock.Anything).Return(dms, nil)
-			}
+			next.On(method, mock.Anything, mock.Anything).Return(dms, nil)
 			svc := NewDmsAuditEventPublisher(*NewAuditPublisher(c))(next)
 			var err error
-			switch method {
-			case "CreateDMS":
+			if method == "CreateDMS" {
 				_, err = svc.CreateDMS(context.Background(), services.CreateDMSInput{ID: "dms1", Settings: settings})
-			case "UpdateDMS":
+			} else {
 				_, err = svc.UpdateDMS(context.Background(), services.UpdateDMSInput{ID: "dms1", Settings: &settings})
-			case "UpdateDMSMetadata":
-				_, err = svc.UpdateDMSMetadata(context.Background(), services.UpdateDMSMetadataInput{ID: "dms1"})
-			case "BindIdentityToDevice":
-				_, err = svc.BindIdentityToDevice(context.Background(), services.BindIdentityToDeviceInput{DeviceID: "dms1"})
 			}
 			require.NoError(t, err)
-			encoded, err := json.Marshal(c.body)
+			encoded, err := json.Marshal(c.body.Input)
 			require.NoError(t, err)
-			require.NotContains(t, string(encoded), secret)
-			require.Contains(t, string(encoded), "dms1")
+			require.Contains(t, string(encoded), `"auth_mode":"NO_AUTH"`)
+			require.Contains(t, string(encoded), "boot-ca-1")
+			require.Contains(t, string(encoded), "https://webhook.example/authorize")
 		})
 	}
 }

@@ -149,7 +149,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 			CertificateMonitoringJob: conf.Monitoring,
 			VAServerDomains:          vaDomains,
 			AuthzClient:              authzClientConf,
-		}, kmsSDKBuilder("KMS", models.KMSSource), apiInfo)
+		}, kmsSDKBuilder("CA", models.CASource), apiInfo)
 		if err != nil {
 			return -1, -1, fmt.Errorf("could not assemble CA Service: %s", err)
 		}
