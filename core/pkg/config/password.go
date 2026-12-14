@@ -24,6 +24,26 @@ func (p Password) MarshalJSON() ([]byte, error) {
 }
 
 func redactConfigValue(key string, value any) any {
+	if isSensitiveConfigKey(key) {
+		switch value := value.(type) {
+		case string:
+			return Password(value)
+		case []string:
+			redacted := make([]Password, len(value))
+			for i, item := range value {
+				redacted[i] = Password(item)
+			}
+			return redacted
+		case []any:
+			redacted := make([]any, len(value))
+			for i, item := range value {
+				redacted[i] = redactSensitiveConfigValue(item)
+			}
+			return redacted
+		case Password:
+			return value
+		}
+	}
 	if nested, ok := value.(map[string]any); ok {
 		return redactConfigMap(nested)
 	}
@@ -34,15 +54,18 @@ func redactConfigValue(key string, value any) any {
 		}
 		return redacted
 	}
-	if isSensitiveConfigKey(key) {
-		switch value := value.(type) {
-		case string:
-			return Password(value)
-		case Password:
-			return value
-		}
-	}
 	return value
+}
+
+func redactSensitiveConfigValue(value any) any {
+	switch value := value.(type) {
+	case string:
+		return Password(value)
+	case Password:
+		return value
+	default:
+		return value
+	}
 }
 
 func redactConfigMap(values map[string]any) map[string]any {
@@ -55,7 +78,7 @@ func redactConfigMap(values map[string]any) map[string]any {
 
 func isSensitiveConfigKey(key string) bool {
 	switch key {
-	case "password", "secret", "secret_access_key", "session_token", "client_secret", "pin", "key", "key_content":
+	case "password", "secret", "secret_access_key", "session_token", "client_secret", "secret_id", "auto_unseal_keys", "pin", "key", "key_content":
 		return true
 	default:
 		return false

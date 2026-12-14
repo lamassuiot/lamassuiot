@@ -36,7 +36,7 @@ func BeforeSuite(schemaNames []string, exposeAsStandardPort bool) (config.Postgr
 			conf.Port,
 			conf.Username,
 			"pki",
-			conf.Password,
+			string(conf.Password),
 			schemaName,
 		)
 		db, _ := gorm.Open(postgres.Open(conStr), &gorm.Config{

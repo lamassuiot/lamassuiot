@@ -113,6 +113,35 @@ func TestDynamicConfigDebugAndTraceLogsRedactSensitiveValues(t *testing.T) {
 	}
 }
 
+func TestVaultConfigYAMLRedactsCredentials(t *testing.T) {
+	const secretID = "vault-secret-id"
+	const unsealKey = "vault-unseal-key"
+	config := CryptoEngineConfig{
+		ID:   "vault",
+		Type: HashicorpVaultProvider,
+		Config: map[string]any{
+			"secret_id":        secretID,
+			"auto_unseal_keys": []any{unsealKey},
+			"mount_path":       "secret",
+		},
+	}
+
+	dump, err := yaml.Marshal(config)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if strings.Contains(string(dump), secretID) || strings.Contains(string(dump), unsealKey) {
+		t.Fatalf("YAML dump exposed Vault credentials: %s", dump)
+	}
+	if !strings.Contains(string(dump), "secret_id: '*************'") ||
+		!strings.Contains(string(dump), "auto_unseal_keys:\n- '*************'") {
+		t.Fatalf("YAML dump did not redact Vault credentials as expected: %s", dump)
+	}
+	if !strings.Contains(string(dump), "mount_path: secret") {
+		t.Fatalf("YAML dump omitted useful Vault diagnostics: %s", dump)
+	}
+}
+
 func newTestLogger(level logrus.Level) (*logrus.Logger, *testHook) {
 	logger := logrus.New()
 	logger.SetLevel(level)
