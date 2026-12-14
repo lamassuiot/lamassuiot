@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -17,7 +18,7 @@ import (
 // Audit records of different services are correlated by trace ID, so the
 // service-to-service client must forward the caller's trace context.
 func TestServiceClientPropagatesTraceContext(t *testing.T) {
-	_, err := InitOtelSDK(context.Background(), "trace-propagation-test", config.OTELConfig{})
+	_, err := InitOtelSDK(context.Background(), "trace-propagation-test", config.OTELConfig{}, models.APIServiceInfo{})
 	require.NoError(t, err)
 
 	received := make(chan http.Header, 1)

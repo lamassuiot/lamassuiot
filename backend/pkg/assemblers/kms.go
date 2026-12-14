@@ -24,7 +24,7 @@ import (
 )
 
 func AssembleKMSServiceWithHTTPServer(conf config.KMSConfig, serviceInfo models.APIServiceInfo) (*services.KMSService, int, error) {
-	kmsService, err := AssembleKMSService(conf)
+	kmsService, err := AssembleKMSService(conf, serviceInfo)
 	if err != nil {
 		return nil, -1, fmt.Errorf("could not assemble KMS Service. Exiting: %s", err)
 	}
@@ -48,8 +48,8 @@ func AssembleKMSServiceWithHTTPServer(conf config.KMSConfig, serviceInfo models.
 	return kmsService, port, nil
 }
 
-func AssembleKMSService(conf config.KMSConfig) (*services.KMSService, error) {
-	sdk.InitOtelSDK(context.Background(), "KMS Service", conf.OtelConfig)
+func AssembleKMSService(conf config.KMSConfig, serviceInfo models.APIServiceInfo) (*services.KMSService, error) {
+	sdk.InitOtelSDK(context.Background(), "KMS Service", conf.OtelConfig, serviceInfo)
 
 	lSvc := helpers.SetupLogger(conf.Logs.Level, "KMS", "Service")
 	lMessage := helpers.SetupLogger(conf.PublisherEventBus.LogLevel, "KMS", "Event Bus")

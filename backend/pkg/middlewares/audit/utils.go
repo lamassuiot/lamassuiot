@@ -3,11 +3,14 @@ package auditpub
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type AuditBody struct {
@@ -72,6 +75,7 @@ func (audit *AuditPublisher) HandleServiceOutputAndPublishAuditRecord(ctx contex
 		}
 	}
 
+	recordOnSpan(ctx, auditEventType, principals, err != nil)
 	audit.PublishCloudEvent(ctx, auditBody)
 }
 
@@ -90,4 +94,48 @@ func subjectOf(build func(string) string, id string) string {
 		return ""
 	}
 	return build(id)
+}
+
+// recordOnSpan summarizes an audit record on the span of the audited operation,
+// so a trace leads to its audit record as the record's trace ID leads to the
+// trace. The input and output stay out of the trace: they may hold credentials,
+// and traces are sampled, kept for a short time and readable by more people.
+func recordOnSpan(ctx context.Context, eventType string, principals []string, hasError bool) {
+	span := trace.SpanFromContext(ctx)
+	if !span.IsRecording() {
+		return
+	}
+	attrs := []attribute.KeyValue{
+		attribute.String("lamassu.audit.type", eventType),
+		attribute.StringSlice("lamassu.audit.principals", principals),
+		attribute.Bool("lamassu.audit.has_error", hasError),
+	}
+	if subject, _ := ctx.Value(core.LamassuContextKeyEventSubject).(string); subject != "" {
+		attrs = append(attrs, attribute.String("lamassu.audit.subject", subject))
+		addSpanSubject(span, subject)
+	}
+	span.AddEvent("audit", trace.WithAttributes(attrs...))
+}
+
+const spanSubjectsKey = attribute.Key("lamassu.audit.subjects")
+
+// addSpanSubject adds subject to the resources the span's audit records are
+// about, kept as a span attribute so that traces can be searched by resource.
+// A span may produce several records, such as an enrollment and the binding it
+// makes, so the attribute lists them all, each once. The subjects already
+// listed are read back from the span, which the SDK span allows; any other span
+// only gets the latest one.
+func addSpanSubject(span trace.Span, subject string) {
+	var subjects []string
+	if readable, ok := span.(interface{ Attributes() []attribute.KeyValue }); ok {
+		for _, kv := range readable.Attributes() {
+			if kv.Key == spanSubjectsKey {
+				subjects = kv.Value.AsStringSlice()
+			}
+		}
+	}
+	if slices.Contains(subjects, subject) {
+		return
+	}
+	span.SetAttributes(spanSubjectsKey.StringSlice(append(subjects, subject)))
 }
