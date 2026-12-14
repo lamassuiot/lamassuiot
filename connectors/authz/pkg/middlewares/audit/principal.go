@@ -30,6 +30,7 @@ func NewPrincipalAuditPublisher(audit baudit.AuditPublisher) func(service.Princi
 
 func (p *principalAuditPublisher) CreatePrincipal(ctx context.Context, principal *authzmodels.Principal) (err error) {
 	defer func() {
+		ctx := baudit.WithSubject(ctx, authzmodels.PrincipalSubject(principal.ID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventCreatePrincipalKey, principal, err, principal)
 	}()
 	return p.next.CreatePrincipal(ctx, principal)
@@ -37,6 +38,7 @@ func (p *principalAuditPublisher) CreatePrincipal(ctx context.Context, principal
 
 func (p *principalAuditPublisher) UpdatePrincipal(ctx context.Context, principal *authzmodels.Principal) (err error) {
 	defer func() {
+		ctx := baudit.WithSubject(ctx, authzmodels.PrincipalSubject(principal.ID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventUpdatePrincipalKey, principal, err, principal)
 	}()
 	return p.next.UpdatePrincipal(ctx, principal)
@@ -44,6 +46,7 @@ func (p *principalAuditPublisher) UpdatePrincipal(ctx context.Context, principal
 
 func (p *principalAuditPublisher) DeletePrincipal(ctx context.Context, id string) (err error) {
 	defer func() {
+		ctx := baudit.WithSubject(ctx, authzmodels.PrincipalSubject(id))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventDeletePrincipalKey, map[string]string{"id": id}, err, nil)
 	}()
 	return p.next.DeletePrincipal(ctx, id)
@@ -52,6 +55,7 @@ func (p *principalAuditPublisher) DeletePrincipal(ctx context.Context, id string
 func (p *principalAuditPublisher) GrantPolicy(ctx context.Context, principalID, policyID, grantedBy string) (err error) {
 	input := map[string]string{"principal_id": principalID, "policy_id": policyID, "granted_by": grantedBy}
 	defer func() {
+		ctx := baudit.WithSubject(ctx, authzmodels.PrincipalPolicySubject(principalID, policyID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventGrantPolicyKey, input, err, nil)
 	}()
 	return p.next.GrantPolicy(ctx, principalID, policyID, grantedBy)
@@ -60,6 +64,7 @@ func (p *principalAuditPublisher) GrantPolicy(ctx context.Context, principalID, 
 func (p *principalAuditPublisher) RevokePolicy(ctx context.Context, principalID, policyID string) (err error) {
 	input := map[string]string{"principal_id": principalID, "policy_id": policyID}
 	defer func() {
+		ctx := baudit.WithSubject(ctx, authzmodels.PrincipalPolicySubject(principalID, policyID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventRevokePolicyKey, input, err, nil)
 	}()
 	return p.next.RevokePolicy(ctx, principalID, policyID)

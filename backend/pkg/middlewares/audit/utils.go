@@ -74,3 +74,20 @@ func (audit *AuditPublisher) HandleServiceOutputAndPublishAuditRecord(ctx contex
 
 	audit.PublishCloudEvent(ctx, auditBody)
 }
+
+// WithSubject names the resource an audit record is about, replacing the
+// subject of any enclosing operation: a binding made during an enrollment is
+// about the device, not the DMS. An empty subject, for an operation whose
+// resource is unknown such as a creation that failed, records none.
+func WithSubject(ctx context.Context, subject string) context.Context {
+	return context.WithValue(ctx, core.LamassuContextKeyEventSubject, subject)
+}
+
+// subjectOf builds the subject of the resource identified by id, or none when
+// the id is unknown.
+func subjectOf(build func(string) string, id string) string {
+	if id == "" {
+		return ""
+	}
+	return build(id)
+}

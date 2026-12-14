@@ -47,6 +47,11 @@ func (mw KMSAuditEventPublisher) GetKeyStats(ctx context.Context, input services
 
 func (mw KMSAuditEventPublisher) CreateKey(ctx context.Context, input services.CreateKeyInput) (output *models.Key, err error) {
 	defer func() {
+		id := ""
+		if output != nil {
+			id = output.ID
+		}
+		ctx := WithSubject(ctx, subjectOf(models.KMSKeySubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateKMSKey, input, err, output)
 	}()
 
@@ -55,6 +60,11 @@ func (mw KMSAuditEventPublisher) CreateKey(ctx context.Context, input services.C
 
 func (mw KMSAuditEventPublisher) ImportKey(ctx context.Context, input services.ImportKeyInput) (output *models.Key, err error) {
 	defer func() {
+		id := ""
+		if output != nil {
+			id = output.ID
+		}
+		ctx := WithSubject(ctx, subjectOf(models.KMSKeySubject, id))
 		input.PrivateKey = nil // Remove private key from audit logs
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventImportKMSKey, input, err, output)
 	}()
@@ -64,6 +74,11 @@ func (mw KMSAuditEventPublisher) ImportKey(ctx context.Context, input services.I
 
 func (mw KMSAuditEventPublisher) UpdateKeyMetadata(ctx context.Context, input services.UpdateKeyMetadataInput) (output *models.Key, err error) {
 	defer func() {
+		id := input.ID
+		if output != nil {
+			id = output.ID
+		}
+		ctx := WithSubject(ctx, subjectOf(models.KMSKeySubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateKMSKeyMetadata, input, err, output)
 	}()
 
@@ -72,6 +87,11 @@ func (mw KMSAuditEventPublisher) UpdateKeyMetadata(ctx context.Context, input se
 
 func (mw KMSAuditEventPublisher) UpdateKeyAliases(ctx context.Context, input services.UpdateKeyAliasesInput) (output *models.Key, err error) {
 	defer func() {
+		id := input.ID
+		if output != nil {
+			id = output.ID
+		}
+		ctx := WithSubject(ctx, subjectOf(models.KMSKeySubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateKMSKeyAliases, input, err, output)
 	}()
 
@@ -80,6 +100,11 @@ func (mw KMSAuditEventPublisher) UpdateKeyAliases(ctx context.Context, input ser
 
 func (mw KMSAuditEventPublisher) UpdateKeyName(ctx context.Context, input services.UpdateKeyNameInput) (output *models.Key, err error) {
 	defer func() {
+		id := input.ID
+		if output != nil {
+			id = output.ID
+		}
+		ctx := WithSubject(ctx, subjectOf(models.KMSKeySubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateKMSKeyName, input, err, output)
 	}()
 
@@ -88,6 +113,11 @@ func (mw KMSAuditEventPublisher) UpdateKeyName(ctx context.Context, input servic
 
 func (mw KMSAuditEventPublisher) UpdateKeyTags(ctx context.Context, input services.UpdateKeyTagsInput) (output *models.Key, err error) {
 	defer func() {
+		id := input.ID
+		if output != nil {
+			id = output.ID
+		}
+		ctx := WithSubject(ctx, subjectOf(models.KMSKeySubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateKMSKeyTags, input, err, output)
 	}()
 
@@ -96,6 +126,7 @@ func (mw KMSAuditEventPublisher) UpdateKeyTags(ctx context.Context, input servic
 
 func (mw KMSAuditEventPublisher) DeleteKeyByID(ctx context.Context, input services.GetKeyInput) (err error) {
 	defer func() {
+		ctx := WithSubject(ctx, models.KMSKeySubject(input.Identifier))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDeleteKMSKey, input, err, nil)
 	}()
 
@@ -104,6 +135,7 @@ func (mw KMSAuditEventPublisher) DeleteKeyByID(ctx context.Context, input servic
 
 func (mw KMSAuditEventPublisher) SignMessage(ctx context.Context, input services.SignMessageInput) (output *models.MessageSignature, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, models.KMSKeySubject(input.Identifier))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventSignMessageKMSKey, input, err, output)
 	}()
 
@@ -112,6 +144,7 @@ func (mw KMSAuditEventPublisher) SignMessage(ctx context.Context, input services
 
 func (mw KMSAuditEventPublisher) VerifySignature(ctx context.Context, input services.VerifySignInput) (output *models.MessageValidation, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, models.KMSKeySubject(input.Identifier))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventVerifySignatureKMSKey, input, err, output)
 	}()
 

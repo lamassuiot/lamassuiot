@@ -45,8 +45,8 @@ func BuildCloudEvent(ctx context.Context, payload any) event.Event {
 		event.SetType(string(typedEventType))
 	}
 
-	eventSubject, ok := ctx.Value(core.LamassuContextKeyEventSubject).(string)
-	if ok {
+	// An empty subject means the resource is unknown: the event carries none.
+	if eventSubject, ok := ctx.Value(core.LamassuContextKeyEventSubject).(string); ok && eventSubject != "" {
 		event.SetSubject(eventSubject)
 	}
 

@@ -35,6 +35,7 @@ func (mw DmsAuditEventPublisher) GetDMSStats(ctx context.Context, input services
 
 func (mw DmsAuditEventPublisher) CreateDMS(ctx context.Context, input services.CreateDMSInput) (output *models.DMS, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, models.DMSSubject(input.ID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateDMSKey, input, err, output)
 	}()
 
@@ -43,6 +44,7 @@ func (mw DmsAuditEventPublisher) CreateDMS(ctx context.Context, input services.C
 
 func (mw DmsAuditEventPublisher) UpdateDMS(ctx context.Context, input services.UpdateDMSInput) (output *models.DMS, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, models.DMSSubject(input.ID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateDMSKey, input, err, output)
 	}()
 
@@ -64,6 +66,7 @@ func (mw DmsAuditEventPublisher) CACerts(ctx context.Context, aps string) ([]*x5
 func (mw DmsAuditEventPublisher) Enroll(ctx context.Context, csr *x509.CertificateRequest, aps string) (out *x509.Certificate, err error) {
 	ctx, authenticated := helpers.WithAuthenticatedPrincipalSlot(ctx)
 	defer func() {
+		ctx := WithSubject(ctx, models.DMSSubject(aps))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(withESTPrincipal(ctx, authenticated()), models.EventEnrollKey, map[string]any{
 			"csr": csr,
 			"aps": aps,
@@ -77,6 +80,7 @@ func (mw DmsAuditEventPublisher) Reenroll(ctx context.Context, csr *x509.Certifi
 	ctx, authenticated := helpers.WithAuthenticatedPrincipalSlot(ctx)
 	//TODO: check if this is correct
 	defer func() {
+		ctx := WithSubject(ctx, models.DMSSubject(aps))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(withESTPrincipal(ctx, authenticated()), models.EventReEnrollKey, map[string]any{
 			"csr": csr,
 			"aps": aps,
@@ -89,6 +93,7 @@ func (mw DmsAuditEventPublisher) Reenroll(ctx context.Context, csr *x509.Certifi
 func (mw DmsAuditEventPublisher) ServerKeyGen(ctx context.Context, csr *x509.CertificateRequest, aps string) (cert *x509.Certificate, key any, err error) {
 	ctx, authenticated := helpers.WithAuthenticatedPrincipalSlot(ctx)
 	defer func() {
+		ctx := WithSubject(ctx, models.DMSSubject(aps))
 		// The generated private key must never be included in the audit record.
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(withESTPrincipal(ctx, authenticated()), models.EventServerKeyGenKey, map[string]any{
 			"csr": csr,
@@ -100,6 +105,7 @@ func (mw DmsAuditEventPublisher) ServerKeyGen(ctx context.Context, csr *x509.Cer
 
 func (mw DmsAuditEventPublisher) BindIdentityToDevice(ctx context.Context, input services.BindIdentityToDeviceInput) (output *models.BindIdentityToDeviceOutput, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, models.DeviceSubject(input.DeviceID))
 		// Inside an EST operation, the binding is attributed to the principal
 		// that operation authenticated; otherwise Authz already set it.
 		auditCtx := ctx
@@ -114,6 +120,7 @@ func (mw DmsAuditEventPublisher) BindIdentityToDevice(ctx context.Context, input
 
 func (mw DmsAuditEventPublisher) UpdateDMSMetadata(ctx context.Context, input services.UpdateDMSMetadataInput) (output *models.DMS, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, models.DMSSubject(input.ID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateDMSMetadataKey, input, err, output)
 	}()
 
@@ -136,6 +143,7 @@ func withESTPrincipal(ctx context.Context, principals []string) context.Context 
 
 func (mw DmsAuditEventPublisher) DeleteDMS(ctx context.Context, input services.DeleteDMSInput) (err error) {
 	defer func() {
+		ctx := WithSubject(ctx, models.DMSSubject(input.ID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDeleteDMSKey, input, err, nil)
 	}()
 

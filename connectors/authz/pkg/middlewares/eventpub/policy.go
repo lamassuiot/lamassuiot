@@ -2,7 +2,6 @@ package eventpub
 
 import (
 	"context"
-	"fmt"
 
 	beventpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	authzmodels "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
@@ -30,7 +29,7 @@ func (p *policyEventPublisher) CreatePolicy(ctx context.Context, policy *authzmo
 	defer func() {
 		if err == nil {
 			// The service generates the ID when the request has none.
-			ctx = setEvent(ctx, authzmodels.EventCreatePolicyKey, fmt.Sprintf("policy/%s", policy.ID))
+			ctx = setEvent(ctx, authzmodels.EventCreatePolicyKey, authzmodels.PolicySubject(policy.ID))
 			p.pub.PublishCloudEvent(ctx, policy)
 		}
 	}()
@@ -38,7 +37,7 @@ func (p *policyEventPublisher) CreatePolicy(ctx context.Context, policy *authzmo
 }
 
 func (p *policyEventPublisher) UpdatePolicy(ctx context.Context, policy *authzmodels.Policy) (err error) {
-	ctx = setEvent(ctx, authzmodels.EventUpdatePolicyKey, fmt.Sprintf("policy/%s", policy.ID))
+	ctx = setEvent(ctx, authzmodels.EventUpdatePolicyKey, authzmodels.PolicySubject(policy.ID))
 	defer func() {
 		if err == nil {
 			p.pub.PublishCloudEvent(ctx, policy)
@@ -48,7 +47,7 @@ func (p *policyEventPublisher) UpdatePolicy(ctx context.Context, policy *authzmo
 }
 
 func (p *policyEventPublisher) DeletePolicy(ctx context.Context, policyID string) (err error) {
-	ctx = setEvent(ctx, authzmodels.EventDeletePolicyKey, fmt.Sprintf("policy/%s", policyID))
+	ctx = setEvent(ctx, authzmodels.EventDeletePolicyKey, authzmodels.PolicySubject(policyID))
 	defer func() {
 		if err == nil {
 			p.pub.PublishCloudEvent(ctx, map[string]string{"id": policyID})
