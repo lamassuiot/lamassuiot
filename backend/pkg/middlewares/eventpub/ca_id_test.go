@@ -2,6 +2,7 @@ package eventpub
 
 import (
 	"context"
+	"math/big"
 	"testing"
 
 	"github.com/lamassuiot/lamassuiot/v4/core"
@@ -45,4 +46,25 @@ func TestCACreationEventsUseGeneratedID(t *testing.T) {
 			publisher.AssertExpectations(t)
 		})
 	}
+}
+
+type importCertificateService struct{ services.CAService }
+
+func (importCertificateService) ImportCertificate(context.Context, services.ImportCertificateInput) (*models.Certificate, error) {
+	return &models.Certificate{SerialNumber: "0a0b"}, nil
+}
+
+// The certificate.import event names the certificate by its stored, hex-encoded
+// serial number, as every other certificate event and its audit record do.
+func TestImportCertificateEventUsesHexSerialNumber(t *testing.T) {
+	publisher := new(CloudEventPublisherMock)
+	publisher.On("PublishCloudEvent", mock.MatchedBy(func(ctx context.Context) bool {
+		return ctx.Value(core.LamassuContextKeyEventSubject) == "certificate/0a0b"
+	}), mock.Anything).Return()
+
+	cert := &models.X509Certificate{SerialNumber: big.NewInt(0x0a0b)}
+	_, err := NewCAEventBusPublisher(publisher)(importCertificateService{}).ImportCertificate(context.Background(), services.ImportCertificateInput{Certificate: cert})
+
+	require.NoError(t, err)
+	publisher.AssertExpectations(t)
 }

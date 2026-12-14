@@ -197,14 +197,11 @@ func (mw CAEventPublisher) CreateCertificate(ctx context.Context, input services
 
 func (mw CAEventPublisher) ImportCertificate(ctx context.Context, input services.ImportCertificateInput) (output *models.Certificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventImportCertificateKey)
-	serialNumber := ""
-	if input.Certificate != nil && input.Certificate.SerialNumber != nil {
-		serialNumber = input.Certificate.SerialNumber.String()
-	}
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CertificateSubject(serialNumber))
 
 	defer func() {
 		if err == nil {
+			// The stored serial number is hex-encoded, as in every other certificate event.
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CertificateSubject(output.SerialNumber))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
