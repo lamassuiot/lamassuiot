@@ -50,7 +50,7 @@ func (mw KMSEventPublisher) CreateKey(ctx context.Context, input services.Create
 
 	defer func() {
 		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(output.KeyID))
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(output.ID))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
@@ -64,7 +64,7 @@ func (mw KMSEventPublisher) ImportKey(ctx context.Context, input services.Import
 
 	defer func() {
 		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(output.KeyID))
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(output.ID))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
@@ -73,7 +73,6 @@ func (mw KMSEventPublisher) ImportKey(ctx context.Context, input services.Import
 
 func (mw KMSEventPublisher) UpdateKeyMetadata(ctx context.Context, input services.UpdateKeyMetadataInput) (output *models.Key, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateKMSKeyMetadata)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(input.ID))
 
 	prev, err := mw.GetKey(ctx, services.GetKeyInput{
 		Identifier: input.ID,
@@ -81,6 +80,8 @@ func (mw KMSEventPublisher) UpdateKeyMetadata(ctx context.Context, input service
 	if err != nil {
 		return nil, fmt.Errorf("mw error: could not get Key %s: %w", input.ID, err)
 	}
+	// input.ID may be an alias or the engine key name; name the key by its UUID.
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(prev.ID))
 
 	defer func() {
 		if err == nil {
@@ -95,7 +96,6 @@ func (mw KMSEventPublisher) UpdateKeyMetadata(ctx context.Context, input service
 
 func (mw KMSEventPublisher) UpdateKeyAliases(ctx context.Context, input services.UpdateKeyAliasesInput) (output *models.Key, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateKMSKeyAliases)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(input.ID))
 
 	prev, err := mw.GetKey(ctx, services.GetKeyInput{
 		Identifier: input.ID,
@@ -103,6 +103,8 @@ func (mw KMSEventPublisher) UpdateKeyAliases(ctx context.Context, input services
 	if err != nil {
 		return nil, fmt.Errorf("mw error: could not get Key %s: %w", input.ID, err)
 	}
+	// input.ID may be an alias or the engine key name; name the key by its UUID.
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(prev.ID))
 
 	defer func() {
 		if err == nil {
@@ -117,7 +119,6 @@ func (mw KMSEventPublisher) UpdateKeyAliases(ctx context.Context, input services
 
 func (mw KMSEventPublisher) UpdateKeyName(ctx context.Context, input services.UpdateKeyNameInput) (output *models.Key, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateKMSKeyName)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(input.ID))
 
 	prev, err := mw.GetKey(ctx, services.GetKeyInput{
 		Identifier: input.ID,
@@ -125,6 +126,8 @@ func (mw KMSEventPublisher) UpdateKeyName(ctx context.Context, input services.Up
 	if err != nil {
 		return nil, fmt.Errorf("mw error: could not get Key %s: %w", input.ID, err)
 	}
+	// input.ID may be an alias or the engine key name; name the key by its UUID.
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(prev.ID))
 
 	defer func() {
 		if err == nil {
@@ -139,7 +142,6 @@ func (mw KMSEventPublisher) UpdateKeyName(ctx context.Context, input services.Up
 
 func (mw KMSEventPublisher) UpdateKeyTags(ctx context.Context, input services.UpdateKeyTagsInput) (output *models.Key, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateKMSKeyTags)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(input.ID))
 
 	prev, err := mw.GetKey(ctx, services.GetKeyInput{
 		Identifier: input.ID,
@@ -147,6 +149,8 @@ func (mw KMSEventPublisher) UpdateKeyTags(ctx context.Context, input services.Up
 	if err != nil {
 		return nil, fmt.Errorf("mw error: could not get Key %s: %w", input.ID, err)
 	}
+	// input.ID may be an alias or the engine key name; name the key by its UUID.
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.KMSKeySubject(prev.ID))
 
 	defer func() {
 		if err == nil {
