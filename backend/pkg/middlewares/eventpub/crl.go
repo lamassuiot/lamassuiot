@@ -3,7 +3,6 @@ package eventpub
 import (
 	"context"
 	"crypto/x509"
-	"fmt"
 
 	beService "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/core"
@@ -39,7 +38,7 @@ func (mw *clrEventPublisher) GetCRLSettingsList(ctx context.Context, input servi
 
 func (mw *clrEventPublisher) UpdateCRLSettings(ctx context.Context, input services.UpdateCRLSettingsInput) (output *models.CRLSettings, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateCRLSettings)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crl/%s", input.CAID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CRLSubject(input.CAID))
 
 	defer func() {
 		if err == nil {
@@ -51,7 +50,7 @@ func (mw *clrEventPublisher) UpdateCRLSettings(ctx context.Context, input servic
 
 func (mw *clrEventPublisher) CalculateCRL(ctx context.Context, input services.CalculateCRLInput) (output *x509.RevocationList, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventCreateCRL)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crl/%s", input.CAID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CRLSubject(input.CAID))
 
 	defer func() {
 		if err == nil {
@@ -63,7 +62,7 @@ func (mw *clrEventPublisher) CalculateCRL(ctx context.Context, input services.Ca
 
 func (mw *clrEventPublisher) InitCRLSettings(ctx context.Context, caID string) (output *models.CRLSettings, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventInitCRLSettings)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crl/%s", caID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CRLSubject(caID))
 
 	defer func() {
 		// No settings (a CA without a key) means nothing to announce.
@@ -76,7 +75,7 @@ func (mw *clrEventPublisher) InitCRLSettings(ctx context.Context, caID string) (
 
 func (mw *clrEventPublisher) FinalizeCRLSettings(ctx context.Context, input services.FinalizeCRLSettingsInput) (output *models.CRLSettings, finalCRL *x509.RevocationList, err error) {
 	finalizeCtx := context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventFinalizeCRLSettings)
-	finalizeCtx = context.WithValue(finalizeCtx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crl/%s", input.CAID))
+	finalizeCtx = context.WithValue(finalizeCtx, core.LamassuContextKeyEventSubject, models.CRLSubject(input.CAID))
 
 	defer func() {
 		// The final CRL is a CRL publication like any other, announced as such before the settings change. It is the
@@ -84,7 +83,7 @@ func (mw *clrEventPublisher) FinalizeCRLSettings(ctx context.Context, input serv
 		// afterwards: it is published and the settings are FINAL, so a retry would issue and announce nothing.
 		if finalCRL != nil {
 			createCtx := context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventCreateCRL)
-			createCtx = context.WithValue(createCtx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crl/%s", input.CAID))
+			createCtx = context.WithValue(createCtx, core.LamassuContextKeyEventSubject, models.CRLSubject(input.CAID))
 			mw.eventMWPub.PublishCloudEvent(createCtx, finalCRL)
 		}
 		if err == nil {
@@ -96,7 +95,7 @@ func (mw *clrEventPublisher) FinalizeCRLSettings(ctx context.Context, input serv
 
 func (mw *clrEventPublisher) ArchiveCRLSettings(ctx context.Context, input services.ArchiveCRLSettingsInput) (output *models.CRLSettings, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventArchiveCRLSettings)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crl/%s", input.CAID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CRLSubject(input.CAID))
 
 	defer func() {
 		if err == nil {
@@ -108,7 +107,7 @@ func (mw *clrEventPublisher) ArchiveCRLSettings(ctx context.Context, input servi
 
 func (mw *clrEventPublisher) DeleteCRLSettings(ctx context.Context, input services.DeleteCRLSettingsInput) (err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventDeleteCRLSettings)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("crl/%s", input.CAID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CRLSubject(input.CAID))
 
 	defer func() {
 		if err == nil {

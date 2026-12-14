@@ -39,7 +39,7 @@ func (mw CAEventPublisher) CreateCA(ctx context.Context, input services.CreateCA
 
 	defer func() {
 		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("ca/%s", output.ID))
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CASubject(output.ID))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
@@ -51,7 +51,7 @@ func (mw CAEventPublisher) ImportCA(ctx context.Context, input services.ImportCA
 
 	defer func() {
 		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("ca/%s", output.ID))
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CASubject(output.ID))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
@@ -72,7 +72,7 @@ func (mw CAEventPublisher) GetCAsByCommonName(ctx context.Context, input service
 
 func (mw CAEventPublisher) UpdateCAStatus(ctx context.Context, input services.UpdateCAStatusInput) (output *models.CACertificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateCAStatusKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("ca/%s", input.CAID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CASubject(input.CAID))
 
 	prev, err := mw.GetCAByID(ctx, services.GetCAByIDInput{
 		CAID: input.CAID,
@@ -94,7 +94,7 @@ func (mw CAEventPublisher) UpdateCAStatus(ctx context.Context, input services.Up
 
 func (mw CAEventPublisher) UpdateCAProfile(ctx context.Context, input services.UpdateCAProfileInput) (output *models.CACertificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateCAProfileKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("ca/%s", input.CAID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CASubject(input.CAID))
 
 	prev, err := mw.GetCAByID(ctx, services.GetCAByIDInput{
 		CAID: input.CAID,
@@ -117,7 +117,7 @@ func (mw CAEventPublisher) UpdateCAProfile(ctx context.Context, input services.U
 
 func (mw CAEventPublisher) UpdateCAMetadata(ctx context.Context, input services.UpdateCAMetadataInput) (output *models.CACertificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateCAMetadataKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("ca/%s", input.CAID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CASubject(input.CAID))
 
 	prev, err := mw.GetCAByID(ctx, services.GetCAByIDInput{
 		CAID: input.CAID,
@@ -139,7 +139,7 @@ func (mw CAEventPublisher) UpdateCAMetadata(ctx context.Context, input services.
 
 func (mw CAEventPublisher) ReissueCA(ctx context.Context, input services.ReissueCAInput) (output *models.CACertificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventReissueCAKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("ca/%s", input.CAID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CASubject(input.CAID))
 
 	prev, err := mw.GetCAByID(ctx, services.GetCAByIDInput{
 		CAID: input.CAID,
@@ -161,7 +161,7 @@ func (mw CAEventPublisher) ReissueCA(ctx context.Context, input services.Reissue
 
 func (mw CAEventPublisher) DeleteCA(ctx context.Context, input services.DeleteCAInput) (err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventDeleteCAKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("ca/%s", input.CAID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CASubject(input.CAID))
 
 	defer func() {
 		if err == nil {
@@ -176,7 +176,7 @@ func (mw CAEventPublisher) SignCertificate(ctx context.Context, input services.S
 
 	defer func() {
 		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("certificate/%s", output.SerialNumber))
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CertificateSubject(output.SerialNumber))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
@@ -188,7 +188,7 @@ func (mw CAEventPublisher) CreateCertificate(ctx context.Context, input services
 
 	defer func() {
 		if err == nil {
-			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("certificate/%s", output.SerialNumber))
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CertificateSubject(output.SerialNumber))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
@@ -197,14 +197,11 @@ func (mw CAEventPublisher) CreateCertificate(ctx context.Context, input services
 
 func (mw CAEventPublisher) ImportCertificate(ctx context.Context, input services.ImportCertificateInput) (output *models.Certificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventImportCertificateKey)
-	serialNumber := ""
-	if input.Certificate != nil && input.Certificate.SerialNumber != nil {
-		serialNumber = input.Certificate.SerialNumber.String()
-	}
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("certificate/%s", serialNumber))
 
 	defer func() {
 		if err == nil {
+			// The stored serial number is hex-encoded, as in every other certificate event.
+			ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CertificateSubject(output.SerialNumber))
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
 	}()
@@ -233,7 +230,7 @@ func (mw CAEventPublisher) GetCertificatesByExpirationDate(ctx context.Context, 
 
 func (mw CAEventPublisher) UpdateCertificateStatus(ctx context.Context, input services.UpdateCertificateStatusInput) (output *models.Certificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateCertificateStatusKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("certificate/%s", input.SerialNumber))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CertificateSubject(input.SerialNumber))
 
 	prev, err := mw.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{
 		SerialNumber: input.SerialNumber,
@@ -263,7 +260,7 @@ func (mw CAEventPublisher) GetCertificatesByStatus(ctx context.Context, input se
 
 func (mw CAEventPublisher) UpdateCertificateMetadata(ctx context.Context, input services.UpdateCertificateMetadataInput) (output *models.Certificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateCertificateMetadataKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("certificate/%s", input.SerialNumber))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CertificateSubject(input.SerialNumber))
 
 	prev, err := mw.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{
 		SerialNumber: input.SerialNumber,
@@ -285,7 +282,7 @@ func (mw CAEventPublisher) UpdateCertificateMetadata(ctx context.Context, input 
 
 func (mw CAEventPublisher) DeleteCertificate(ctx context.Context, input services.DeleteCertificateInput) (err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventDeleteCertificateKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("certificate/%s", input.SerialNumber))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.CertificateSubject(input.SerialNumber))
 
 	defer func() {
 		if err == nil {
@@ -308,7 +305,7 @@ func (mw CAEventPublisher) CreateIssuanceProfile(ctx context.Context, input serv
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, "profile/unknown")
 
 	defer func() {
-		ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("profile/%s", output.ID))
+		ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.IssuanceProfileSubject(output.ID))
 		if err == nil {
 			mw.eventMWPub.PublishCloudEvent(ctx, output)
 		}
@@ -319,7 +316,7 @@ func (mw CAEventPublisher) CreateIssuanceProfile(ctx context.Context, input serv
 
 func (mw CAEventPublisher) UpdateIssuanceProfile(ctx context.Context, input services.UpdateIssuanceProfileInput) (output *models.IssuanceProfile, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateIssuanceProfileKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("profile/%s", input.Profile.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.IssuanceProfileSubject(input.Profile.ID))
 
 	prev, err := mw.GetIssuanceProfileByID(ctx, services.GetIssuanceProfileByIDInput{
 		ProfileID: input.Profile.ID,
@@ -342,7 +339,7 @@ func (mw CAEventPublisher) UpdateIssuanceProfile(ctx context.Context, input serv
 
 func (mw CAEventPublisher) DeleteIssuanceProfile(ctx context.Context, input services.DeleteIssuanceProfileInput) (err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventDeleteIssuanceProfileKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("profile/%s", input.ProfileID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.IssuanceProfileSubject(input.ProfileID))
 	defer func() {
 		if err == nil {
 			mw.eventMWPub.PublishCloudEvent(ctx, input)

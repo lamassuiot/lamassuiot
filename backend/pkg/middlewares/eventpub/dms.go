@@ -31,7 +31,7 @@ func (mw dmsEventPublisher) GetDMSStats(ctx context.Context, input services.GetD
 
 func (mw dmsEventPublisher) CreateDMS(ctx context.Context, input services.CreateDMSInput) (output *models.DMS, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventCreateDMSKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("dms/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DMSSubject(input.ID))
 
 	defer func() {
 		if err == nil {
@@ -43,7 +43,7 @@ func (mw dmsEventPublisher) CreateDMS(ctx context.Context, input services.Create
 
 func (mw dmsEventPublisher) UpdateDMS(ctx context.Context, input services.UpdateDMSInput) (output *models.DMS, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateDMSKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("dms/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DMSSubject(input.ID))
 
 	prev, err := mw.GetDMSByID(ctx, services.GetDMSByIDInput{
 		ID: input.ID,
@@ -64,7 +64,7 @@ func (mw dmsEventPublisher) UpdateDMS(ctx context.Context, input services.Update
 
 func (mw dmsEventPublisher) UpdateDMSMetadata(ctx context.Context, input services.UpdateDMSMetadataInput) (output *models.DMS, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateDMSMetadataKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("dms/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DMSSubject(input.ID))
 
 	prev, err := mw.GetDMSByID(ctx, services.GetDMSByIDInput{
 		ID: input.ID,
@@ -86,7 +86,7 @@ func (mw dmsEventPublisher) UpdateDMSMetadata(ctx context.Context, input service
 
 func (mw dmsEventPublisher) DeleteDMS(ctx context.Context, input services.DeleteDMSInput) (err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventDeleteDMSKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("dms/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DMSSubject(input.ID))
 
 	defer func() {
 		if err == nil {
@@ -110,7 +110,7 @@ func (mw dmsEventPublisher) CACerts(ctx context.Context, aps string) ([]*x509.Ce
 
 func (mw dmsEventPublisher) Enroll(ctx context.Context, csr *x509.CertificateRequest, aps string) (out *x509.Certificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventEnrollKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("dms/%s", aps))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DMSSubject(aps))
 
 	defer func() {
 		if err == nil {
@@ -125,7 +125,7 @@ func (mw dmsEventPublisher) Enroll(ctx context.Context, csr *x509.CertificateReq
 
 func (mw dmsEventPublisher) Reenroll(ctx context.Context, csr *x509.CertificateRequest, aps string) (out *x509.Certificate, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventReEnrollKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("dms/%s", aps))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DMSSubject(aps))
 
 	defer func() {
 		if err == nil {
@@ -144,7 +144,7 @@ func (mw dmsEventPublisher) ServerKeyGen(ctx context.Context, csr *x509.Certific
 
 func (mw dmsEventPublisher) BindIdentityToDevice(ctx context.Context, input services.BindIdentityToDeviceInput) (output *models.BindIdentityToDeviceOutput, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventBindDeviceIdentityKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device/%s", input.DeviceID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceSubject(input.DeviceID))
 
 	defer func() {
 		if err == nil {

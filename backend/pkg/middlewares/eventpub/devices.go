@@ -30,7 +30,7 @@ func (mw *deviceEventPublisher) GetDevicesStats(ctx context.Context, input servi
 
 func (mw *deviceEventPublisher) CreateDevice(ctx context.Context, input services.CreateDeviceInput) (output *models.Device, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventCreateDeviceKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceSubject(input.ID))
 
 	defer func() {
 		if err == nil {
@@ -50,7 +50,7 @@ func (mw *deviceEventPublisher) GetDeviceEvents(ctx context.Context, input servi
 
 func (mw *deviceEventPublisher) CreateDeviceEvent(ctx context.Context, input services.CreateDeviceEventInput) (*models.DeviceEvent, error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventCreateDeviceEventKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device/%s/event", input.DeviceID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceEventSubject(input.DeviceID))
 
 	output, err := mw.next.CreateDeviceEvent(ctx, input)
 	if err == nil {
@@ -69,7 +69,7 @@ func (mw *deviceEventPublisher) GetDeviceByDMS(ctx context.Context, input servic
 
 func (mw *deviceEventPublisher) UpdateDeviceStatus(ctx context.Context, input services.UpdateDeviceStatusInput) (output *models.Device, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateDeviceStatusKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceSubject(input.ID))
 
 	prev, err := mw.GetDeviceByID(ctx, services.GetDeviceByIDInput{
 		ID: input.ID,
@@ -91,7 +91,7 @@ func (mw *deviceEventPublisher) UpdateDeviceStatus(ctx context.Context, input se
 
 func (mw *deviceEventPublisher) UpdateDeviceIdentitySlot(ctx context.Context, input services.UpdateDeviceIdentitySlotInput) (output *models.Device, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateDeviceIDSlotKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceSubject(input.ID))
 
 	prev, err := mw.GetDeviceByID(ctx, services.GetDeviceByIDInput{
 		ID: input.ID,
@@ -112,7 +112,7 @@ func (mw *deviceEventPublisher) UpdateDeviceIdentitySlot(ctx context.Context, in
 
 func (mw *deviceEventPublisher) UpdateDeviceMetadata(ctx context.Context, input services.UpdateDeviceMetadataInput) (output *models.Device, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateDeviceMetadataKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceSubject(input.ID))
 
 	prev, err := mw.GetDeviceByID(ctx, services.GetDeviceByIDInput{
 		ID: input.ID,
@@ -134,7 +134,7 @@ func (mw *deviceEventPublisher) UpdateDeviceMetadata(ctx context.Context, input 
 
 func (mw *deviceEventPublisher) DeleteDevice(ctx context.Context, input services.DeleteDeviceInput) (err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventDeleteDeviceKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceSubject(input.ID))
 
 	defer func() {
 		if err == nil {
@@ -150,7 +150,7 @@ func (mw *deviceEventPublisher) DeleteDevice(ctx context.Context, input services
 
 func (mw *deviceEventPublisher) CreateDeviceGroup(ctx context.Context, input services.CreateDeviceGroupInput) (output *models.DeviceGroup, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventCreateDeviceGroupKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device-group/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceGroupSubject(input.ID))
 
 	defer func() {
 		if err == nil {
@@ -162,7 +162,7 @@ func (mw *deviceEventPublisher) CreateDeviceGroup(ctx context.Context, input ser
 
 func (mw *deviceEventPublisher) UpdateDeviceGroup(ctx context.Context, input services.UpdateDeviceGroupInput) (output *models.DeviceGroup, err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventUpdateDeviceGroupKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device-group/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceGroupSubject(input.ID))
 
 	prev, err := mw.GetDeviceGroupByID(ctx, services.GetDeviceGroupByIDInput{
 		ID: input.ID,
@@ -184,7 +184,7 @@ func (mw *deviceEventPublisher) UpdateDeviceGroup(ctx context.Context, input ser
 
 func (mw *deviceEventPublisher) DeleteDeviceGroup(ctx context.Context, input services.DeleteDeviceGroupInput) (err error) {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, models.EventDeleteDeviceGroupKey)
-	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, fmt.Sprintf("device-group/%s", input.ID))
+	ctx = context.WithValue(ctx, core.LamassuContextKeyEventSubject, models.DeviceGroupSubject(input.ID))
 
 	defer func() {
 		if err == nil {

@@ -3,6 +3,7 @@ package auditpub
 import (
 	"context"
 
+	bhelpers "github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
@@ -39,6 +40,11 @@ func (mw CAAuditEventPublisher) GetStatsByCAID(ctx context.Context, input servic
 
 func (mw CAAuditEventPublisher) CreateCA(ctx context.Context, input services.CreateCAInput) (output *models.CACertificate, err error) {
 	defer func() {
+		id := ""
+		if output != nil {
+			id = output.ID
+		}
+		ctx := WithSubject(ctx, SubjectOf(models.CASubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateCAKey, input, err, output)
 	}()
 
@@ -47,6 +53,11 @@ func (mw CAAuditEventPublisher) CreateCA(ctx context.Context, input services.Cre
 
 func (mw CAAuditEventPublisher) ImportCA(ctx context.Context, input services.ImportCAInput) (output *models.CACertificate, err error) {
 	defer func() {
+		id := ""
+		if output != nil {
+			id = output.ID
+		}
+		ctx := WithSubject(ctx, SubjectOf(models.CASubject, id))
 		input.Key = nil // Remove private key from audit logs
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventImportCAKey, input, err, output)
 	}()
@@ -68,6 +79,7 @@ func (mw CAAuditEventPublisher) GetCAsByCommonName(ctx context.Context, input se
 
 func (mw CAAuditEventPublisher) UpdateCAStatus(ctx context.Context, input services.UpdateCAStatusInput) (output *models.CACertificate, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CASubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateCAStatusKey, input, err, output)
 	}()
 
@@ -76,6 +88,7 @@ func (mw CAAuditEventPublisher) UpdateCAStatus(ctx context.Context, input servic
 
 func (mw CAAuditEventPublisher) UpdateCAProfile(ctx context.Context, input services.UpdateCAProfileInput) (output *models.CACertificate, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CASubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateCAProfileKey, input, err, output)
 	}()
 
@@ -84,6 +97,7 @@ func (mw CAAuditEventPublisher) UpdateCAProfile(ctx context.Context, input servi
 
 func (mw CAAuditEventPublisher) UpdateCAMetadata(ctx context.Context, input services.UpdateCAMetadataInput) (output *models.CACertificate, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CASubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateCAMetadataKey, input, err, output)
 	}()
 
@@ -92,6 +106,7 @@ func (mw CAAuditEventPublisher) UpdateCAMetadata(ctx context.Context, input serv
 
 func (mw CAAuditEventPublisher) ReissueCA(ctx context.Context, input services.ReissueCAInput) (output *models.CACertificate, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CASubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventReissueCAKey, input, err, output)
 	}()
 
@@ -100,6 +115,7 @@ func (mw CAAuditEventPublisher) ReissueCA(ctx context.Context, input services.Re
 
 func (mw CAAuditEventPublisher) DeleteCA(ctx context.Context, input services.DeleteCAInput) (err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CASubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDeleteCAKey, input, err, map[string]any{})
 	}()
 
@@ -108,6 +124,11 @@ func (mw CAAuditEventPublisher) DeleteCA(ctx context.Context, input services.Del
 
 func (mw CAAuditEventPublisher) SignCertificate(ctx context.Context, input services.SignCertificateInput) (output *models.Certificate, err error) {
 	defer func() {
+		id := ""
+		if output != nil {
+			id = output.SerialNumber
+		}
+		ctx := WithSubject(ctx, SubjectOf(models.CertificateSubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventSignCertificateKey, input, err, output)
 	}()
 	return mw.next.SignCertificate(ctx, input)
@@ -115,6 +136,11 @@ func (mw CAAuditEventPublisher) SignCertificate(ctx context.Context, input servi
 
 func (mw CAAuditEventPublisher) CreateCertificate(ctx context.Context, input services.CreateCertificateInput) (output *models.Certificate, err error) {
 	defer func() {
+		id := ""
+		if output != nil {
+			id = output.SerialNumber
+		}
+		ctx := WithSubject(ctx, SubjectOf(models.CertificateSubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateCertificateKey, input, err, output)
 	}()
 	return mw.next.CreateCertificate(ctx, input)
@@ -122,6 +148,14 @@ func (mw CAAuditEventPublisher) CreateCertificate(ctx context.Context, input ser
 
 func (mw CAAuditEventPublisher) ImportCertificate(ctx context.Context, input services.ImportCertificateInput) (output *models.Certificate, err error) {
 	defer func() {
+		id := ""
+		if input.Certificate != nil && input.Certificate.SerialNumber != nil {
+			id = bhelpers.SerialNumberToHexString(input.Certificate.SerialNumber)
+		}
+		if output != nil {
+			id = output.SerialNumber
+		}
+		ctx := WithSubject(ctx, SubjectOf(models.CertificateSubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventImportCACertificateKey, input, err, output)
 	}()
 
@@ -150,6 +184,7 @@ func (mw CAAuditEventPublisher) GetCertificatesByExpirationDate(ctx context.Cont
 
 func (mw CAAuditEventPublisher) UpdateCertificateStatus(ctx context.Context, input services.UpdateCertificateStatusInput) (output *models.Certificate, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CertificateSubject, input.SerialNumber))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateCertificateStatusKey, input, err, output)
 	}()
 
@@ -166,6 +201,7 @@ func (mw CAAuditEventPublisher) GetCertificatesByStatus(ctx context.Context, inp
 
 func (mw CAAuditEventPublisher) UpdateCertificateMetadata(ctx context.Context, input services.UpdateCertificateMetadataInput) (output *models.Certificate, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CertificateSubject, input.SerialNumber))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateCertificateMetadataKey, input, err, output)
 	}()
 
@@ -174,6 +210,7 @@ func (mw CAAuditEventPublisher) UpdateCertificateMetadata(ctx context.Context, i
 
 func (mw CAAuditEventPublisher) DeleteCertificate(ctx context.Context, input services.DeleteCertificateInput) (err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CertificateSubject, input.SerialNumber))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDeleteCertificateKey, input, err, nil)
 	}()
 
@@ -190,6 +227,11 @@ func (mw CAAuditEventPublisher) GetIssuanceProfileByID(ctx context.Context, inpu
 
 func (mw CAAuditEventPublisher) CreateIssuanceProfile(ctx context.Context, input services.CreateIssuanceProfileInput) (output *models.IssuanceProfile, err error) {
 	defer func() {
+		id := input.Profile.ID
+		if output != nil {
+			id = output.ID
+		}
+		ctx := WithSubject(ctx, SubjectOf(models.IssuanceProfileSubject, id))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateIssuanceProfileKey, input, err, output)
 	}()
 
@@ -198,6 +240,7 @@ func (mw CAAuditEventPublisher) CreateIssuanceProfile(ctx context.Context, input
 
 func (mw CAAuditEventPublisher) UpdateIssuanceProfile(ctx context.Context, input services.UpdateIssuanceProfileInput) (output *models.IssuanceProfile, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.IssuanceProfileSubject, input.Profile.ID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateIssuanceProfileKey, input, err, output)
 	}()
 
@@ -206,6 +249,7 @@ func (mw CAAuditEventPublisher) UpdateIssuanceProfile(ctx context.Context, input
 
 func (mw CAAuditEventPublisher) DeleteIssuanceProfile(ctx context.Context, input services.DeleteIssuanceProfileInput) (err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.IssuanceProfileSubject, input.ProfileID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDeleteIssuanceProfileKey, input, err, nil)
 	}()
 

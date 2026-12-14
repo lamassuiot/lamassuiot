@@ -2,7 +2,6 @@ package eventpub
 
 import (
 	"context"
-	"fmt"
 
 	beventpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	authzmodels "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
@@ -35,9 +34,9 @@ func setEvent(ctx context.Context, eventType coremodels.EventType, subject strin
 }
 
 func (p *principalEventPublisher) CreatePrincipal(ctx context.Context, principal *authzmodels.Principal) (err error) {
-	ctx = setEvent(ctx, authzmodels.EventCreatePrincipalKey, fmt.Sprintf("principal/%s", principal.ID))
 	defer func() {
 		if err == nil {
+			ctx = setEvent(ctx, authzmodels.EventCreatePrincipalKey, authzmodels.PrincipalSubject(principal.ID))
 			p.pub.PublishCloudEvent(ctx, principal)
 		}
 	}()
@@ -45,7 +44,7 @@ func (p *principalEventPublisher) CreatePrincipal(ctx context.Context, principal
 }
 
 func (p *principalEventPublisher) UpdatePrincipal(ctx context.Context, principal *authzmodels.Principal) (err error) {
-	ctx = setEvent(ctx, authzmodels.EventUpdatePrincipalKey, fmt.Sprintf("principal/%s", principal.ID))
+	ctx = setEvent(ctx, authzmodels.EventUpdatePrincipalKey, authzmodels.PrincipalSubject(principal.ID))
 	defer func() {
 		if err == nil {
 			p.pub.PublishCloudEvent(ctx, principal)
@@ -55,7 +54,7 @@ func (p *principalEventPublisher) UpdatePrincipal(ctx context.Context, principal
 }
 
 func (p *principalEventPublisher) DeletePrincipal(ctx context.Context, id string) (err error) {
-	ctx = setEvent(ctx, authzmodels.EventDeletePrincipalKey, fmt.Sprintf("principal/%s", id))
+	ctx = setEvent(ctx, authzmodels.EventDeletePrincipalKey, authzmodels.PrincipalSubject(id))
 	defer func() {
 		if err == nil {
 			p.pub.PublishCloudEvent(ctx, map[string]string{"id": id})
@@ -65,7 +64,7 @@ func (p *principalEventPublisher) DeletePrincipal(ctx context.Context, id string
 }
 
 func (p *principalEventPublisher) GrantPolicy(ctx context.Context, principalID, policyID, grantedBy string) (err error) {
-	ctx = setEvent(ctx, authzmodels.EventGrantPolicyKey, fmt.Sprintf("principal/%s/policy/%s", principalID, policyID))
+	ctx = setEvent(ctx, authzmodels.EventGrantPolicyKey, authzmodels.PrincipalPolicySubject(principalID, policyID))
 	defer func() {
 		if err == nil {
 			p.pub.PublishCloudEvent(ctx, map[string]string{"principal_id": principalID, "policy_id": policyID, "granted_by": grantedBy})
@@ -75,7 +74,7 @@ func (p *principalEventPublisher) GrantPolicy(ctx context.Context, principalID, 
 }
 
 func (p *principalEventPublisher) RevokePolicy(ctx context.Context, principalID, policyID string) (err error) {
-	ctx = setEvent(ctx, authzmodels.EventRevokePolicyKey, fmt.Sprintf("principal/%s/policy/%s", principalID, policyID))
+	ctx = setEvent(ctx, authzmodels.EventRevokePolicyKey, authzmodels.PrincipalPolicySubject(principalID, policyID))
 	defer func() {
 		if err == nil {
 			p.pub.PublishCloudEvent(ctx, map[string]string{"principal_id": principalID, "policy_id": policyID})

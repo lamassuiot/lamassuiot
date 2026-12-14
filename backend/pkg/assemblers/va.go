@@ -8,6 +8,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	fssBuilder "github.com/lamassuiot/lamassuiot/v4/backend/pkg/fs-storage/builder"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/jobs"
+	auditpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	otel "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/otel"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
@@ -27,7 +28,7 @@ import (
 var serviceID = "va"
 
 func AssembleVAServiceWithHTTPServer(conf config.VAconfig, caService services.CAService, kmsService services.KMSService, serviceInfo models.APIServiceInfo) (*services.CRLService, *services.OCSPService, int, error) {
-	crl, ocsp, err := AssembleVAService(conf, caService, kmsService)
+	crl, ocsp, err := AssembleVAService(conf, caService, kmsService, serviceInfo)
 	if err != nil {
 		return nil, nil, -1, fmt.Errorf("could not assemble VA Service. Exiting: %s", err)
 	}
@@ -51,8 +52,8 @@ func AssembleVAServiceWithHTTPServer(conf config.VAconfig, caService services.CA
 	return crl, ocsp, port, nil
 }
 
-func AssembleVAService(conf config.VAconfig, caService services.CAService, kmsService services.KMSService) (*services.CRLService, *services.OCSPService, error) {
-	sdk.InitOtelSDK(context.Background(), "VA Service", conf.OtelConfig)
+func AssembleVAService(conf config.VAconfig, caService services.CAService, kmsService services.KMSService, serviceInfo models.APIServiceInfo) (*services.CRLService, *services.OCSPService, error) {
+	sdk.InitOtelSDK(context.Background(), "VA Service", conf.OtelConfig, serviceInfo)
 
 	lSvc := helpers.SetupLogger(conf.Logs.Level, "VA", "Service")
 	lStorage := helpers.SetupLogger(conf.Storage.LogLevel, "VA", "Storage")
@@ -92,19 +93,18 @@ func AssembleVAService(conf config.VAconfig, caService services.CAService, kmsSe
 
 	crlSvc := crl.(*beService.CRLServiceBackend)
 
-	// Add OTel Middleware
-	crl = otel.NewCRLOTelTracer()(crl)
-	crlSvc.SetService(crl)
-
 	if conf.PublisherEventBus.Enabled {
 		crl, err = createPublisherEventBus(conf, crl)
 		if err != nil {
 			return nil, nil, err
 		}
-
-		//this utilizes the middlewares from within the CRL service (if svc.service.func is used instead of regular svc.func)
-		crlSvc.SetService(crl)
 	}
+
+	// The tracer goes outermost, so its span encloses the audit middleware too:
+	// jobs call the service with no span of their own.
+	crl = otel.NewCRLOTelTracer()(crl)
+	//this utilizes the middlewares from within the CRL service (if svc.service.func is used instead of regular svc.func)
+	crlSvc.SetService(crl)
 
 	if conf.SubscriberEventBus.Enabled {
 		err := createSubscriberEventBus(conf, crl)
@@ -137,6 +137,11 @@ func createPublisherEventBus(conf config.VAconfig, crl services.CRLService) (ser
 		ServiceID: serviceID,
 		Logger:    lMessaging,
 	})(crl)
+	crl = auditpub.NewCRLAuditEventPublisher(*auditpub.NewAuditPublisher(&eventpub.CloudEventPublisher{
+		Publisher: pub,
+		ServiceID: serviceID,
+		Logger:    lMessaging,
+	}))(crl)
 
 	return crl, nil
 }

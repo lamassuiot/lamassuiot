@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"go.opentelemetry.io/contrib/instrumentation/host"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -34,14 +35,16 @@ var (
 	otelInitErr      error
 )
 
-func InitOtelSDK(ctx context.Context, svcName string, config config.OTELConfig) (func(context.Context) error, error) {
+// InitOtelSDK sets up the telemetry of the process once: later calls do nothing. info identifies the build of the
+// service in the telemetry resource; its unknown fields are left out.
+func InitOtelSDK(ctx context.Context, svcName string, config config.OTELConfig, info models.APIServiceInfo) (func(context.Context) error, error) {
 	otelInitOnce.Do(func() {
-		otelShutdownFunc, otelInitErr = initOtelSDKInternal(ctx, svcName, config)
+		otelShutdownFunc, otelInitErr = initOtelSDKInternal(ctx, svcName, config, info)
 	})
 	return otelShutdownFunc, otelInitErr
 }
 
-func initOtelSDKInternal(ctx context.Context, svcName string, config config.OTELConfig) (func(context.Context) error, error) {
+func initOtelSDKInternal(ctx context.Context, svcName string, config config.OTELConfig, info models.APIServiceInfo) (func(context.Context) error, error) {
 	var shutdownFuncs []func(context.Context) error
 	var err error
 
@@ -61,13 +64,7 @@ func initOtelSDKInternal(ctx context.Context, svcName string, config config.OTEL
 		err = errors.Join(inErr, shutdown(ctx))
 	}
 
-	resources, err := resource.New(
-		context.Background(),
-		resource.WithAttributes(
-			attribute.String("service.name", svcName),
-			attribute.String("library.language", "go"),
-		),
-	)
+	resources, err := serviceResource(svcName, info)
 	if err != nil {
 		handleErr(err)
 		log.Printf("Could not set resources: %s", err)
@@ -103,6 +100,25 @@ func initOtelSDKInternal(ctx context.Context, svcName string, config config.OTEL
 	))
 
 	return shutdown, err
+}
+
+// serviceResource describes the service that emits the telemetry: its name and the build that produced it. Build
+// details that are unknown, empty or "-" as in development builds, are left out.
+func serviceResource(svcName string, info models.APIServiceInfo) (*resource.Resource, error) {
+	attrs := []attribute.KeyValue{
+		attribute.String("service.name", svcName),
+		attribute.String("library.language", "go"),
+	}
+	for key, value := range map[string]string{
+		"service.version":      info.Version,
+		"lamassu.build.commit": info.BuildSHA,
+		"lamassu.build.time":   info.BuildTime,
+	} {
+		if value != "" && value != "-" {
+			attrs = append(attrs, attribute.String(key, value))
+		}
+	}
+	return resource.New(context.Background(), resource.WithAttributes(attrs...))
 }
 
 func setupTracerProvider(ctx context.Context, config config.OTELTracesConfig, resources *resource.Resource) error {

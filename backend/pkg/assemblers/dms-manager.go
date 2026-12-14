@@ -6,6 +6,7 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
+	auditpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
@@ -21,7 +22,7 @@ import (
 )
 
 func AssembleDMSManagerServiceWithHTTPServer(conf config.DMSconfig, caService services.CAService, deviceService services.DeviceManagerService, serviceInfo models.APIServiceInfo) (*services.DMSManagerService, int, error) {
-	service, err := AssembleDMSManagerService(conf, caService, deviceService)
+	service, err := AssembleDMSManagerService(conf, caService, deviceService, serviceInfo)
 	if err != nil {
 		return nil, -1, fmt.Errorf("could not assemble DMS Manager Service. Exiting: %s", err)
 	}
@@ -45,8 +46,8 @@ func AssembleDMSManagerServiceWithHTTPServer(conf config.DMSconfig, caService se
 	return service, port, nil
 }
 
-func AssembleDMSManagerService(conf config.DMSconfig, caService services.CAService, deviceService services.DeviceManagerService) (*services.DMSManagerService, error) {
-	sdk.InitOtelSDK(context.Background(), "DMS Manager Service", conf.OtelConfig)
+func AssembleDMSManagerService(conf config.DMSconfig, caService services.CAService, deviceService services.DeviceManagerService, serviceInfo models.APIServiceInfo) (*services.DMSManagerService, error) {
+	sdk.InitOtelSDK(context.Background(), "DMS Manager Service", conf.OtelConfig, serviceInfo)
 
 	lSvc := chelpers.SetupLogger(conf.Logs.Level, "DMS Manager", "Service")
 	lMessaging := chelpers.SetupLogger(conf.PublisherEventBus.LogLevel, "DMS Manager", "Event Bus")
@@ -95,6 +96,11 @@ func AssembleDMSManagerService(conf config.DMSconfig, caService services.CAServi
 			ServiceID: "dms-manager",
 			Logger:    lMessaging,
 		})(svc)
+		svc = auditpub.NewDmsAuditEventPublisher(*auditpub.NewAuditPublisher(&eventpub.CloudEventPublisher{
+			Publisher: pub,
+			ServiceID: "dms-manager",
+			Logger:    lMessaging,
+		}))(svc)
 
 		//this utilizes the middlewares from within the DMS service (if svc.service.func is used instead of regular svc.func)
 		dmsSvc.SetService(svc)
