@@ -165,7 +165,9 @@ func updateCertMetaHandler(ctx context.Context, event *event.Event, svc services
 	}
 
 	newStatus := slotStatusFromDeltas(certUpdate.Updated, lMessaging)
-	if dev.IdentitySlot.Status == newStatus {
+	deviceStatusMatches := (newStatus == models.SlotAboutToExpire && dev.Status == models.DeviceAboutToExpire) ||
+		(newStatus == models.SlotRenewalWindow && dev.Status == models.DeviceRenewalWindow)
+	if dev.IdentitySlot.Status == newStatus && deviceStatusMatches {
 		return nil
 	}
 

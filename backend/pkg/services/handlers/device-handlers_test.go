@@ -369,9 +369,29 @@ func TestBothDeltasTriggeringAtOnceLeaveTheDeviceExpiringSoon(t *testing.T) {
 // device back to the renewal window: the slot keeps its status.
 func TestPreventiveDeltaDoesNotDowngradeAnExpiringDevice(t *testing.T) {
 	svc := activeDeviceMock(models.SlotAboutToExpire)
+	device, err := svc.GetDeviceByID(context.Background(), services.GetDeviceByIDInput{ID: "dev-1"})
+	require.NoError(t, err)
+	device.Status = models.DeviceAboutToExpire
 	require.NoError(t, updateCertMetaHandler(context.Background(), deltasEvent(t, false, true, true, true), svc, discardLogger()))
 
 	require.Empty(t, slotWrites(svc))
+}
+
+func TestRetriedDeltaRepairsDeviceStatusAfterSlotWasSaved(t *testing.T) {
+	device := &models.Device{ID: "dev-1", Status: models.DeviceRenewalWindow, IdentitySlot: &models.Slot[string]{
+		Status: models.SlotAboutToExpire, Secrets: map[int]string{0: "sn-1"},
+	}}
+	svc := &svcmock.MockDeviceManagerService{}
+	svc.On("GetDeviceByID", mock.Anything, services.GetDeviceByIDInput{ID: "dev-1"}).Return(device, nil)
+	svc.On("UpdateDeviceIdentitySlot", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		input := args.Get(1).(services.UpdateDeviceIdentitySlotInput)
+		if input.Slot.Status == models.SlotAboutToExpire {
+			device.Status = models.DeviceAboutToExpire
+		}
+	}).Return(device, nil)
+
+	require.NoError(t, updateCertMetaHandler(context.Background(), deltasEvent(t, true, false, true, true), svc, discardLogger()))
+	require.Equal(t, models.DeviceAboutToExpire, device.Status)
 }
 
 // A device whose certificate is attached but whose identity slot was never written (the bind failed after patching the
