@@ -48,7 +48,22 @@ func (mw *CRLAuditEventPublisher) UpdateCRLSettings(ctx context.Context, input s
 
 func (mw *CRLAuditEventPublisher) CalculateCRL(ctx context.Context, input services.CalculateCRLInput) (output *x509.RevocationList, err error) {
 	defer func() {
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateCRL, input, err, output)
+		crl := output
+		if crl == nil {
+			return
+		}
+
+		summary := map[string]any{
+			"entries":     len(crl.RevokedCertificateEntries),
+			"this_update": crl.ThisUpdate,
+			"next_update": crl.NextUpdate,
+		}
+		// The CRL number may be up to 20 octets long, so it is kept as a string.
+		if crl.Number != nil {
+			summary["crl_number"] = crl.Number.String()
+		}
+
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateCRL, input, err, summary)
 	}()
 
 	return mw.next.CalculateCRL(ctx, input)

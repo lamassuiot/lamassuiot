@@ -3,16 +3,47 @@ package auditpub
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
+	"math/big"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	svcmock "github.com/lamassuiot/lamassuiot/v4/core/pkg/services/mock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
+
+// A CRL may list thousands of revoked certificates, which are already in the
+// CRL the VA publishes: the audit record identifies the CRL it issued without
+// carrying its entries, so it stays within the size an event bus accepts.
+func TestCalculateCRLAuditRecordsASummaryOfTheCRL(t *testing.T) {
+	thisUpdate := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	crl := &x509.RevocationList{
+		Raw:        []byte("raw-crl-bytes"),
+		Number:     big.NewInt(42),
+		ThisUpdate: thisUpdate,
+		NextUpdate: thisUpdate.Add(24 * time.Hour),
+	}
+	for i := range 3 {
+		crl.RevokedCertificateEntries = append(crl.RevokedCertificateEntries, x509.RevocationListEntry{SerialNumber: big.NewInt(int64(1000 + i))})
+	}
+	c := &captureAudit{}
+	next := new(svcmock.MockVAService)
+	next.On("CalculateCRL", mock.Anything, mock.Anything).Return(crl, nil)
+	svc := NewCRLAuditEventPublisher(*NewAuditPublisher(c))(next)
+
+	_, err := svc.CalculateCRL(context.Background(), services.CalculateCRLInput{CAID: "ca-1"})
+
+	require.NoError(t, err)
+	encoded, err := json.Marshal(c.body.Output)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"crl_number":"42","entries":3,"this_update":"2026-12-14T10:00:00Z","next_update":"2026-12-15T10:00:00Z"}`, string(encoded))
+}
 
 func crlAuditEventChecker(event models.EventType, expectations []func(*svcmock.MockVAService), operation func(services.CRLService), assertions func(*CloudEventPublisherMock, *svcmock.MockVAService)) {
 	mockCRLService := new(svcmock.MockVAService)
