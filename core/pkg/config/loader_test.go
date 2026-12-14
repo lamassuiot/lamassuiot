@@ -770,6 +770,11 @@ func TestLoadConfigRejectsInvalidAWSStaticEngineCredentialOverrides(t *testing.T
 		{"empty token", "LAMASSU_AWS_SESSION_TOKEN_AWS_ONE", "", "", "is set but empty"},
 		{"numeric YAML token", "", "", `      session_token: 12345
 `, "session_token must be a string"},
+		{"map YAML engine ID", "", "", `
+    - id: {x: y}
+      type: aws_kms
+      auth_method: static
+`, "crypto engine at index 1: id must decode to a string"},
 		{"normalized collision", "LAMASSU_AWS_SESSION_TOKEN_AWS_ONE", "env-secret", `
     - id: aws.one
       type: aws_secrets_manager
