@@ -27,9 +27,10 @@ func NewPolicyEventPublisher(pub beventpub.ICloudEventPublisher) func(service.Po
 }
 
 func (p *policyEventPublisher) CreatePolicy(ctx context.Context, policy *authzmodels.Policy) (err error) {
-	ctx = setEvent(ctx, authzmodels.EventCreatePolicyKey, fmt.Sprintf("policy/%s", policy.ID))
 	defer func() {
 		if err == nil {
+			// The service generates the ID when the request has none.
+			ctx = setEvent(ctx, authzmodels.EventCreatePolicyKey, fmt.Sprintf("policy/%s", policy.ID))
 			p.pub.PublishCloudEvent(ctx, policy)
 		}
 	}()
