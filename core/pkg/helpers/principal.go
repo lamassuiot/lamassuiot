@@ -16,6 +16,15 @@ func WithAuthenticatedPrincipalSlot(ctx context.Context) (context.Context, func(
 	return context.WithValue(ctx, authenticatedPrincipalSlotKey{}, slot), func() string { return slot.principal }
 }
 
+// AuthenticatedPrincipal reports the principal set in the slot an enclosing
+// call opened, without opening a new one. It is empty when there is none.
+func AuthenticatedPrincipal(ctx context.Context) string {
+	if slot, ok := ctx.Value(authenticatedPrincipalSlotKey{}).(*authenticatedPrincipalSlot); ok {
+		return slot.principal
+	}
+	return ""
+}
+
 // SetAuthenticatedPrincipal records the principal authenticated by a service.
 // It does nothing when no caller asked for it.
 func SetAuthenticatedPrincipal(ctx context.Context, principal string) {

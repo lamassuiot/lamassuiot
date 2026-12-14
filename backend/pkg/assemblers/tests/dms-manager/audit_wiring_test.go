@@ -223,6 +223,21 @@ func TestAssembledDMSAuditsESTEnrollAsBootstrapCertificate(t *testing.T) {
 	}
 }
 
+// The enrollment binds the issued certificate to the device through the
+// audited service: that record is attributed to the bootstrap certificate too.
+func TestAssembledDMSAuditsESTBindingAsBootstrapCertificate(t *testing.T) {
+	f := newESTAuditFixture(t)
+	dms := f.createDMS(f.bootstrapCA.ID)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	messages := f.subscribe(ctx, "audit.dms.bind-device-id")
+
+	require.NoError(t, f.enroll(dms.ID))
+
+	_, body := receiveAudit(t, ctx, messages)
+	require.Equal(t, []string{"x509:boot-cert/" + bhelpers.SerialNumberToHexString(f.bootCrt.Certificate.SerialNumber)}, body.Principals)
+}
+
 // Services do not forward the initiating principal to each other: each audit
 // record names its direct caller. The operation is reconstructed by trace ID,
 // which must therefore reach the audit records of every service involved.

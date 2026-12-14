@@ -184,6 +184,63 @@ func TestESTAuditUsesThePrincipalAuthenticatedByTheService(t *testing.T) {
 	}
 }
 
+type auditsByType map[string][]string
+
+func (a auditsByType) PublishCloudEvent(ctx context.Context, payload any) {
+	a[ctx.Value(core.LamassuContextKeyEventType).(string)] = payload.(AuditBody).Principals
+}
+
+// EST operations bind the issued certificate to the device through the
+// audited service: that nested audit record must carry the principal the EST
+// operation authenticated too.
+func TestBindIdentityAuditUsesThePrincipalAuthenticatedByTheESTOperation(t *testing.T) {
+	for _, method := range []string{"Enroll", "Reenroll", "ServerKeyGen"} {
+		t.Run(method, func(t *testing.T) {
+			audits := auditsByType{}
+			next := &svcmock.MockDMSManagerService{}
+			svc := NewDmsAuditEventPublisher(*NewAuditPublisher(audits))(next)
+			next.On("BindIdentityToDevice", mock.Anything, mock.Anything).Return(&models.BindIdentityToDeviceOutput{}, nil)
+			authenticateAndBind := func(args mock.Arguments) {
+				ctx := args.Get(0).(context.Context)
+				helpers.SetAuthenticatedPrincipal(ctx, "x509:boot-01/1a-2b")
+				_, err := svc.BindIdentityToDevice(ctx, services.BindIdentityToDeviceInput{DeviceID: "boot-01"})
+				require.NoError(t, err)
+			}
+			cert := &x509.Certificate{SerialNumber: big.NewInt(1)}
+			var err error
+			switch method {
+			case "Enroll":
+				next.On(method, mock.Anything, mock.Anything, "dms1").Run(authenticateAndBind).Return(cert, nil)
+				_, err = svc.Enroll(context.Background(), &x509.CertificateRequest{}, "dms1")
+			case "Reenroll":
+				next.On(method, mock.Anything, mock.Anything, "dms1").Run(authenticateAndBind).Return(cert, nil)
+				_, err = svc.Reenroll(context.Background(), &x509.CertificateRequest{}, "dms1")
+			case "ServerKeyGen":
+				next.On(method, mock.Anything, mock.Anything, "dms1").Run(authenticateAndBind).Return(cert, "key", nil)
+				_, _, err = svc.ServerKeyGen(context.Background(), &x509.CertificateRequest{}, "dms1")
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{"x509:boot-01/1a-2b"}, audits["audit.dms.bind-device-id"])
+		})
+	}
+}
+
+// Outside EST, BindIdentityToDevice is authorized by Authz: a client
+// certificate in the context must not replace the principals Authz matched.
+func TestBindIdentityAuditKeepsTheAuthzPrincipalsOutsideEST(t *testing.T) {
+	ctx := context.WithValue(context.Background(), core.LamassuContextKeyMatchedPrincipals, []string{"alice"})
+	ctx = context.WithValue(ctx, core.LamassuContextKeyAuthCredentialStruct, &x509.Certificate{SerialNumber: big.NewInt(1)})
+	c := &captureAudit{}
+	next := &svcmock.MockDMSManagerService{}
+	next.On("BindIdentityToDevice", mock.Anything, mock.Anything).Return(&models.BindIdentityToDeviceOutput{}, nil)
+	svc := NewDmsAuditEventPublisher(*NewAuditPublisher(c))(next)
+
+	_, err := svc.BindIdentityToDevice(ctx, services.BindIdentityToDeviceInput{DeviceID: "boot-01"})
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"alice"}, c.body.Principals)
+}
+
 // A failed EST authentication is attributed to the client certificate the
 // device presented, marked as unverified.
 func TestESTAuditAttributesFailedAuthenticationToThePresentedCertificate(t *testing.T) {

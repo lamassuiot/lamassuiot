@@ -97,7 +97,13 @@ func (mw DmsAuditEventPublisher) ServerKeyGen(ctx context.Context, csr *x509.Cer
 
 func (mw DmsAuditEventPublisher) BindIdentityToDevice(ctx context.Context, input services.BindIdentityToDeviceInput) (output *models.BindIdentityToDeviceOutput, err error) {
 	defer func() {
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventBindDeviceIdentityKey, input, err, nil)
+		// Inside an EST operation, the binding is attributed to the principal
+		// that operation authenticated; otherwise Authz already set it.
+		auditCtx := ctx
+		if principal := helpers.AuthenticatedPrincipal(ctx); principal != "" {
+			auditCtx = withESTPrincipal(ctx, principal)
+		}
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(auditCtx, models.EventBindDeviceIdentityKey, input, err, nil)
 	}()
 
 	return mw.next.BindIdentityToDevice(ctx, input)
