@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	baudit "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
@@ -74,6 +75,54 @@ func TestAuthzAuditRecordsNameTheirResource(t *testing.T) {
 			require.NoError(t, test.call(c))
 			require.NotNil(t, c.subject, "no audit record was published")
 			require.Equal(t, test.want, *c.subject)
+		})
+	}
+}
+
+// A service that fails before generating any ID.
+type failingPrincipals struct{ generatingPrincipals }
+
+func (failingPrincipals) CreatePrincipal(context.Context, *models.Principal) error {
+	return errors.New("failed")
+}
+
+type failingPolicies struct{ generatingPolicies }
+
+func (failingPolicies) CreatePolicy(context.Context, *models.Policy) error {
+	return errors.New("failed")
+}
+
+// With no id known, an audit record names no resource rather than a bare
+// prefix such as "principal/".
+func TestAuthzAuditRecordsWithoutIDNameNoResource(t *testing.T) {
+	ctx := context.Background()
+	principals := func(c *subjectCapture, next service.PrincipalService) service.PrincipalService {
+		return NewPrincipalAuditPublisher(*baudit.NewAuditPublisher(c))(next)
+	}
+	policies := func(c *subjectCapture, next service.PolicyService) service.PolicyService {
+		return NewPolicyAuditPublisher(*baudit.NewAuditPublisher(c))(next)
+	}
+	for name, call := range map[string]func(*subjectCapture){
+		"CreatePrincipal failed": func(c *subjectCapture) {
+			_ = principals(c, failingPrincipals{}).CreatePrincipal(ctx, &models.Principal{})
+		},
+		"UpdatePrincipal": func(c *subjectCapture) {
+			_ = principals(c, generatingPrincipals{}).UpdatePrincipal(ctx, &models.Principal{})
+		},
+		"DeletePrincipal": func(c *subjectCapture) { _ = principals(c, generatingPrincipals{}).DeletePrincipal(ctx, "") },
+		"GrantPolicy no principal": func(c *subjectCapture) {
+			_ = principals(c, generatingPrincipals{}).GrantPolicy(ctx, "", "pol1", "admin")
+		},
+		"RevokePolicy no policy": func(c *subjectCapture) { _ = principals(c, generatingPrincipals{}).RevokePolicy(ctx, "p1", "") },
+		"CreatePolicy failed":    func(c *subjectCapture) { _ = policies(c, failingPolicies{}).CreatePolicy(ctx, &models.Policy{}) },
+		"UpdatePolicy":           func(c *subjectCapture) { _ = policies(c, generatingPolicies{}).UpdatePolicy(ctx, &models.Policy{}) },
+		"DeletePolicy":           func(c *subjectCapture) { _ = policies(c, generatingPolicies{}).DeletePolicy(ctx, "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := &subjectCapture{}
+			call(c)
+			require.NotNil(t, c.subject, "no audit record was published")
+			require.Empty(t, *c.subject)
 		})
 	}
 }

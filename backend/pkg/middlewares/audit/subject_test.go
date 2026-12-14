@@ -33,6 +33,9 @@ type subjectCase struct {
 func assertAuditSubjects(t *testing.T, build func(*captureAudit) (any, *mock.Mock), cases []subjectCase) {
 	t.Helper()
 	for _, tc := range cases {
+		cases = append(cases, withoutID(tc))
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &captureAudit{}
 			svc, next := build(c)
@@ -57,6 +60,25 @@ func assertAuditSubjects(t *testing.T, build func(*captureAudit) (any, *mock.Moc
 }
 
 var errFailed = errors.New("failed")
+
+// withoutID turns a case into the same call failing with an empty input, so
+// with no id known: its audit record names no resource rather than a bare
+// prefix such as "certificate/".
+func withoutID(tc subjectCase) subjectCase {
+	args := make([]any, len(tc.args))
+	for i, arg := range tc.args {
+		args[i] = reflect.Zero(reflect.TypeOf(arg)).Interface()
+	}
+	ret := make([]any, len(tc.ret))
+	for i, r := range tc.ret {
+		if i == len(tc.ret)-1 {
+			ret[i] = errFailed
+		} else {
+			ret[i] = reflect.Zero(reflect.TypeOf(r)).Interface()
+		}
+	}
+	return subjectCase{name: tc.name + " without id", method: tc.method, args: args, ret: ret, want: ""}
+}
 
 func TestCAAuditRecordsNameTheirResource(t *testing.T) {
 	build := func(c *captureAudit) (any, *mock.Mock) {

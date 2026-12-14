@@ -87,9 +87,9 @@ func WithSubject(ctx context.Context, subject string) context.Context {
 	return context.WithValue(ctx, core.LamassuContextKeyEventSubject, subject)
 }
 
-// subjectOf builds the subject of the resource identified by id, or none when
+// SubjectOf builds the subject of the resource identified by id, or none when
 // the id is unknown.
-func subjectOf(build func(string) string, id string) string {
+func SubjectOf(build func(string) string, id string) string {
 	if id == "" {
 		return ""
 	}
