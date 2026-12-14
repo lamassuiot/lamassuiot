@@ -40,6 +40,7 @@ func (mw *CRLAuditEventPublisher) GetCRLSettingsList(ctx context.Context, input 
 
 func (mw *CRLAuditEventPublisher) UpdateCRLSettings(ctx context.Context, input services.UpdateCRLSettingsInput) (output *models.CRLSettings, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateCRLSettings, input, err, output)
 	}()
 
@@ -48,7 +49,24 @@ func (mw *CRLAuditEventPublisher) UpdateCRLSettings(ctx context.Context, input s
 
 func (mw *CRLAuditEventPublisher) CalculateCRL(ctx context.Context, input services.CalculateCRLInput) (output *x509.RevocationList, err error) {
 	defer func() {
-		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateCRL, input, err, output)
+		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
+		// A failed issuance returns no CRL: it is audited all the same, without
+		// a summary.
+		var summary any
+		if crl := output; crl != nil {
+			s := map[string]any{
+				"entries":     len(crl.RevokedCertificateEntries),
+				"this_update": crl.ThisUpdate,
+				"next_update": crl.NextUpdate,
+			}
+			// The CRL number may be up to 20 octets long, so it is kept as a string.
+			if crl.Number != nil {
+				s["crl_number"] = crl.Number.String()
+			}
+			summary = s
+		}
+
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateCRL, input, err, summary)
 	}()
 
 	return mw.next.CalculateCRL(ctx, input)
@@ -56,6 +74,7 @@ func (mw *CRLAuditEventPublisher) CalculateCRL(ctx context.Context, input servic
 
 func (mw *CRLAuditEventPublisher) InitCRLSettings(ctx context.Context, caID string) (output *models.CRLSettings, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, caID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventInitCRLSettings, caID, err, output)
 	}()
 
@@ -64,6 +83,7 @@ func (mw *CRLAuditEventPublisher) InitCRLSettings(ctx context.Context, caID stri
 
 func (mw *CRLAuditEventPublisher) FinalizeCRLSettings(ctx context.Context, input services.FinalizeCRLSettingsInput) (output *models.CRLSettings, finalCRL *x509.RevocationList, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventFinalizeCRLSettings, input, err, output)
 	}()
 
@@ -72,6 +92,7 @@ func (mw *CRLAuditEventPublisher) FinalizeCRLSettings(ctx context.Context, input
 
 func (mw *CRLAuditEventPublisher) ArchiveCRLSettings(ctx context.Context, input services.ArchiveCRLSettingsInput) (output *models.CRLSettings, err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventArchiveCRLSettings, input, err, output)
 	}()
 
@@ -80,6 +101,7 @@ func (mw *CRLAuditEventPublisher) ArchiveCRLSettings(ctx context.Context, input 
 
 func (mw *CRLAuditEventPublisher) DeleteCRLSettings(ctx context.Context, input services.DeleteCRLSettingsInput) (err error) {
 	defer func() {
+		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDeleteCRLSettings, input, err, nil)
 	}()
 

@@ -70,8 +70,11 @@ func getContextFromMessage(m *message.Message) context.Context {
 	}
 	ctx = context.WithValue(ctx, core.LamassuContextKeyRequestID, ebRequestID)
 
-	//TODO decide how to handle rest of context values
+	// An event handler is a system actor. Message contexts are not a trusted
+	// mechanism for carrying an initiating principal across a broker.
+	ctx = context.WithValue(ctx, core.LamassuContextKeyMatchedPrincipals, []string(nil))
 	ctx = context.WithValue(ctx, core.LamassuContextKeyAuthType, "system")
+	ctx = context.WithValue(ctx, core.LamassuContextKeyAuthID, "eventbus")
 
 	return ctx
 }

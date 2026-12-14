@@ -3,6 +3,8 @@ package tests
 import (
 	"crypto/tls"
 	"net/http"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 // adminModeTransport wraps any RoundTripper and injects the X-Principal-ID: admin-mode
@@ -25,8 +27,10 @@ func NewTestHTTPClient(base ...http.RoundTripper) *http.Client {
 	if len(base) > 0 && base[0] != nil {
 		baseTransport = base[0]
 	}
+	// Instrumented like sdk.BuildHTTPClient, so trace context propagates
+	// between services in tests as it does in production.
 	return &http.Client{
-		Transport: &adminModeTransport{base: baseTransport},
+		Transport: otelhttp.NewTransport(&adminModeTransport{base: baseTransport}),
 	}
 }
 

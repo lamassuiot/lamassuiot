@@ -24,7 +24,7 @@ import (
 )
 
 func AssembleKMSServiceWithHTTPServer(conf config.KMSConfig, serviceInfo models.APIServiceInfo) (*services.KMSService, int, error) {
-	kmsService, err := AssembleKMSService(conf)
+	kmsService, err := AssembleKMSService(conf, serviceInfo)
 	if err != nil {
 		return nil, -1, fmt.Errorf("could not assemble KMS Service. Exiting: %s", err)
 	}
@@ -48,8 +48,8 @@ func AssembleKMSServiceWithHTTPServer(conf config.KMSConfig, serviceInfo models.
 	return kmsService, port, nil
 }
 
-func AssembleKMSService(conf config.KMSConfig) (*services.KMSService, error) {
-	sdk.InitOtelSDK(context.Background(), "KMS Service", conf.OtelConfig)
+func AssembleKMSService(conf config.KMSConfig, serviceInfo models.APIServiceInfo) (*services.KMSService, error) {
+	sdk.InitOtelSDK(context.Background(), "KMS Service", conf.OtelConfig, serviceInfo)
 
 	lSvc := helpers.SetupLogger(conf.Logs.Level, "KMS", "Service")
 	lMessage := helpers.SetupLogger(conf.PublisherEventBus.LogLevel, "KMS", "Event Bus")
@@ -94,10 +94,6 @@ func AssembleKMSService(conf config.KMSConfig) (*services.KMSService, error) {
 
 	kmsSvc := svc.(*lservices.KMSServiceBackend)
 
-	// Add OTel Middleware
-	svc = otel.NewKMSOTelTracer()(svc)
-	kmsSvc.SetService(svc)
-
 	if conf.PublisherEventBus.Enabled {
 		log.Infof("Event Bus is enabled")
 		pub, err := eventbus.NewEventBusPublisher(conf.PublisherEventBus, "kms", lMessage)
@@ -119,10 +115,13 @@ func AssembleKMSService(conf config.KMSConfig) (*services.KMSService, error) {
 
 		svc = eventpub.NewKMSEventBusPublisher(eventPublisher)(svc)
 		svc = auditpub.NewKMSAuditEventBusPublisher(*auditpub.NewAuditPublisher(auditPublisher))(svc)
-
-		//this utilizes the middlewares from within the KMS service (if svc.service.func is used instead of regular svc.func)
-		kmsSvc.SetService(svc)
 	}
+
+	// The tracer goes outermost, so its span encloses the audit middleware too:
+	// jobs call the service with no span of their own.
+	svc = otel.NewKMSOTelTracer()(svc)
+	//this utilizes the middlewares from within the KMS service (if svc.service.func is used instead of regular svc.func)
+	kmsSvc.SetService(svc)
 
 	return &svc, nil
 }

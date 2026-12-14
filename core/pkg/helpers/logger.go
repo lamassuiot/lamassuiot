@@ -123,3 +123,9 @@ func InitJobContext(jobName string) context.Context {
 	ctx = context.WithValue(ctx, core.LamassuContextKeyAuthID, jobName)
 	return ctx
 }
+
+// InitSystemContext identifies an explicitly initiated system operation.
+func InitSystemContext(operation string) context.Context {
+	ctx := context.WithValue(context.Background(), core.LamassuContextKeyAuthType, "system")
+	return context.WithValue(ctx, core.LamassuContextKeyAuthID, operation)
+}

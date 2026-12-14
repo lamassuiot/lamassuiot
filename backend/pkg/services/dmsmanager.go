@@ -9,8 +9,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -106,6 +108,9 @@ func (svc DMSManagerServiceBackend) CreateDMS(ctx context.Context, input service
 		lFunc.Errorf("webhook validation error: %s", err)
 		return nil, err
 	}
+	if err := svc.validateDMSIssuanceProfile(ctx, lFunc, input.Settings); err != nil {
+		return nil, err
+	}
 	lFunc.Debugf("checking if DMS '%s' exists", input.ID)
 	if exists, _, err := svc.dmsStorage.SelectExists(ctx, input.ID); err != nil {
 		lFunc.Errorf("something went wrong while checking if DMS '%s' exists in storage engine: %s", input.ID, err)
@@ -143,6 +148,9 @@ func (svc DMSManagerServiceBackend) UpdateDMS(ctx context.Context, input service
 	}
 	if err := validateDMSWebhooks(*input.Settings); err != nil {
 		lFunc.Errorf("webhook validation error: %s", err)
+		return nil, err
+	}
+	if err := svc.validateDMSIssuanceProfile(ctx, lFunc, *input.Settings); err != nil {
 		return nil, err
 	}
 
@@ -656,12 +664,14 @@ func (svc DMSManagerServiceBackend) authenticateEST(
 		}
 		lFunc = lFunc.WithField("auth-status", "verified")
 		lFunc.Infof("certificate verified")
+		chelpers.AddAuthenticatedPrincipal(ctx, x509Principal(clientCerts[0]))
 
 	case models.ESTAuthModeNoAuth:
 		lFunc = lFunc.WithField("auth-method", models.ESTAuthModeNoAuth)
 		lFunc = lFunc.WithField("auth-status", "verified")
 		lFunc = lFunc.WithField("auth-uri", "NoAuth")
 		lFunc.Warnf("DMS is configured with NoAuth, allowing %s", operation)
+		chelpers.AddAuthenticatedPrincipal(ctx, "anonymous")
 
 	case models.ESTAuthModeExternalWebhook:
 		lFunc = lFunc.WithField("auth-method", models.ESTAuthModeExternalWebhook)
@@ -671,6 +681,7 @@ func (svc DMSManagerServiceBackend) authenticateEST(
 		}
 		lFunc = lFunc.WithField("auth-status", "verified")
 		lFunc.Infof("external webhook authorized %s", operation)
+		chelpers.AddAuthenticatedPrincipal(ctx, webhookPrincipal(estAuthOptions.AuthOptionsExternalWebhook))
 
 	case models.ESTAuthModeClientCertificateAndWebhook:
 		lFunc = lFunc.WithField("auth-method", models.ESTAuthModeClientCertificateAndWebhook)
@@ -688,6 +699,9 @@ func (svc DMSManagerServiceBackend) authenticateEST(
 		if err != nil {
 			return lFunc, err
 		}
+		// The certificate authenticates the device even if the webhook then
+		// denies the request: the device must not be recorded as unverified.
+		chelpers.AddAuthenticatedPrincipal(ctx, x509Principal(clientCerts[0]))
 		lFunc.Infof("combined auth: client certificate validation passed. Starting webhook validation (step 2/2)")
 		lFunc, err = invokeWebhook(ctx, lFunc, estAuthOptions.AuthOptionsExternalWebhook, csr, aps, operation)
 		if err != nil {
@@ -695,6 +709,7 @@ func (svc DMSManagerServiceBackend) authenticateEST(
 		}
 		lFunc = lFunc.WithField("auth-status", "verified")
 		lFunc.Infof("combined auth: both client certificate and webhook validations passed")
+		chelpers.AddAuthenticatedPrincipal(ctx, webhookPrincipal(estAuthOptions.AuthOptionsExternalWebhook))
 
 	default:
 		lFunc.Errorf("aborting %s. DMS is not correctly configured. No auth method configured. Specify an authentication method", operation)
@@ -702,6 +717,24 @@ func (svc DMSManagerServiceBackend) authenticateEST(
 	}
 
 	return lFunc, nil
+}
+
+// x509Principal identifies a validated EST client certificate for audit attribution.
+func x509Principal(cert *x509.Certificate) string {
+	return "x509:" + helpers.CertificateIdentity(cert)
+}
+
+// webhookPrincipal identifies the external webhook that authorized an EST
+// request for audit attribution: by its name or, when it has none, by its host.
+// Only the host is used, as the rest of the URL may carry credentials.
+func webhookPrincipal(conf models.WebhookCall) string {
+	if conf.Name != "" {
+		return "webhook:" + conf.Name
+	}
+	if u, err := url.Parse(conf.Url); err == nil && u.Host != "" {
+		return "webhook:" + u.Host
+	}
+	return "webhook:unnamed"
 }
 
 // Validation:
@@ -761,9 +794,18 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 		lFunc.Warn("DMS is configured with no CSR signature verification, allowing enrollment")
 	}
 
+	// Resolved before registering the device, so a rejected profile does not leave a device behind.
+	issuanceProfile, err := svc.resolveIssuanceProfile(ctx, lFunc, dms, enrollSettings.EnrollmentCA)
+	if err != nil {
+		return nil, err
+	}
+
 	lFunc = lFunc.WithField("step", "DeviceReg")
 
 	var device *models.Device
+	// supersededSN is the certificate the device uses before this enrollment. It is revoked only once the new
+	// certificate is bound to the device.
+	supersededSN := ""
 	device, err = svc.deviceManagerCli.GetDeviceByID(ctx, services.GetDeviceByIDInput{
 		ID: csr.Subject.CommonName,
 	})
@@ -781,29 +823,16 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 			lFunc.Errorf("aborting enrollment. device '%s' is registered with DMS '%s'", csr.Subject.CommonName, device.DMSOwner)
 			return nil, fmt.Errorf("device already registered to another DMS")
 		}
+		if device.Status == models.DeviceDecommissioned {
+			lFunc.Errorf("aborting enrollment. device '%s' is decommissioned", device.ID)
+			return nil, errs.ErrDeviceInvalidStatus
+		}
 
 		if enrollSettings.EnableReplaceableEnrollment {
 			lFunc.Debugf("DMS allows new enrollments. Continuing enrollment for device '%s'", csr.Subject.CommonName)
-			//revoke active certificate
-			defer func() {
-				lFunc = lFunc.WithField("step", "PostEnroll")
-				lFunc.Infof("starting PostEnroll process")
-				if device.IdentitySlot == nil {
-					device.IdentitySlot = &models.Slot[string]{}
-				}
-				_, err = svc.caClient.UpdateCertificateStatus(ctx, services.UpdateCertificateStatusInput{
-					SerialNumber:     device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion],
-					NewStatus:        models.StatusRevoked,
-					RevocationReason: ocsp.Superseded,
-				})
-				if err != nil {
-					lFunc.Warnf("could not revoke certificate %s: %s", device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion], err)
-				} else {
-					lFunc.Infof("revoked certificate %s successfully", device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion])
-				}
-
-				lFunc.Infof("PostEnroll process completed successfully")
-			}()
+			if device.IdentitySlot != nil {
+				supersededSN = device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion]
+			}
 		} else {
 			lFunc.Debugf("aborting enrollment. DMS forbids new enrollments. consider switching NewEnrollment option ON in the DMS")
 			return nil, fmt.Errorf("forbiddenNewEnrollment")
@@ -842,11 +871,6 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 	lFunc = lFunc.WithField("step", "Signature")
 	lFunc.Infof("starting signature process")
 
-	issuanceProfile, err := svc.resolveIssuanceProfile(ctx, lFunc, dms, enrollSettings.EnrollmentCA)
-	if err != nil {
-		return nil, err
-	}
-
 	lFunc.Infof("requesting certificate signature")
 	crt, err := svc.caClient.SignCertificate(ctx, services.SignCertificateInput{
 		CAID:            enrollSettings.EnrollmentCA,
@@ -877,6 +901,23 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 	}
 
 	lFunc.Infof("certificate signing process completed successfully")
+
+	if supersededSN != "" {
+		lFunc = lFunc.WithField("step", "PostEnroll")
+		lFunc.Infof("starting PostEnroll process")
+		_, err = svc.caClient.UpdateCertificateStatus(ctx, services.UpdateCertificateStatusInput{
+			SerialNumber:     supersededSN,
+			NewStatus:        models.StatusRevoked,
+			RevocationReason: ocsp.Superseded,
+		})
+		if err != nil {
+			lFunc.Warnf("could not revoke certificate %s: %s", supersededSN, err)
+		} else {
+			lFunc.Infof("revoked certificate %s successfully", supersededSN)
+		}
+
+		lFunc.Infof("PostEnroll process completed successfully")
+	}
 
 	lFunc = lFunc.WithField("step", "Done")
 	lFunc.Infof("enrollment process completed successfully")
@@ -958,6 +999,10 @@ func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.Cert
 		}
 	} else {
 		lFunc.Debugf("device found")
+	}
+	if device.Status == models.DeviceDecommissioned {
+		lFunc.Errorf("aborting reenrollment. device '%s' is decommissioned", device.ID)
+		return nil, errs.ErrDeviceInvalidStatus
 	}
 
 	lFunc = lFunc.WithField("step", "CSRCheck")
@@ -1333,6 +1378,10 @@ func (svc DMSManagerServiceBackend) BindIdentityToDevice(ctx context.Context, in
 	if err != nil {
 		return nil, err
 	}
+	if device.Status == models.DeviceDecommissioned {
+		lFunc.Errorf("cannot bind a certificate to decommissioned device '%s'", device.ID)
+		return nil, errs.ErrDeviceInvalidStatus
+	}
 
 	dms, err := svc.GetDMSByID(ctx, services.GetDMSByIDInput{
 		ID: device.DMSOwner,
@@ -1394,17 +1443,23 @@ func (svc DMSManagerServiceBackend) BindIdentityToDevice(ctx context.Context, in
 		eventType = input.BindMode
 		eventDescription = fmt.Sprintf("New Active Version set to %d", idSlot.ActiveVersion)
 	}
-	_, err = svc.deviceManagerCli.UpdateDeviceIdentitySlot(ctx, services.UpdateDeviceIdentitySlotInput{
-		ID:   crt.Subject.CommonName,
+	updatedDevice, err := svc.deviceManagerCli.UpdateDeviceIdentitySlot(ctx, services.UpdateDeviceIdentitySlotInput{
+		ID:   device.ID,
 		Slot: *idSlot,
 	})
 	if err != nil {
 		lFunc.Errorf("could not update device '%s' identity slot. Aborting enrollment process: %s", device.ID, err)
 		return nil, err
 	}
+	// Device Manager can return success for an unchanged decommissioned device.
+	if updatedDevice == nil || updatedDevice.Status == models.DeviceDecommissioned ||
+		updatedDevice.IdentitySlot == nil || updatedDevice.IdentitySlot.Status != models.SlotActive ||
+		updatedDevice.IdentitySlot.Secrets[updatedDevice.IdentitySlot.ActiveVersion] != crt.SerialNumber {
+		return nil, fmt.Errorf("device %q did not activate certificate %q", device.ID, crt.SerialNumber)
+	}
 
 	_, err = svc.deviceManagerCli.CreateDeviceEvent(ctx, services.CreateDeviceEventInput{
-		DeviceID:    crt.Subject.CommonName,
+		DeviceID:    device.ID,
 		Timestamp:   time.Now(),
 		Type:        eventType,
 		Description: eventDescription,
@@ -1418,10 +1473,13 @@ func (svc DMSManagerServiceBackend) BindIdentityToDevice(ctx context.Context, in
 	return &models.BindIdentityToDeviceOutput{
 		Certificate: crt,
 		DMS:         dms,
-		Device:      device,
+		Device:      updatedDevice,
 	}, nil
 }
 
+// resolveIssuanceProfile returns the issuance profile the DMS signs with: the one referenced by ID, the inline one, or
+// the default profile of the enrollment CA. It fails with ErrDMSIssuanceProfileOverridesCN when that profile replaces
+// the CSR CommonName, which is the device ID.
 func (svc DMSManagerServiceBackend) resolveIssuanceProfile(ctx context.Context, lFunc *logrus.Entry, dms *models.DMS, enrollmentCA string) (*models.IssuanceProfile, error) {
 	issuanceProfile := dms.Settings.IssuanceProfile
 	if dms.Settings.IssuanceProfileID != "" {
@@ -1445,7 +1503,26 @@ func (svc DMSManagerServiceBackend) resolveIssuanceProfile(ctx context.Context, 
 		issuanceProfile = profile
 	}
 
+	if !issuanceProfile.HonorSubject && issuanceProfile.Subject.CommonName != "" {
+		lFunc.Errorf("issuance profile '%s' replaces the device CommonName with '%s'", issuanceProfile.ID, issuanceProfile.Subject.CommonName)
+		return nil, errs.ErrDMSIssuanceProfileOverridesCN
+	}
+
 	return issuanceProfile, nil
+}
+
+// validateDMSIssuanceProfile rejects DMS settings whose issuance profile replaces the certificate CommonName. The
+// profile can change after the DMS is saved, so enrollment checks it again; a profile that cannot be resolved now is
+// left to that check.
+func (svc DMSManagerServiceBackend) validateDMSIssuanceProfile(ctx context.Context, lFunc *logrus.Entry, settings models.DMSSettings) error {
+	_, err := svc.resolveIssuanceProfile(ctx, lFunc, &models.DMS{Settings: settings}, settings.EnrollmentSettings.EnrollmentCA)
+	if errors.Is(err, errs.ErrDMSIssuanceProfileOverridesCN) {
+		return fmt.Errorf("%w: %w", errs.ErrValidateBadRequest, err)
+	}
+	if err != nil {
+		lFunc.Warnf("could not resolve the DMS issuance profile to validate it, enrollment will check it: %s", err)
+	}
+	return nil
 }
 
 func (svc DMSManagerServiceBackend) getProfileForCA(ctx context.Context, caID string) (*models.IssuanceProfile, error) {

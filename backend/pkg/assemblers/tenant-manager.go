@@ -19,7 +19,7 @@ import (
 )
 
 func AssembleTenantManagerServiceWithHTTPServer(conf config.TenantManagerConfig, serviceInfo models.APIServiceInfo) (*services.TenantManagerService, int, error) {
-	service, err := AssembleTenantManagerService(conf)
+	service, err := AssembleTenantManagerService(conf, serviceInfo)
 	if err != nil {
 		return nil, -1, fmt.Errorf("could not assemble Tenant Manager Service. Exiting: %s", err)
 	}
@@ -43,8 +43,8 @@ func AssembleTenantManagerServiceWithHTTPServer(conf config.TenantManagerConfig,
 	return service, port, nil
 }
 
-func AssembleTenantManagerService(conf config.TenantManagerConfig) (*services.TenantManagerService, error) {
-	sdk.InitOtelSDK(context.Background(), "Tenant Manager Service", conf.OtelConfig)
+func AssembleTenantManagerService(conf config.TenantManagerConfig, serviceInfo models.APIServiceInfo) (*services.TenantManagerService, error) {
+	sdk.InitOtelSDK(context.Background(), "Tenant Manager Service", conf.OtelConfig, serviceInfo)
 
 	lSvc := helpers.SetupLogger(conf.Logs.Level, "Tenant Manager", "Service")
 	lStorage := helpers.SetupLogger(conf.Storage.LogLevel, "Tenant Manager", "Storage")

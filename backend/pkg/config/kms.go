@@ -15,6 +15,9 @@ type KMSConfig struct {
 	CryptoEngineConfig CryptoEngines                  `mapstructure:"crypto_engines"`
 }
 
+// UsesCryptoEngineCredentialOverrides opts KMS into credential overrides before config decoding.
+func (*KMSConfig) UsesCryptoEngineCredentialOverrides() bool { return true }
+
 type CryptoEngines struct {
 	LogLevel      cconfig.LogLevel `mapstructure:"log_level"`
 	DefaultEngine string           `mapstructure:"default_id"`

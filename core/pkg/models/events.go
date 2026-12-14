@@ -56,6 +56,7 @@ const (
 	EventDeleteDMSKey          EventType = "dms.delete"
 	EventEnrollKey             EventType = "dms.enroll"
 	EventReEnrollKey           EventType = "dms.reenroll"
+	EventServerKeyGenKey       EventType = "dms.server-keygen"
 	EventBindDeviceIdentityKey EventType = "dms.bind-device-id"
 
 	EventCreateDeviceKey         EventType = "device.create"
