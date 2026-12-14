@@ -35,6 +35,35 @@ func TestBuildCloudEvent(t *testing.T) {
 	assert.Equal(t, payload, eventData)
 }
 
+// An event names the resource of its context subject, and none when the
+// subject is empty or missing: a failed creation has no resource to name.
+func TestBuildCloudEventSubject(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		want string
+	}{
+		"set":     {context.WithValue(context.Background(), core.LamassuContextKeyEventSubject, "ca/ca-1"), "ca/ca-1"},
+		"empty":   {context.WithValue(context.Background(), core.LamassuContextKeyEventSubject, ""), ""},
+		"missing": {context.Background(), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			event := BuildCloudEvent(tc.ctx, nil)
+			assert.Equal(t, tc.want, event.Subject())
+			raw, err := json.Marshal(event)
+			assert.NoError(t, err)
+			assert.Equal(t, tc.want != "", hasKey(t, raw, "subject"), "subject attribute in the serialized event")
+		})
+	}
+}
+
+func hasKey(t *testing.T, raw []byte, key string) bool {
+	t.Helper()
+	var fields map[string]any
+	assert.NoError(t, json.Unmarshal(raw, &fields))
+	_, ok := fields[key]
+	return ok
+}
+
 func TestParseCloudEvent(t *testing.T) {
 	eventType := "com.example.event"
 	eventSource := "/my/source"
