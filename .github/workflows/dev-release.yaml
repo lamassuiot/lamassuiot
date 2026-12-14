@@ -12,11 +12,11 @@ on:
         required: true
         type: choice
         options:
-          - golang:1.27.3-bookworm
+          - golang:1.27.4-bookworm
           - ghcr.io/lamassuiot/golang-pqc:latest
           - ghcr.io/lamassuiot/golang-pqc:go1.27
           - other
-        default: golang:1.27.3-bookworm
+        default: golang:1.27.4-bookworm
       other:
         description: "Only used when go = 'other'. Must be Debian/Ubuntu-based and provide apt-get (required by the ci/kms.dockerfile arm64 build)."
         type: string
