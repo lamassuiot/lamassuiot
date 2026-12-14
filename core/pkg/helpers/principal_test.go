@@ -7,24 +7,35 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestAuthenticatedPrincipalSlotReturnsThePrincipalSetDownstream(t *testing.T) {
+func TestAuthenticatedPrincipalSlotReturnsThePrincipalsAddedDownstream(t *testing.T) {
 	ctx, authenticated := WithAuthenticatedPrincipalSlot(context.Background())
-	assert.Equal(t, "", authenticated())
+	assert.Empty(t, authenticated())
 
-	SetAuthenticatedPrincipal(context.WithValue(ctx, struct{}{}, "derived"), "x509:boot-01/1a-2b")
+	AddAuthenticatedPrincipal(context.WithValue(ctx, struct{}{}, "derived"), "x509:boot-01/1a-2b")
 
-	assert.Equal(t, "x509:boot-01/1a-2b", authenticated())
+	assert.Equal(t, []string{"x509:boot-01/1a-2b"}, authenticated())
 }
 
-func TestAuthenticatedPrincipalReadsTheSlotOfAnEnclosingCall(t *testing.T) {
-	assert.Equal(t, "", AuthenticatedPrincipal(context.Background()))
+// A request may be authenticated by several parties, such as a client
+// certificate and the webhook that authorized it: all of them are kept.
+func TestAuthenticatedPrincipalSlotKeepsEveryPrincipalAdded(t *testing.T) {
+	ctx, authenticated := WithAuthenticatedPrincipalSlot(context.Background())
+
+	AddAuthenticatedPrincipal(ctx, "x509:boot-01/1a-2b")
+	AddAuthenticatedPrincipal(ctx, "webhook:corp-auth")
+
+	assert.Equal(t, []string{"x509:boot-01/1a-2b", "webhook:corp-auth"}, authenticated())
+}
+
+func TestAuthenticatedPrincipalsReadsTheSlotOfAnEnclosingCall(t *testing.T) {
+	assert.Empty(t, AuthenticatedPrincipals(context.Background()))
 
 	ctx, _ := WithAuthenticatedPrincipalSlot(context.Background())
-	SetAuthenticatedPrincipal(ctx, "x509:boot-01/1a-2b")
+	AddAuthenticatedPrincipal(ctx, "x509:boot-01/1a-2b")
 
-	assert.Equal(t, "x509:boot-01/1a-2b", AuthenticatedPrincipal(context.WithValue(ctx, struct{}{}, "derived")))
+	assert.Equal(t, []string{"x509:boot-01/1a-2b"}, AuthenticatedPrincipals(context.WithValue(ctx, struct{}{}, "derived")))
 }
 
-func TestSetAuthenticatedPrincipalWithoutSlotIsANoop(t *testing.T) {
-	assert.NotPanics(t, func() { SetAuthenticatedPrincipal(context.Background(), "anonymous") })
+func TestAddAuthenticatedPrincipalWithoutSlotIsANoop(t *testing.T) {
+	assert.NotPanics(t, func() { AddAuthenticatedPrincipal(context.Background(), "anonymous") })
 }

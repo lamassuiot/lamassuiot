@@ -1,34 +1,38 @@
 package helpers
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 type authenticatedPrincipalSlotKey struct{}
 
 type authenticatedPrincipalSlot struct {
-	principal string
+	principals []string
 }
 
-// WithAuthenticatedPrincipalSlot lets a caller learn the principal that a
+// WithAuthenticatedPrincipalSlot lets a caller learn the principals that a
 // downstream service authenticated itself (e.g. EST, which bypasses Authz).
-// The returned function reports the principal set with SetAuthenticatedPrincipal.
-func WithAuthenticatedPrincipalSlot(ctx context.Context) (context.Context, func() string) {
+// The returned function reports the principals added with AddAuthenticatedPrincipal.
+func WithAuthenticatedPrincipalSlot(ctx context.Context) (context.Context, func() []string) {
 	slot := &authenticatedPrincipalSlot{}
-	return context.WithValue(ctx, authenticatedPrincipalSlotKey{}, slot), func() string { return slot.principal }
+	return context.WithValue(ctx, authenticatedPrincipalSlotKey{}, slot), func() []string { return slices.Clone(slot.principals) }
 }
 
-// AuthenticatedPrincipal reports the principal set in the slot an enclosing
-// call opened, without opening a new one. It is empty when there is none.
-func AuthenticatedPrincipal(ctx context.Context) string {
+// AuthenticatedPrincipals reports the principals added to the slot an
+// enclosing call opened, without opening a new one. It is empty when there is none.
+func AuthenticatedPrincipals(ctx context.Context) []string {
 	if slot, ok := ctx.Value(authenticatedPrincipalSlotKey{}).(*authenticatedPrincipalSlot); ok {
-		return slot.principal
+		return slices.Clone(slot.principals)
 	}
-	return ""
+	return nil
 }
 
-// SetAuthenticatedPrincipal records the principal authenticated by a service.
-// It does nothing when no caller asked for it.
-func SetAuthenticatedPrincipal(ctx context.Context, principal string) {
+// AddAuthenticatedPrincipal records a principal authenticated by a service. A
+// request authenticated by several parties, such as a client certificate and a
+// webhook, adds one principal for each. It does nothing when no caller asked for it.
+func AddAuthenticatedPrincipal(ctx context.Context, principal string) {
 	if slot, ok := ctx.Value(authenticatedPrincipalSlotKey{}).(*authenticatedPrincipalSlot); ok {
-		slot.principal = principal
+		slot.principals = append(slot.principals, principal)
 	}
 }

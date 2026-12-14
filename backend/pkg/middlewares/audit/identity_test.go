@@ -175,14 +175,15 @@ func TestDMSAuditRecordsTheSettingsOfTheDMS(t *testing.T) {
 }
 
 // EST operations are not authorized by Authz: the audit record must carry the
-// principal the DMS service authenticated while processing the request.
-func TestESTAuditUsesThePrincipalAuthenticatedByTheService(t *testing.T) {
+// principals the DMS service authenticated while processing the request.
+func TestESTAuditUsesThePrincipalsAuthenticatedByTheService(t *testing.T) {
 	for _, method := range []string{"Enroll", "Reenroll", "ServerKeyGen"} {
 		t.Run(method, func(t *testing.T) {
 			c := &captureAudit{}
 			next := &svcmock.MockDMSManagerService{}
 			authenticate := func(args mock.Arguments) {
-				helpers.SetAuthenticatedPrincipal(args.Get(0).(context.Context), "x509:boot-01/1a-2b")
+				helpers.AddAuthenticatedPrincipal(args.Get(0).(context.Context), "x509:boot-01/1a-2b")
+				helpers.AddAuthenticatedPrincipal(args.Get(0).(context.Context), "webhook:corp-auth")
 			}
 			cert := &x509.Certificate{SerialNumber: big.NewInt(1)}
 			svc := NewDmsAuditEventPublisher(*NewAuditPublisher(c))(next)
@@ -199,7 +200,7 @@ func TestESTAuditUsesThePrincipalAuthenticatedByTheService(t *testing.T) {
 				_, _, err = svc.ServerKeyGen(context.Background(), &x509.CertificateRequest{}, "dms1")
 			}
 			require.NoError(t, err)
-			require.Equal(t, []string{"x509:boot-01/1a-2b"}, c.body.Principals)
+			require.Equal(t, []string{"x509:boot-01/1a-2b", "webhook:corp-auth"}, c.body.Principals)
 		})
 	}
 }
@@ -222,7 +223,8 @@ func TestBindIdentityAuditUsesThePrincipalAuthenticatedByTheESTOperation(t *test
 			next.On("BindIdentityToDevice", mock.Anything, mock.Anything).Return(&models.BindIdentityToDeviceOutput{}, nil)
 			authenticateAndBind := func(args mock.Arguments) {
 				ctx := args.Get(0).(context.Context)
-				helpers.SetAuthenticatedPrincipal(ctx, "x509:boot-01/1a-2b")
+				helpers.AddAuthenticatedPrincipal(ctx, "x509:boot-01/1a-2b")
+				helpers.AddAuthenticatedPrincipal(ctx, "webhook:corp-auth")
 				_, err := svc.BindIdentityToDevice(ctx, services.BindIdentityToDeviceInput{DeviceID: "boot-01"})
 				require.NoError(t, err)
 			}
@@ -240,7 +242,7 @@ func TestBindIdentityAuditUsesThePrincipalAuthenticatedByTheESTOperation(t *test
 				_, _, err = svc.ServerKeyGen(context.Background(), &x509.CertificateRequest{}, "dms1")
 			}
 			require.NoError(t, err)
-			require.Equal(t, []string{"x509:boot-01/1a-2b"}, audits["audit.dms.bind-device-id"])
+			require.Equal(t, []string{"x509:boot-01/1a-2b", "webhook:corp-auth"}, audits["audit.dms.bind-device-id"])
 		})
 	}
 }

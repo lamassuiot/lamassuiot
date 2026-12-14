@@ -103,8 +103,8 @@ func (mw DmsAuditEventPublisher) BindIdentityToDevice(ctx context.Context, input
 		// Inside an EST operation, the binding is attributed to the principal
 		// that operation authenticated; otherwise Authz already set it.
 		auditCtx := ctx
-		if principal := helpers.AuthenticatedPrincipal(ctx); principal != "" {
-			auditCtx = withESTPrincipal(ctx, principal)
+		if principals := helpers.AuthenticatedPrincipals(ctx); len(principals) > 0 {
+			auditCtx = withESTPrincipal(ctx, principals)
 		}
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(auditCtx, models.EventBindDeviceIdentityKey, input, err, output)
 	}()
@@ -121,17 +121,17 @@ func (mw DmsAuditEventPublisher) UpdateDMSMetadata(ctx context.Context, input se
 }
 
 // withESTPrincipal attributes an EST operation, which bypasses Authz, to the
-// principal the DMS authenticated. When authentication did not succeed, the
-// client certificate the device presented is recorded as unverified.
-func withESTPrincipal(ctx context.Context, principal string) context.Context {
-	if principal == "" {
+// principals the DMS authenticated. When none was authenticated, the client
+// certificate the device presented is recorded as unverified.
+func withESTPrincipal(ctx context.Context, principals []string) context.Context {
+	if len(principals) == 0 {
 		cert, ok := ctx.Value(core.LamassuContextKeyAuthCredentialStruct).(*x509.Certificate)
 		if !ok || cert == nil {
 			return ctx
 		}
-		principal = "x509-unverified:" + bhelpers.CertificateIdentity(cert)
+		principals = []string{"x509-unverified:" + bhelpers.CertificateIdentity(cert)}
 	}
-	return context.WithValue(ctx, core.LamassuContextKeyMatchedPrincipals, []string{principal})
+	return context.WithValue(ctx, core.LamassuContextKeyMatchedPrincipals, principals)
 }
 
 func (mw DmsAuditEventPublisher) DeleteDMS(ctx context.Context, input services.DeleteDMSInput) (err error) {
