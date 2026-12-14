@@ -78,10 +78,6 @@ func AssembleCAService(conf config.CAConfig, kmsSDK services.KMSService, service
 
 	caSvc := svc.(*lservices.CAServiceBackend)
 
-	// Add OTel middleware
-	svc = otel.NewCAOTelTracer()(svc)
-	caSvc.SetService(svc)
-
 	if conf.PublisherEventBus.Enabled {
 		log.Infof("Event Bus is enabled")
 		pub, err := eventbus.NewEventBusPublisher(conf.PublisherEventBus, "ca", lMessage)
@@ -103,10 +99,13 @@ func AssembleCAService(conf config.CAConfig, kmsSDK services.KMSService, service
 
 		svc = eventpub.NewCAEventBusPublisher(eventPublisher)(svc)
 		svc = auditpub.NewCAAuditEventBusPublisher(*auditpub.NewAuditPublisher(auditPublisher))(svc)
-
-		//this utilizes the middlewares from within the CA service (if svc.service.func is used instead of regular svc.func)
-		caSvc.SetService(svc)
 	}
+
+	// The tracer goes outermost, so its span encloses the audit middleware too:
+	// jobs call the service with no span of their own.
+	svc = otel.NewCAOTelTracer()(svc)
+	//this utilizes the middlewares from within the CA service (if svc.service.func is used instead of regular svc.func)
+	caSvc.SetService(svc)
 
 	var scheduler *jobs.JobScheduler
 	if conf.CertificateMonitoringJob.Enabled {

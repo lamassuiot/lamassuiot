@@ -93,19 +93,18 @@ func AssembleVAService(conf config.VAconfig, caService services.CAService, kmsSe
 
 	crlSvc := crl.(*beService.CRLServiceBackend)
 
-	// Add OTel Middleware
-	crl = otel.NewCRLOTelTracer()(crl)
-	crlSvc.SetService(crl)
-
 	if conf.PublisherEventBus.Enabled {
 		crl, err = createPublisherEventBus(conf, crl)
 		if err != nil {
 			return nil, nil, err
 		}
-
-		//this utilizes the middlewares from within the CRL service (if svc.service.func is used instead of regular svc.func)
-		crlSvc.SetService(crl)
 	}
+
+	// The tracer goes outermost, so its span encloses the audit middleware too:
+	// jobs call the service with no span of their own.
+	crl = otel.NewCRLOTelTracer()(crl)
+	//this utilizes the middlewares from within the CRL service (if svc.service.func is used instead of regular svc.func)
+	crlSvc.SetService(crl)
 
 	if conf.SubscriberEventBus.Enabled {
 		err := createSubscriberEventBus(conf, crl)

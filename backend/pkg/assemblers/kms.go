@@ -94,10 +94,6 @@ func AssembleKMSService(conf config.KMSConfig, serviceInfo models.APIServiceInfo
 
 	kmsSvc := svc.(*lservices.KMSServiceBackend)
 
-	// Add OTel Middleware
-	svc = otel.NewKMSOTelTracer()(svc)
-	kmsSvc.SetService(svc)
-
 	if conf.PublisherEventBus.Enabled {
 		log.Infof("Event Bus is enabled")
 		pub, err := eventbus.NewEventBusPublisher(conf.PublisherEventBus, "kms", lMessage)
@@ -119,10 +115,13 @@ func AssembleKMSService(conf config.KMSConfig, serviceInfo models.APIServiceInfo
 
 		svc = eventpub.NewKMSEventBusPublisher(eventPublisher)(svc)
 		svc = auditpub.NewKMSAuditEventBusPublisher(*auditpub.NewAuditPublisher(auditPublisher))(svc)
-
-		//this utilizes the middlewares from within the KMS service (if svc.service.func is used instead of regular svc.func)
-		kmsSvc.SetService(svc)
 	}
+
+	// The tracer goes outermost, so its span encloses the audit middleware too:
+	// jobs call the service with no span of their own.
+	svc = otel.NewKMSOTelTracer()(svc)
+	//this utilizes the middlewares from within the KMS service (if svc.service.func is used instead of regular svc.func)
+	kmsSvc.SetService(svc)
 
 	return &svc, nil
 }
