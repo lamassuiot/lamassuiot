@@ -142,6 +142,29 @@ func TestVaultConfigYAMLRedactsCredentials(t *testing.T) {
 	}
 }
 
+func TestSensitiveConfigListOfMapsRedactsNestedValues(t *testing.T) {
+	const secret = "nested-list-secret"
+	config := PluggableStorageEngine{
+		Provider: Postgres,
+		Config: map[string]any{
+			"secret": []any{
+				map[string]any{"client_secret": secret},
+			},
+		},
+	}
+
+	dump, err := yaml.Marshal(config)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if strings.Contains(string(dump), secret) {
+		t.Fatalf("YAML dump exposed a nested sensitive value: %s", dump)
+	}
+	if !strings.Contains(string(dump), "client_secret: '*************'") {
+		t.Fatalf("YAML dump did not redact the nested sensitive value: %s", dump)
+	}
+}
+
 func newTestLogger(level logrus.Level) (*logrus.Logger, *testHook) {
 	logger := logrus.New()
 	logger.SetLevel(level)

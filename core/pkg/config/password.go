@@ -63,6 +63,20 @@ func redactSensitiveConfigValue(value any) any {
 		return Password(value)
 	case Password:
 		return value
+	case map[string]any:
+		return redactConfigMap(value)
+	case []any:
+		redacted := make([]any, len(value))
+		for i, item := range value {
+			redacted[i] = redactSensitiveConfigValue(item)
+		}
+		return redacted
+	case []string:
+		redacted := make([]Password, len(value))
+		for i, item := range value {
+			redacted[i] = Password(item)
+		}
+		return redacted
 	default:
 		return value
 	}
