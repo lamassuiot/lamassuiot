@@ -167,10 +167,14 @@ func decryptContent(info EncryptedContentInfo, cek []byte) ([]byte, error) {
 
 // VerifyOptions controls VerifySignedData.
 type VerifyOptions struct {
-	// Roots, when non-nil, is the trust anchor set the signer certificate is
-	// chain-validated against. When nil, the CMS signature is still verified but
-	// the signer certificate chain is not (useful for tests).
+	// Roots is the trust anchor set the signer certificate is chain-validated
+	// against. It is required unless InsecureSkipChainVerify is set.
 	Roots *x509.CertPool
+	// InsecureSkipChainVerify verifies the CMS signature against whatever
+	// certificate the message carries, without checking that a trusted CA
+	// issued it. Any self-signed certificate passes, so use it only in tests.
+	// It cannot be combined with Roots.
+	InsecureSkipChainVerify bool
 	// CurrentTime is the reference time for chain validation (zero = now).
 	CurrentTime time.Time
 	// RequiredEKUs are extended-key-usage OIDs the signer certificate MUST carry
@@ -192,6 +196,12 @@ type VerifiedSignedData struct {
 // eContent), and verifies the signature over the DER of signedAttrs re-tagged
 // as a UNIVERSAL SET OF (RFC 5652 §5.4) — not the EncapsulatedContentInfo.
 func VerifySignedData(der []byte, extraCerts []*x509.Certificate, opts VerifyOptions) (VerifiedSignedData, error) {
+	if opts.InsecureSkipChainVerify && opts.Roots != nil {
+		return VerifiedSignedData{}, fmt.Errorf("cms: Roots and InsecureSkipChainVerify are mutually exclusive")
+	}
+	if !opts.InsecureSkipChainVerify && opts.Roots == nil {
+		return VerifiedSignedData{}, fmt.Errorf("cms: VerifyOptions.Roots is required to validate the signer certificate")
+	}
 	sd, err := ParseSignedData(der)
 	if err != nil {
 		return VerifiedSignedData{}, err
@@ -295,7 +305,7 @@ func validateSignerCertificate(signer *x509.Certificate, certs []*x509.Certifica
 			return fmt.Errorf("signer certificate lacks required extended key usage %s", eku)
 		}
 	}
-	if opts.Roots == nil {
+	if opts.InsecureSkipChainVerify {
 		return nil
 	}
 	intermediates := x509.NewCertPool()

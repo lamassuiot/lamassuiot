@@ -9,5 +9,6 @@
 // signer or recipient, SHA-256 with RSA or ECDSA, and AES-256-CBC with
 // RSA-OAEP or static ECDH key management. CBC provides no authentication.
 // Authenticate the plaintext before use and avoid exposing decryption errors
-// to untrusted callers. Supply VerifyOptions.Roots to validate signer trust.
+// to untrusted callers. VerifySignedData requires VerifyOptions.Roots to
+// validate signer trust; skipping it needs an explicit InsecureSkipChainVerify.
 package cms

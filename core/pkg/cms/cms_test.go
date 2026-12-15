@@ -76,7 +76,7 @@ func buildKeyPackage(t *testing.T, genKey crypto.Signer, recipCert, kgaCert *x50
 
 // openKeyPackage mirrors the client side: open the EnvelopedData, verify the
 // SignedData, and parse out the delivered key.
-func openKeyPackage(t *testing.T, env []byte, recipient crypto.Signer, extraCerts []*x509.Certificate) crypto.Signer {
+func openKeyPackage(t *testing.T, env []byte, recipient crypto.Signer, extraCerts []*x509.Certificate, kgaCert *x509.Certificate) crypto.Signer {
 	t.Helper()
 	content, contentType, err := DecryptEnvelopedData(env, recipient, extraCerts)
 	if err != nil {
@@ -85,7 +85,9 @@ func openKeyPackage(t *testing.T, env []byte, recipient crypto.Signer, extraCert
 	if !contentType.Equal(OIDSignedData()) {
 		t.Fatalf("enveloped content type = %v, want SignedData", contentType)
 	}
-	verified, err := VerifySignedData(content, extraCerts, VerifyOptions{RequiredEKUs: []asn1.ObjectIdentifier{oidCmKGA}})
+	roots := x509.NewCertPool()
+	roots.AddCert(kgaCert)
+	verified, err := VerifySignedData(content, extraCerts, VerifyOptions{Roots: roots, RequiredEKUs: []asn1.ObjectIdentifier{oidCmKGA}})
 	if err != nil {
 		t.Fatalf("VerifySignedData: %v", err)
 	}
@@ -132,7 +134,7 @@ func TestSignedEnveloped_KTRI(t *testing.T) {
 		t.Fatalf("ktri keyEncAlg = %v, want id-RSAES-OAEP", ktri.KeyEncryptionAlgorithm.Algorithm)
 	}
 
-	delivered := openKeyPackage(t, env, recipKey, []*x509.Certificate{recipCert, kgaCert})
+	delivered := openKeyPackage(t, env, recipKey, []*x509.Certificate{recipCert, kgaCert}, kgaCert)
 	got := delivered.Public().(*ecdsa.PublicKey)
 	if !got.Equal(&genKey.PublicKey) {
 		t.Fatal("delivered key does not match the generated key")
@@ -176,7 +178,7 @@ func TestSignedEnveloped_KARI(t *testing.T) {
 	require.Equal(t, recipCert.SubjectKeyId, ski)
 
 	// The originator cert is required in extraCerts for ECDH.
-	delivered := openKeyPackage(t, env, recipKey, []*x509.Certificate{origCert, kgaCert})
+	delivered := openKeyPackage(t, env, recipKey, []*x509.Certificate{origCert, kgaCert}, kgaCert)
 	got := delivered.Public().(*rsa.PublicKey)
 	if !got.Equal(&genKey.PublicKey) {
 		t.Fatal("delivered key does not match the generated key")
@@ -317,10 +319,10 @@ func TestVerifySignedDataChecks(t *testing.T) {
 	roots.AddCert(cert)
 	_, err = VerifySignedData(der, nil, VerifyOptions{Roots: roots})
 	require.NoError(t, err)
-	_, err = VerifySignedData(der, nil, VerifyOptions{RequiredEKUs: []asn1.ObjectIdentifier{oidCmKGA}})
-	require.Error(t, err)
+	_, err = VerifySignedData(der, nil, VerifyOptions{Roots: roots, RequiredEKUs: []asn1.ObjectIdentifier{oidCmKGA}})
+	require.ErrorContains(t, err, "lacks required extended key usage")
 	tampered := bytes.Replace(der, input.EContent, []byte("other"), 1)
-	_, err = VerifySignedData(tampered, nil, VerifyOptions{})
+	_, err = VerifySignedData(tampered, nil, VerifyOptions{Roots: roots})
 	require.Error(t, err)
 	input.Signer, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -328,12 +330,34 @@ func TestVerifySignedDataChecks(t *testing.T) {
 	require.Error(t, err, "mismatched signer")
 }
 
+func TestVerifySignedDataRequiresTrustDecision(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	attackerCert := makeCert(t, key, "attacker", []asn1.ObjectIdentifier{oidCmKGA})
+	der, err := BuildSignedData(SignedDataInput{EContentType: OIDData(), EContent: []byte("hello"), SignerCert: attackerCert, Signer: key})
+	require.NoError(t, err)
+
+	_, err = VerifySignedData(der, nil, VerifyOptions{RequiredEKUs: []asn1.ObjectIdentifier{oidCmKGA}})
+	require.ErrorContains(t, err, "Roots is required")
+
+	_, err = VerifySignedData(der, nil, VerifyOptions{InsecureSkipChainVerify: true})
+	require.NoError(t, err)
+
+	roots := x509.NewCertPool()
+	roots.AddCert(attackerCert)
+	_, err = VerifySignedData(der, nil, VerifyOptions{Roots: roots, InsecureSkipChainVerify: true})
+	require.ErrorContains(t, err, "mutually exclusive")
+}
+
 func TestSignedEmptyContent(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
-	der, err := BuildSignedData(SignedDataInput{EContentType: OIDData(), EContent: []byte{}, SignerCert: makeCert(t, key, "signer", nil), Signer: key})
+	cert := makeCert(t, key, "signer", nil)
+	der, err := BuildSignedData(SignedDataInput{EContentType: OIDData(), EContent: []byte{}, SignerCert: cert, Signer: key})
 	require.NoError(t, err)
-	verified, err := VerifySignedData(der, nil, VerifyOptions{})
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
+	verified, err := VerifySignedData(der, nil, VerifyOptions{Roots: roots})
 	require.NoError(t, err)
 	require.Equal(t, []byte{}, verified.EContent)
 }
@@ -345,15 +369,20 @@ func TestVerifySignedDataStandardEKU(t *testing.T) {
 	cert := makeCert(t, key, "code", []asn1.ObjectIdentifier{codeSigning})
 	der, err := BuildSignedData(SignedDataInput{EContentType: OIDData(), EContent: []byte("code"), SignerCert: cert, Signer: key})
 	require.NoError(t, err)
-	_, err = VerifySignedData(der, nil, VerifyOptions{RequiredEKUs: []asn1.ObjectIdentifier{codeSigning}})
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
+	_, err = VerifySignedData(der, nil, VerifyOptions{Roots: roots, RequiredEKUs: []asn1.ObjectIdentifier{codeSigning}})
 	require.NoError(t, err)
 }
 
 func TestRejectInvalidSignatureAndAttributes(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
-	der, err := BuildSignedData(SignedDataInput{EContentType: OIDData(), EContent: []byte("hello"), SignerCert: makeCert(t, key, "signer", nil), Signer: key})
+	cert := makeCert(t, key, "signer", nil)
+	der, err := BuildSignedData(SignedDataInput{EContentType: OIDData(), EContent: []byte("hello"), SignerCert: cert, Signer: key})
 	require.NoError(t, err)
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
 	for _, change := range []func(*SignerInfo){
 		func(si *SignerInfo) { si.Signature[0] ^= 1 },
 		func(si *SignerInfo) { si.SignedAttrs = append(si.SignedAttrs, si.SignedAttrs[0]) },
@@ -365,7 +394,7 @@ func TestRejectInvalidSignatureAndAttributes(t *testing.T) {
 		change(&sd.SignerInfos[0])
 		invalid, err := sd.MarshalDER()
 		require.NoError(t, err)
-		_, err = VerifySignedData(invalid, nil, VerifyOptions{})
+		_, err = VerifySignedData(invalid, nil, VerifyOptions{Roots: roots})
 		require.Error(t, err)
 	}
 }
