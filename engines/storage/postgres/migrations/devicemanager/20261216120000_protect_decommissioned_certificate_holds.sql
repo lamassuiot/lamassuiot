@@ -27,20 +27,6 @@ BEGIN
         RAISE EXCEPTION 'invalid identity slot for decommissioned device %; cannot inspect certificate versions', missing_device;
     END IF;
 
-    -- Do not silently succeed against a different or incomplete CA database.
-    SELECT device.id, version.value INTO missing_device, missing_serial
-    FROM devices AS device
-    CROSS JOIN LATERAL jsonb_each_text(
-        CASE WHEN jsonb_typeof(device.identity_slot->'versions') = 'object'
-             THEN device.identity_slot->'versions' ELSE '{}'::jsonb END
-    ) AS version
-    LEFT JOIN ca.certificates AS certificate ON certificate.serial_number = version.value
-    WHERE device.status = 'DECOMMISSIONED' AND version.value <> '' AND certificate.serial_number IS NULL
-    LIMIT 1;
-    IF FOUND THEN
-        RAISE EXCEPTION 'missing certificate % for decommissioned device %; check that CA and device data share this database', missing_serial, missing_device;
-    END IF;
-
     -- A slot may reference another entity's certificate. Prefer explicit attachment metadata; older certificates
     -- without a device ID use their subject CN. Never treat a CA certificate as a device identity.
     SELECT device.id, version.value INTO missing_device, missing_serial

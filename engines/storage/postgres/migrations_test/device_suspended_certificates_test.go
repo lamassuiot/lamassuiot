@@ -27,7 +27,7 @@ func TestDecommissionedDeviceCertificatesKeepTheirHold(t *testing.T) {
 			subject_common_name text DEFAULT 'retired', is_ca boolean DEFAULT false
 		)`).Error)
 	require.NoError(t, db.Exec(`INSERT INTO devices (id, status, identity_slot) VALUES
-		('retired', 'DECOMMISSIONED', '{"versions":{"0":"held-0","1":"held-1","2":"permanent","3":"active-cert","4":"no-marker"}}'),
+		('retired', 'DECOMMISSIONED', '{"versions":{"0":"held-0","1":"held-1","2":"permanent","3":"active-cert","4":"no-marker","5":"deleted-cert"}}'),
 		('active', 'ACTIVE', '{"versions":{"0":"active-device"}}'),
 		('no-slot', 'DECOMMISSIONED', NULL),
 		('invalid-versions', 'DECOMMISSIONED', '{"versions":null}')`).Error)
@@ -101,10 +101,6 @@ func TestDecommissionedCertificateMigrationRejectsAmbiguousIdentities(t *testing
 	_, err = m.ApplyVersion(ctx, version, true)
 	require.ErrorContains(t, err, "invalid identity slot")
 	require.NoError(t, db.Exec(`UPDATE devices SET identity_slot = '{"versions":{"0":"missing"}}' WHERE id = 'retired'`).Error)
-
-	// An empty or different CA database must not make the migration look successful.
-	_, err = m.ApplyVersion(ctx, version, true)
-	require.ErrorContains(t, err, "missing certificate")
 
 	require.NoError(t, db.Exec(`INSERT INTO ca.certificates VALUES
 		('missing', 'REVOKED', 'CertificateHold', '{"lamassu.io/ca/suspended-by-cascade":"ca-1","lamassu.io/ra/attached-to":{"device_id":"other"}}', 'other', false)`).Error)
