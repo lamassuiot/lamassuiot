@@ -829,16 +829,14 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 			return nil, errs.ErrDeviceInvalidStatus
 		}
 
-		switch {
-		case device.IdentitySlot == nil:
-			// A registered device without identity is enrolling for the first time: there is nothing to replace.
-			lFunc.Debugf("device '%s' has no identity yet. Continuing with its first enrollment", csr.Subject.CommonName)
-		case enrollSettings.EnableReplaceableEnrollment:
+		if enrollSettings.EnableReplaceableEnrollment {
 			lFunc.Debugf("DMS allows new enrollments. Continuing enrollment for device '%s'", csr.Subject.CommonName)
 			// The certificate the device uses now is revoked only once the new one is bound to the device.
-			supersededSN = device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion]
-		default:
-			lFunc.Debugf("aborting enrollment. device '%s' already has an identity and the DMS forbids replacing it. enable enable_replaceable_enrollment in the DMS or renew with simplereenroll", csr.Subject.CommonName)
+			if device.IdentitySlot != nil {
+				supersededSN = device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion]
+			}
+		} else {
+			lFunc.Debugf("aborting enrollment. DMS forbids new enrollments. consider switching NewEnrollment option ON in the DMS")
 			return nil, fmt.Errorf("forbiddenNewEnrollment")
 		}
 	}

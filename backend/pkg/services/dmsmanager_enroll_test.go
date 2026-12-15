@@ -108,22 +108,32 @@ func (fx *enrollFixture) enroll() (*x509.Certificate, error) {
 	return fx.svc.Enroll(context.Background(), fx.csr, enrollDMSID)
 }
 
-func TestEnrollDeviceWithoutIdentityIsFirstEnrollment(t *testing.T) {
-	for _, replaceable := range []bool{false, true} {
-		t.Run(map[bool]string{false: "replaceable off", true: "replaceable on"}[replaceable], func(t *testing.T) {
-			fx := newEnrollFixture(t, replaceable)
-			fx.readsDevice(models.DeviceNoIdentity, "")
-			fx.signs()
-			fx.binds(models.DeviceEventTypeProvisioned)
+func TestEnrollDeviceWithoutIdentity(t *testing.T) {
+	t.Run("replaceable off is refused before signing", func(t *testing.T) {
+		fx := newEnrollFixture(t, false)
+		fx.readsDevice(models.DeviceNoIdentity, "")
 
-			crt, err := fx.enroll()
+		_, err := fx.enroll()
 
-			require.NoError(t, err)
-			assert.NotNil(t, crt)
-			fx.ca.AssertNotCalled(t, "UpdateCertificateStatus", mock.Anything, mock.Anything)
-			fx.dms.AssertExpectations(t)
-		})
-	}
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "forbiddenNewEnrollment")
+		fx.ca.AssertNotCalled(t, "SignCertificate", mock.Anything, mock.Anything)
+		fx.dms.AssertNotCalled(t, "BindIdentityToDevice", mock.Anything, mock.Anything)
+	})
+
+	t.Run("replaceable on enrolls it without revoking anything", func(t *testing.T) {
+		fx := newEnrollFixture(t, true)
+		fx.readsDevice(models.DeviceNoIdentity, "")
+		fx.signs()
+		fx.binds(models.DeviceEventTypeProvisioned)
+
+		crt, err := fx.enroll()
+
+		require.NoError(t, err)
+		assert.NotNil(t, crt)
+		fx.ca.AssertNotCalled(t, "UpdateCertificateStatus", mock.Anything, mock.Anything)
+		fx.dms.AssertExpectations(t)
+	})
 }
 
 func TestEnrollDeviceWithIdentity(t *testing.T) {
