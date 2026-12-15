@@ -190,7 +190,7 @@ func TestEnrollReenroll(t *testing.T) {
 			contentType:    "application/pkcs10",
 			body:           base64.StdEncoding.EncodeToString(csrDERBlock.Bytes),
 			expectedStatus: http.StatusConflict,
-			expectedError:  errs.ErrDeviceInvalidStatus.Error(),
+			expectedError:  `{"err":"enrollment denied"}`,
 			mockSetup: func(m *smock.MockESTService) {
 				m.On("Enroll", mock.Anything, mock.Anything, "aps").Return((*x509.Certificate)(nil), errs.ErrDeviceInvalidStatus)
 			},
@@ -202,9 +202,21 @@ func TestEnrollReenroll(t *testing.T) {
 			contentType:    "application/pkcs10",
 			body:           base64.StdEncoding.EncodeToString(csrDERBlock.Bytes),
 			expectedStatus: http.StatusConflict,
-			expectedError:  errs.ErrDeviceInvalidStatus.Error(),
+			expectedError:  `{"err":"enrollment denied"}`,
 			mockSetup: func(m *smock.MockESTService) {
 				m.On("Reenroll", mock.Anything, mock.Anything, "aps").Return((*x509.Certificate)(nil), errs.ErrDeviceInvalidStatus)
+			},
+			resultCheck: func(t *testing.T, m *smock.MockESTService, res *http.Response) {},
+		},
+		{
+			name:           "ReEnroll of an unknown device",
+			url:            "/.well-known/est/aps/simplereenroll",
+			contentType:    "application/pkcs10",
+			body:           base64.StdEncoding.EncodeToString(csrDERBlock.Bytes),
+			expectedStatus: http.StatusConflict,
+			expectedError:  `{"err":"enrollment denied"}`,
+			mockSetup: func(m *smock.MockESTService) {
+				m.On("Reenroll", mock.Anything, mock.Anything, "aps").Return((*x509.Certificate)(nil), errs.ErrDeviceNotFound)
 			},
 			resultCheck: func(t *testing.T, m *smock.MockESTService, res *http.Response) {},
 		},
@@ -319,7 +331,7 @@ func TestServerKeyGen(t *testing.T) {
 			contentType:    "application/pkcs10",
 			body:           base64.StdEncoding.EncodeToString(csrDERBlock.Bytes),
 			expectedStatus: http.StatusConflict,
-			expectedError:  errs.ErrDeviceInvalidStatus.Error(),
+			expectedError:  `{"err":"enrollment denied"}`,
 			mockSetup: func(m *smock.MockESTService) {
 				m.On("ServerKeyGen", mock.Anything, mock.Anything, "aps").Return((*x509.Certificate)(nil), nil, errs.ErrDeviceInvalidStatus)
 			},

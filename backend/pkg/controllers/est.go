@@ -27,14 +27,15 @@ type estHttpRoutes struct {
 	logger *logrus.Entry
 }
 
-// estErrorStatus is the HTTP status of an enrollment the service rejected. A device whose status does not allow it (a
-// decommissioned device) conflicts with the request: 409, a 4xx, so that the client does not retry as it would after a
-// 5xx.
-func estErrorStatus(err error) int {
-	if errors.Is(err, errs.ErrDeviceInvalidStatus) {
-		return http.StatusConflict
+// The CSR names the device. Keep device-specific refusal reasons in the service
+// logs so an EST client cannot distinguish a retired device from other denials.
+func writeESTError(ctx *gin.Context, err error) {
+	if errors.Is(err, errs.ErrDMSEnrollmentDenied) || errors.Is(err, errs.ErrDeviceInvalidStatus) ||
+		errors.Is(err, errs.ErrDeviceNotFound) || errors.Is(err, errs.ErrDeviceAlreadyExists) {
+		ctx.JSON(http.StatusConflict, gin.H{"err": errs.ErrDMSEnrollmentDenied.Error()})
+		return
 	}
-	return http.StatusInternalServerError
+	ctx.JSON(http.StatusInternalServerError, gin.H{"err": err.Error()})
 }
 
 var (
@@ -125,7 +126,7 @@ func (r *estHttpRoutes) EnrollReenroll(ctx *gin.Context) {
 		signedCrt, err = r.svc.Enroll(ctx.Request.Context(), csr, params.APS)
 	}
 	if err != nil {
-		ctx.JSON(estErrorStatus(err), gin.H{"err": err.Error()})
+		writeESTError(ctx, err)
 		return
 	}
 
@@ -190,7 +191,7 @@ func (r *estHttpRoutes) ServerKeyGen(ctx *gin.Context) {
 
 	crt, key, err := r.svc.ServerKeyGen(ctx.Request.Context(), csr, params.APS)
 	if err != nil {
-		ctx.JSON(estErrorStatus(err), gin.H{"err": err.Error()})
+		writeESTError(ctx, err)
 		return
 	}
 

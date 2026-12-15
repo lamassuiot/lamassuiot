@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	"github.com/go-playground/validator/v10"
+	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
@@ -464,6 +465,32 @@ func (svc DeviceManagerServiceBackend) revokeIdentityForGood(ctx context.Context
 	return nil
 }
 
+func activeIdentitySerial(device *models.Device) string {
+	if device.IdentitySlot == nil {
+		return ""
+	}
+	return device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion]
+}
+
+// A caller can supply slot serials. Check ownership on the certificate itself.
+// Legacy bindings can have a different CN, and older versions lose their
+// attachment on renewal, so use the CN only when there is no attached device.
+func certificateBelongsToDevice(crt *models.Certificate, deviceID string) bool {
+	if deviceID == "" || crt.IsCA || (crt.Certificate != nil && crt.Certificate.IsCA) {
+		return false
+	}
+	// A null or malformed device_id is not a legacy record with no device_id.
+	var attached map[string]any
+	found, err := helpers.GetMetadataToStruct(crt.Metadata, models.DMSAttachedToDeviceKey, &attached)
+	if err != nil || (found && attached == nil) {
+		return false
+	}
+	if owner, present := attached["device_id"]; present && owner != "" {
+		return owner == deviceID
+	}
+	return crt.Subject.CommonName == deviceID
+}
+
 func (svc DeviceManagerServiceBackend) revokeCertificateForGood(ctx context.Context, lFunc *logrus.Entry, deviceID, certSN string) error {
 	if certSN == "" {
 		return nil
@@ -482,6 +509,10 @@ func (svc DeviceManagerServiceBackend) revokeCertificateForGood(ctx context.Cont
 
 	onHold := crt.Status == models.StatusRevoked && crt.RevocationReason == ocsp.CertificateHold
 	if crt.Status != models.StatusActive && !onHold {
+		return nil
+	}
+	if !certificateBelongsToDevice(crt, deviceID) {
+		lFunc.Warnf("skipping revocation of certificate %q because ownership by device %q could not be verified", certSN, deviceID)
 		return nil
 	}
 
@@ -567,13 +598,24 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceIdentitySlot(ctx context.Cont
 	var newDevStatus models.DeviceStatus
 	switch input.Slot.Status {
 	case models.SlotRevoke:
-		sn := device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion]
+		sn := activeIdentitySerial(device)
+		if sn == "" {
+			return nil, errs.ErrDeviceInvalidStatus
+		}
 		crt, err := svc.caClient.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{
 			SerialNumber: sn,
 		})
+		if errors.Is(err, errs.ErrCertificateNotFound) {
+			return nil, errs.ErrDeviceInvalidStatus
+		}
 		if err != nil {
 			lFunc.Errorf("could not get identity slot for device %s: %s", input.ID, err)
 			return nil, err
+		}
+
+		if !certificateBelongsToDevice(crt, device.ID) {
+			lFunc.Warnf("cannot revoke certificate %q through device %q with unverified ownership", sn, device.ID)
+			return nil, errs.ErrDeviceInvalidStatus
 		}
 
 		// A certificate on hold stays as it is with SyncCertificateStatus (the slot only follows it). Otherwise an

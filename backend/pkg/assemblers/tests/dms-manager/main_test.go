@@ -455,6 +455,16 @@ func TestGetMissingDMSShouldFail(t *testing.T) {
 	assert.ErrorIs(t, err, errs.ErrDMSNotFound)
 }
 
+// A retired device must be indistinguishable from other enrollment refusals.
+func assertEnrollmentDenied(t *testing.T, err error) {
+	t.Helper()
+	var refusal est.Error
+	if assert.ErrorAs(t, err, &refusal) {
+		assert.Equal(t, http.StatusConflict, refusal.StatusCode())
+		assert.JSONEq(t, `{"err":"enrollment denied"}`, refusal.Error())
+	}
+}
+
 func TestESTEnroll(t *testing.T) {
 	// t.Parallel()
 	ctx := context.Background()
@@ -921,16 +931,7 @@ func TestESTEnroll(t *testing.T) {
 				_, err = estCli.Enroll(context.Background(), enrollCSR)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := "device not preregistered"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "Err/UnauthorizedValidationCA",
@@ -1325,16 +1326,7 @@ func TestESTEnroll(t *testing.T) {
 				_, err = estCli.Enroll(context.Background(), enrollCSR)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := "forbiddenNewEnrollment"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			// A decommissioned device is retired for good: even a DMS that allows replacing enrollments must not
@@ -1406,16 +1398,7 @@ func TestESTEnroll(t *testing.T) {
 
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := errs.ErrDeviceInvalidStatus.Error()
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "Err/BelongsToOtherDMS",
@@ -1492,16 +1475,7 @@ func TestESTEnroll(t *testing.T) {
 				_, err = estCli.Enroll(context.Background(), enrollCSR)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := "device already registered to another DMS"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "OK/ExternalWebHook",
@@ -4000,16 +3974,7 @@ func TestESTReEnroll(t *testing.T) {
 				_, err = estCli.Reenroll(context.Background(), newCsr)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := "invalid reenroll window"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "OK/AllowExpired",
@@ -4395,16 +4360,7 @@ func TestESTReEnroll(t *testing.T) {
 				_, err = estCli.Reenroll(context.Background(), newCsr)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := "invalid RawSubject bytes"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "OK/PEMOutput",

@@ -188,7 +188,7 @@ paths:
                 $ref: '#/components/schemas/Device'
         '400': { $ref: '#/components/responses/BadRequest' }
         '422':
-          description: Device status does not allow updating the identity slot (decommissioned device)
+          description: The device is decommissioned or the identity to revoke is missing or does not belong to the device.
           content:
             application/json:
               schema:

@@ -20,6 +20,7 @@ func RegisterGoMigrations(dbname string) {
 		ca.Register20261030120000CertificateKeyForeignKey()
 	case "devicemanager":
 		devicemanager.Register20250925120000RemoveSerialHyphens()
+		devicemanager.Register20261216120000ProtectDecommissionedCertificateHolds()
 	case "dmsmanager":
 		dmsmanager.Register20241230124809ServerkeygenRevokereenroll()
 		dmsmanager.Register20250612100530ESTVerifyCSRSignature()

@@ -151,6 +151,7 @@ func newSlotFixture(t *testing.T, slotStatus models.SlotStatus) (*DeviceManagerS
 
 	ca := &slotCA{cert: models.Certificate{
 		SerialNumber: "sn-1", Status: models.StatusRevoked, RevocationReason: ocsp.CertificateHold,
+		Subject:  models.Subject{CommonName: "dev-1"},
 		Metadata: map[string]any{models.CAMetadataSuspendedByCascadeKey: "ca-1"},
 	}}
 	repo := &slotDevicesRepo{device: models.Device{
@@ -163,6 +164,10 @@ func newSlotFixture(t *testing.T, slotStatus models.SlotStatus) (*DeviceManagerS
 	svc := &DeviceManagerServiceBackend{devicesStorage: repo, caClient: ca, logger: logrus.NewEntry(logger)}
 	svc.service = svc
 	return svc, ca
+}
+
+func activeDeviceCertificate(sn string) models.Certificate {
+	return models.Certificate{SerialNumber: sn, Status: models.StatusActive, Subject: models.Subject{CommonName: "dev-1"}}
 }
 
 func revokedSlot() models.Slot[string] {
@@ -251,7 +256,7 @@ func TestDecommissioningADeviceWhoseCertificateIsOnHoldRevokesItForGood(t *testi
 // has not reached the device yet). Decommissioning revokes that certificate too.
 func TestDecommissioningADeviceWithARevokedSlotButAnActiveCertificateRevokesIt(t *testing.T) {
 	svc, ca := newSlotFixture(t, models.SlotRevoke)
-	ca.cert = models.Certificate{SerialNumber: "sn-1", Status: models.StatusActive, Metadata: map[string]any{}}
+	ca.cert = activeDeviceCertificate("sn-1")
 
 	decommission(t, svc)
 
@@ -274,7 +279,7 @@ func TestDecommissionThatCannotRevokeStoresNothing(t *testing.T) {
 		{name: "CannotReadHeldCertificate", slotStatus: models.SlotRevoke, setup: func(ca *slotCA) { ca.getErr = caDown }},
 		{name: "CannotRevokeHeldCertificate", slotStatus: models.SlotRevoke, setup: func(ca *slotCA) { ca.updateErr = caDown }},
 		{name: "CannotRevokeActiveCertificate", slotStatus: models.SlotActive, setup: func(ca *slotCA) {
-			ca.cert = models.Certificate{SerialNumber: "sn-1", Status: models.StatusActive, Metadata: map[string]any{}}
+			ca.cert = activeDeviceCertificate("sn-1")
 			ca.updateErr = caDown
 		}},
 	}
@@ -297,7 +302,7 @@ func TestDecommissionThatCannotRevokeStoresNothing(t *testing.T) {
 // stores it without revoking again.
 func TestRetryingADecommissionThatCouldNotBeStoredCompletesIt(t *testing.T) {
 	svc, ca := newSlotFixture(t, models.SlotActive)
-	ca.cert = models.Certificate{SerialNumber: "sn-1", Status: models.StatusActive, Metadata: map[string]any{}}
+	ca.cert = activeDeviceCertificate("sn-1")
 	repo := svc.devicesStorage.(*slotDevicesRepo)
 	repo.updateErr = errors.New("database unavailable")
 
@@ -314,7 +319,7 @@ func TestRetryingADecommissionThatCouldNotBeStoredCompletesIt(t *testing.T) {
 // A writer that read the device before a concurrent decommission cannot overwrite it: its slot write is rejected.
 func TestSlotWriteAfterAConcurrentDecommissionIsRejected(t *testing.T) {
 	svc, ca := newSlotFixture(t, models.SlotActive)
-	ca.cert = models.Certificate{SerialNumber: "sn-1", Status: models.StatusActive, Metadata: map[string]any{}}
+	ca.cert = activeDeviceCertificate("sn-1")
 	repo := svc.devicesStorage.(*slotDevicesRepo)
 	repo.device.Status = models.DeviceDecommissioned
 	repo.staleRead = models.DeviceActive
@@ -346,7 +351,7 @@ func TestMetadataUpdateKeepsAConcurrentDecommission(t *testing.T) {
 // A certificate already revoked for good stays as it is: the CA could not change it anyway.
 func TestDecommissioningADeviceWhoseCertificateIsRevokedForGoodLeavesIt(t *testing.T) {
 	svc, ca := newSlotFixture(t, models.SlotRevoke)
-	ca.cert = models.Certificate{SerialNumber: "sn-1", Status: models.StatusRevoked, RevocationReason: ocsp.KeyCompromise, Metadata: map[string]any{}}
+	ca.cert.RevocationReason = ocsp.KeyCompromise
 
 	decommission(t, svc)
 
@@ -360,11 +365,12 @@ func TestDecommissioningADeviceWhoseCertificateIsRevokedForGoodLeavesIt(t *testi
 func olderVersionsFixture(t *testing.T, slotStatus models.SlotStatus) (*DeviceManagerServiceBackend, *slotCA) {
 	t.Helper()
 	svc, ca := newSlotFixture(t, slotStatus)
-	ca.cert = models.Certificate{SerialNumber: "sn-4", Status: models.StatusActive, Metadata: map[string]any{}}
+	ca.cert = activeDeviceCertificate("sn-4")
 	ca.older = map[string]*models.Certificate{
-		"sn-0": {SerialNumber: "sn-0", Status: models.StatusActive, Metadata: map[string]any{}},
+		"sn-0": {SerialNumber: "sn-0", Status: models.StatusActive, Subject: models.Subject{CommonName: "dev-1"}},
 		"sn-1": {SerialNumber: "sn-1", Status: models.StatusRevoked, RevocationReason: ocsp.CertificateHold,
-			Metadata: map[string]any{models.CAMetadataSuspendedByCascadeKey: "ca-1"}},
+			Subject:  models.Subject{CommonName: "legacy-cn"},
+			Metadata: map[string]any{models.CAMetadataSuspendedByCascadeKey: "ca-1", models.DMSAttachedToDeviceKey: map[string]any{"device_id": "dev-1"}}},
 		"sn-2": {SerialNumber: "sn-2", Status: models.StatusRevoked, RevocationReason: ocsp.Superseded, Metadata: map[string]any{}},
 		"sn-3": {SerialNumber: "sn-3", Status: models.StatusExpired, Metadata: map[string]any{}},
 	}
@@ -426,4 +432,75 @@ func TestDecommissionThatCannotRevokeAnOlderVersionStoresNothing(t *testing.T) {
 	decommission(t, svc)
 	require.ElementsMatch(t, []string{"sn-0", "sn-1", "sn-4"}, revokedSerials(ca))
 	require.Len(t, revokedSerials(ca), 3, "the retry revoked again what the first attempt revoked: %v", firstAttempt)
+}
+
+func TestDecommissionSkipsUnrelatedCertificates(t *testing.T) {
+	svc, ca := olderVersionsFixture(t, models.SlotActive)
+	ca.older["sn-0"].Subject.CommonName = "another-device"
+	ca.older["sn-1"].Subject.CommonName = "dev-1"
+	ca.older["sn-1"].Metadata[models.DMSAttachedToDeviceKey] = map[string]any{"device_id": "another-device"}
+	ca.older["sn-2"].Status = models.StatusActive
+	ca.older["sn-2"].IsCA = true
+	ca.older["sn-2"].Subject.CommonName = "dev-1"
+	ca.older["sn-3"].Status = models.StatusActive
+	ca.older["sn-3"].Subject.CommonName = "dev-1"
+	ca.older["sn-3"].Metadata[models.DMSAttachedToDeviceKey] = map[string]any{"device_id": 42}
+
+	decommission(t, svc)
+
+	require.Equal(t, []string{"sn-4"}, revokedSerials(ca))
+	require.Equal(t, "ca-1", ca.older["sn-1"].Metadata[models.CAMetadataSuspendedByCascadeKey])
+}
+
+func TestRevokingSlotRequiresAnExistingIdentity(t *testing.T) {
+	svc, ca := newSlotFixture(t, models.SlotActive)
+	ca.repo.device.IdentitySlot = nil
+	_, err := svc.UpdateDeviceIdentitySlot(context.Background(), coreservices.UpdateDeviceIdentitySlotInput{
+		ID: "dev-1", Slot: revokedSlot(),
+	})
+	require.ErrorIs(t, err, errs.ErrDeviceInvalidStatus)
+	require.Empty(t, ca.updates)
+}
+
+func TestRevokingSlotRejectsForeignCertificate(t *testing.T) {
+	svc, ca := newSlotFixture(t, models.SlotActive)
+	ca.cert.Subject.CommonName = "another-device"
+
+	_, err := svc.UpdateDeviceIdentitySlot(context.Background(), coreservices.UpdateDeviceIdentitySlotInput{
+		ID: "dev-1", Slot: revokedSlot(),
+	})
+	require.ErrorIs(t, err, errs.ErrDeviceInvalidStatus)
+	require.Empty(t, ca.updates)
+	require.Equal(t, models.SlotActive, ca.repo.device.IdentitySlot.Status)
+}
+
+func TestDecommissionDoesNotTrustMalformedAttachmentsOrLegacyCACertificates(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		attachment  any
+		certificate *models.X509Certificate
+	}{
+		{name: "null attachment"},
+		{name: "null owner", attachment: map[string]any{"device_id": nil}},
+		{name: "legacy CA flag", attachment: models.CAAttachedToDevice{DeviceID: "dev-1"}, certificate: &models.X509Certificate{IsCA: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, ca := newSlotFixture(t, models.SlotRevoke)
+			ca.cert.Metadata[models.DMSAttachedToDeviceKey] = tc.attachment
+			ca.cert.Certificate = tc.certificate
+			decommission(t, svc)
+			require.Empty(t, ca.updates)
+			require.Equal(t, "ca-1", ca.cert.Metadata[models.CAMetadataSuspendedByCascadeKey])
+		})
+	}
+}
+
+func TestRevokingSlotWithDeletedCertificateIsRejected(t *testing.T) {
+	svc, ca := newSlotFixture(t, models.SlotActive)
+	ca.getErr = errs.ErrCertificateNotFound
+	_, err := svc.UpdateDeviceIdentitySlot(context.Background(), coreservices.UpdateDeviceIdentitySlotInput{
+		ID: "dev-1", Slot: revokedSlot(),
+	})
+	require.ErrorIs(t, err, errs.ErrDeviceInvalidStatus)
+	require.Empty(t, ca.updates)
 }
