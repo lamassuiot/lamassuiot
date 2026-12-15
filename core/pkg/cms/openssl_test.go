@@ -58,6 +58,11 @@ func TestOpenSSLInterop(t *testing.T) {
 	// OpenSSL only encrypts with an ephemeral originator key, so kari is
 	// checked in the Go to OpenSSL direction: OpenSSL derives the KEK itself.
 	t.Run("Go to OpenSSL kari", func(t *testing.T) {
+		// LibreSSL and older OpenSSL builds lack -originator.
+		help, _ := exec.Command(openssl, "cms", "-help").CombinedOutput()
+		if !bytes.Contains(help, []byte("-originator")) {
+			t.Skip("openssl cms does not support -originator")
+		}
 		writeECKey := func(name string, key *ecdsa.PrivateKey, cert *x509.Certificate) (string, string) {
 			der, err := x509.MarshalPKCS8PrivateKey(key)
 			require.NoError(t, err)

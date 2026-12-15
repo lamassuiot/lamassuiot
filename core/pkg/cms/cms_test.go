@@ -424,6 +424,66 @@ func TestDecryptEnvelopedDataRejectsInvalidInput(t *testing.T) {
 	require.Error(t, err)
 }
 
+// RFC 4055 §4.1: decryption MUST accept an explicit id-pSpecified with an
+// empty P as well as an absent pSourceFunc.
+func TestDecryptKTRIExplicitPSourceFunc(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	der, err := BuildEnvelopedData(EnvelopedDataInput{ContentType: OIDData(), Content: []byte("hello"), RecipientCert: makeCert(t, key, "recipient", nil)})
+	require.NoError(t, err)
+	withPSource := func(p []byte) []byte {
+		env, err := ParseEnvelopedData(der)
+		require.NoError(t, err)
+		var ktri KeyTransRecipientInfo
+		_, err = asn1.Unmarshal(env.RecipientInfos[0].FullBytes, &ktri)
+		require.NoError(t, err)
+		var params rsaesOAEPParams
+		_, err = asn1.Unmarshal(ktri.KeyEncryptionAlgorithm.Parameters.FullBytes, &params)
+		require.NoError(t, err)
+		pValue, err := asn1.Marshal(p)
+		require.NoError(t, err)
+		paramsDER, err := asn1.Marshal(struct {
+			HashFunc    pkix.AlgorithmIdentifier `asn1:"explicit,tag:0"`
+			MaskGenFunc pkix.AlgorithmIdentifier `asn1:"explicit,tag:1"`
+			PSourceFunc pkix.AlgorithmIdentifier `asn1:"explicit,tag:2"`
+		}{params.HashFunc, params.MaskGenFunc, pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 9}, Parameters: asn1.RawValue{FullBytes: pValue}}})
+		require.NoError(t, err)
+		ktri.KeyEncryptionAlgorithm.Parameters = asn1.RawValue{FullBytes: paramsDER}
+		ktriDER, err := asn1.Marshal(ktri)
+		require.NoError(t, err)
+		env.RecipientInfos[0] = asn1.RawValue{FullBytes: ktriDER}
+		out, err := env.MarshalDER()
+		require.NoError(t, err)
+		return out
+	}
+
+	content, _, err := DecryptEnvelopedData(withPSource([]byte{}), key, nil)
+	require.NoError(t, err)
+	require.Equal(t, []byte("hello"), content)
+
+	_, _, err = DecryptEnvelopedData(withPSource([]byte("label")), key, nil)
+	require.ErrorContains(t, err, "pSourceFunc")
+}
+
+func TestAsymmetricKeyPackageErrorsKeepCause(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	pkg, err := MarshalAsymmetricKeyPackage(key)
+	require.NoError(t, err)
+	_, err = ParseAsymmetricKeyPackage(pkg[:len(pkg)-1])
+	var syntaxErr asn1.SyntaxError
+	require.ErrorAs(t, err, &syntaxErr)
+
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	idECPublicKey := []byte{0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01}
+	unknown := bytes.Replace(pkcs8, idECPublicKey, []byte{0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x7f}, 1)
+	v1, err := asn1.Marshal([]asn1.RawValue{{FullBytes: unknown}})
+	require.NoError(t, err)
+	_, err = ParseAsymmetricKeyPackage(v1)
+	require.ErrorContains(t, err, "unknown algorithm")
+}
+
 func TestAsymmetricKeyPackage(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)

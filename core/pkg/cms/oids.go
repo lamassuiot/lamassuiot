@@ -34,8 +34,9 @@ var (
 	// RFC 9481 requires RSAES-OAEP (not the legacy PKCS#1 v1.5 encryption
 	// scheme, which is vulnerable to Bleichenbacher/ROBOT-style padding-oracle
 	// attacks) for CMP central-key-generation key transport.
-	oidRSAESOAEP = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 7}
-	oidMGF1      = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 8}
+	oidRSAESOAEP  = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 7}
+	oidMGF1       = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 8}
+	oidPSpecified = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 9}
 
 	// Content and key-wrap symmetric algorithms (RFC 9481).
 	oidAES256CBC  = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 1, 42}

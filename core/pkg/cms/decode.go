@@ -68,6 +68,12 @@ func decryptKTRI(der []byte, recipient crypto.Signer) ([]byte, error) {
 	if !params.HashFunc.Algorithm.Equal(oidSHA256) || !params.MaskGenFunc.Algorithm.Equal(oidMGF1) {
 		return nil, fmt.Errorf("RSAES-OAEP must use SHA-256 and MGF1")
 	}
+	if params.PSourceFunc.Algorithm != nil {
+		var p []byte
+		if !params.PSourceFunc.Algorithm.Equal(oidPSpecified) || decodeDER(params.PSourceFunc.Parameters.FullBytes, &p) != nil || len(p) != 0 {
+			return nil, fmt.Errorf("RSAES-OAEP pSourceFunc must be id-pSpecified with an empty label")
+		}
+	}
 	var mgfHash pkix.AlgorithmIdentifier
 	if err := decodeDER(params.MaskGenFunc.Parameters.FullBytes, &mgfHash); err != nil || !mgfHash.Algorithm.Equal(oidSHA256) {
 		return nil, fmt.Errorf("RSAES-OAEP MGF1 must use SHA-256")

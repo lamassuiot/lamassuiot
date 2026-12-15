@@ -26,7 +26,7 @@ func MarshalAsymmetricKeyPackage(key crypto.Signer) ([]byte, error) {
 	}
 	var one oneAsymmetricKey
 	if err := decodeDER(pkcs8, &one); err != nil {
-		return nil, fmt.Errorf("cms: invalid PKCS#8 encoding")
+		return nil, fmt.Errorf("cms: invalid PKCS#8 encoding: %w", err)
 	}
 	one.Version = 1
 	one.PublicKey, err = publicKeyBits(key)
@@ -40,8 +40,11 @@ func MarshalAsymmetricKeyPackage(key crypto.Signer) ([]byte, error) {
 // included public key matches the private key.
 func ParseAsymmetricKeyPackage(der []byte) (crypto.Signer, error) {
 	var keys []oneAsymmetricKey
-	if err := decodeDER(der, &keys); err != nil || len(keys) != 1 {
-		return nil, fmt.Errorf("cms: expected one key in AsymmetricKeyPackage")
+	if err := decodeDER(der, &keys); err != nil {
+		return nil, fmt.Errorf("cms: decode AsymmetricKeyPackage: %w", err)
+	}
+	if len(keys) != 1 {
+		return nil, fmt.Errorf("cms: expected one key in AsymmetricKeyPackage, got %d", len(keys))
 	}
 	one := keys[0]
 	expectedVersion := 0
@@ -60,7 +63,7 @@ func ParseAsymmetricKeyPackage(der []byte) (crypto.Signer, error) {
 	}
 	privateKey, err := x509.ParsePKCS8PrivateKey(pkcs8)
 	if err != nil {
-		return nil, fmt.Errorf("cms: invalid private key")
+		return nil, fmt.Errorf("cms: invalid private key: %w", err)
 	}
 	signer, ok := privateKey.(crypto.Signer)
 	if !ok {

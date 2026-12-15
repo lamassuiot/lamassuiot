@@ -96,8 +96,11 @@ type IssuerAndSerial struct {
 	Serial    *big.Int
 }
 
-// RSAES-OAEP with explicit hash and MGF, and the default empty label.
+// RSAES-OAEP with explicit hash and MGF, and the default empty label. The
+// builder omits PSourceFunc; decryption also accepts it as id-pSpecified with
+// an empty P (RFC 4055 §4.1).
 type rsaesOAEPParams struct {
 	HashFunc    pkix.AlgorithmIdentifier `asn1:"explicit,tag:0"`
 	MaskGenFunc pkix.AlgorithmIdentifier `asn1:"explicit,tag:1"`
+	PSourceFunc pkix.AlgorithmIdentifier `asn1:"explicit,optional,tag:2"`
 }
