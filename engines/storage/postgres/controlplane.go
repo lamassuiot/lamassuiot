@@ -9,6 +9,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -90,4 +91,30 @@ func (store *ControlPlaneTenantStore) Update(ctx context.Context, tenant *models
 		return nil, err
 	}
 	return updated, nil
+}
+
+func (store *ControlPlaneTenantStore) UpdateWith(ctx context.Context, id string, fn func(tenant *models.Tenant) error) (*models.Tenant, error) {
+	var tenant models.Tenant
+	err := store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&tenant)
+		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+			return errs.ErrTenantNotFound
+		}
+		if result.Error != nil {
+			return result.Error
+		}
+
+		if err := fn(&tenant); err != nil {
+			return err
+		}
+
+		return tx.Where("id = ?", id).Select("*").Updates(&tenant).Error
+	})
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return nil, errs.ErrTenantAlreadyExists
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &tenant, nil
 }

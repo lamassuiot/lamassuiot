@@ -47,6 +47,19 @@ func (repo *tenantsRepo) Update(_ context.Context, tenant *models.Tenant) (*mode
 	return tenant, nil
 }
 
+func (repo *tenantsRepo) UpdateWith(_ context.Context, id string, fn func(tenant *models.Tenant) error) (*models.Tenant, error) {
+	tenant, ok := repo.tenants[id]
+	if !ok {
+		return nil, errs.ErrTenantNotFound
+	}
+	if err := fn(&tenant); err != nil {
+		return nil, err
+	}
+	repo.updates++
+	repo.tenants[id] = tenant
+	return &tenant, nil
+}
+
 func newTenantManagerFixture(t *testing.T) (*TenantManagerServiceBackend, *tenantsRepo) {
 	t.Helper()
 	previous := tenantManagerValidate

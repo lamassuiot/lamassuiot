@@ -14,4 +14,5 @@ type ControlPlaneTenantRepo interface {
 	SelectByID(ctx context.Context, id string) (bool, *models.Tenant, error)
 	Insert(ctx context.Context, tenant *models.Tenant) (*models.Tenant, error)
 	Update(ctx context.Context, tenant *models.Tenant) (*models.Tenant, error)
+	UpdateWith(ctx context.Context, id string, fn func(tenant *models.Tenant) error) (*models.Tenant, error)
 }

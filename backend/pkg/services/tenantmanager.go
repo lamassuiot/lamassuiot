@@ -146,34 +146,31 @@ func (svc *TenantManagerServiceBackend) UpdateTenantStatus(ctx context.Context, 
 		return nil, errs.ErrValidateBadRequest
 	}
 
-	tenant, err := svc.verifyTenantExists(ctx, lFunc, input.ID)
-	if err != nil {
-		return nil, err
-	}
+	tenant, err := svc.tenantsStorage.UpdateWith(ctx, input.ID, func(tenant *models.Tenant) error {
+		currentStatus := tenant.Status
+		tenant.Status = input.NewStatus
+		if err := tenant.Validate(); err != nil {
+			lFunc.Errorf("invalid tenant status: %s", err)
+			return errs.ErrValidateBadRequest
+		}
 
-	currentStatus := tenant.Status
-	tenant.Status = input.NewStatus
-	if err := tenant.Validate(); err != nil {
-		lFunc.Errorf("invalid tenant status: %s", err)
-		return nil, errs.ErrValidateBadRequest
-	}
+		if !models.CanTransitionTenantStatus(currentStatus, input.NewStatus) {
+			lFunc.Errorf("tenant '%s' cannot change from %s to %s", input.ID, currentStatus, input.NewStatus)
+			return errs.ErrInvalidTenantStatusTransition
+		}
 
-	if !models.CanTransitionTenantStatus(currentStatus, input.NewStatus) {
-		lFunc.Errorf("tenant '%s' cannot change from %s to %s", input.ID, currentStatus, input.NewStatus)
-		return nil, errs.ErrInvalidTenantStatusTransition
-	}
+		now := time.Now()
+		switch input.NewStatus {
+		case models.TenantDeleted:
+			tenant.DeletedAt = &now
+		case models.TenantRestoring:
+			tenant.DeletedAt = nil
+		}
+		tenant.UpdatedAt = now
 
-	now := time.Now()
-	switch input.NewStatus {
-	case models.TenantDeleted:
-		tenant.DeletedAt = &now
-	case models.TenantRestoring:
-		tenant.DeletedAt = nil
-	}
-	tenant.UpdatedAt = now
-
-	lFunc.Debugf("updating tenant '%s' status from %s to %s", input.ID, currentStatus, input.NewStatus)
-	tenant, err = svc.tenantsStorage.Update(ctx, tenant)
+		lFunc.Debugf("updating tenant '%s' status from %s to %s", input.ID, currentStatus, input.NewStatus)
+		return nil
+	})
 	if err != nil {
 		lFunc.Errorf("could not update tenant '%s' status in storage engine: %s", input.ID, err)
 		return nil, err
