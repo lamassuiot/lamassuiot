@@ -220,6 +220,10 @@ func (r *dmsManagerHttpRoutes) BindIdentityToDevice(ctx *gin.Context) {
 		BindMode:                models.DeviceEventType(requestBody.BindMode),
 	})
 	if err != nil {
+		if errors.Is(err, errs.ErrValidateBadRequest) {
+			ctx.JSON(400, gin.H{"err": err.Error()})
+			return
+		}
 		ctx.JSON(500, err)
 		return
 	}

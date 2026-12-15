@@ -828,11 +828,6 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 			return nil, errs.ErrDeviceInvalidStatus
 		}
 
-		if device.Status == models.DeviceDecommissioned {
-			lFunc.Errorf("aborting enrollment. device '%s' is decommissioned", csr.Subject.CommonName)
-			return nil, errs.ErrDeviceInvalidStatus
-		}
-
 		if enrollSettings.EnableReplaceableEnrollment {
 			lFunc.Debugf("DMS allows new enrollments. Continuing enrollment for device '%s'", csr.Subject.CommonName)
 			if device.IdentitySlot != nil {
@@ -1005,11 +1000,6 @@ func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.Cert
 	} else {
 		lFunc.Debugf("device found")
 	}
-	if device.Status == models.DeviceDecommissioned {
-		lFunc.Errorf("aborting reenrollment. device '%s' is decommissioned", device.ID)
-		return nil, errs.ErrDeviceInvalidStatus
-	}
-
 	if device.Status == models.DeviceDecommissioned {
 		lFunc.Errorf("aborting reenrollment. device '%s' is decommissioned", device.ID)
 		return nil, errs.ErrDeviceInvalidStatus

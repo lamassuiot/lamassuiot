@@ -151,10 +151,6 @@ func updateCertMetaHandler(ctx context.Context, event *event.Event, svc services
 		return nil
 	}
 
-	if dev.IdentitySlot == nil {
-		return nil
-	}
-
 	// Act only when a delta triggers. Several can trigger in the same update (the monitoring skips certificates on hold,
 	// and its period may be longer than the gap between deltas): the slot takes the most severe status they reach.
 	newlyTriggered := func(key string) bool {
