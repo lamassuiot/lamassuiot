@@ -173,6 +173,7 @@ func TestRedactConfigValueCoversSensitiveCollectionTypes(t *testing.T) {
 			"password": []string{secret},
 			"secret":   []any{Password(secret), []string{secret}},
 			"items":    []any{map[string]any{"client_secret": secret}},
+			"hostname": "database",
 		},
 	}
 
@@ -182,6 +183,10 @@ func TestRedactConfigValueCoversSensitiveCollectionTypes(t *testing.T) {
 	}
 	if strings.Contains(string(dump), secret) {
 		t.Fatalf("YAML dump exposed a sensitive value: %s", dump)
+	}
+	if !strings.Contains(string(dump), "password:\n- '*************'") ||
+		!strings.Contains(string(dump), "hostname: database") {
+		t.Fatalf("YAML dump did not preserve redacted values and diagnostics: %s", dump)
 	}
 }
 
@@ -217,6 +222,19 @@ func TestEventBusAndFSStorageYAMLRedactConfig(t *testing.T) {
 			}
 			if strings.Contains(string(dump), secret) {
 				t.Fatalf("YAML dump exposed a sensitive value: %s", dump)
+			}
+			switch tc.name {
+			case "event bus":
+				if !strings.Contains(string(dump), "password: '*************'") ||
+					!strings.Contains(string(dump), "hostname: broker") {
+					t.Fatalf("YAML dump did not preserve redacted values and diagnostics: %s", dump)
+				}
+			case "filesystem storage":
+				if !strings.Contains(string(dump), "password: '*************'") ||
+					!strings.Contains(string(dump), "client_secret: '*************'") ||
+					!strings.Contains(string(dump), "path: /tmp/data") {
+					t.Fatalf("YAML dump did not preserve redacted values and diagnostics: %s", dump)
+				}
 			}
 		})
 	}
