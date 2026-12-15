@@ -22,12 +22,12 @@ import (
 	webhookclient "github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers/webhook-client"
 	"github.com/lamassuiot/lamassuiot/v4/core"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/revocation"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
-	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	external_clients "github.com/lamassuiot/lamassuiot/v4/sdk/external"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/ocsp"
@@ -1190,9 +1190,9 @@ func (svc DMSManagerServiceBackend) ServerKeyGen(ctx context.Context, csr *x509.
 
 	switch x509.PublicKeyAlgorithm(keyType) {
 	case x509.RSA:
-		entropy := software.NewLamassuEntropy(ctx)
+		rng := entropy.New(ctx)
 
-		privKey, err = rsa.GenerateKey(entropy, keySize)
+		privKey, err = rsa.GenerateKey(rng, keySize)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1212,9 +1212,9 @@ func (svc DMSManagerServiceBackend) ServerKeyGen(ctx context.Context, csr *x509.
 			curve = elliptic.P256()
 		}
 
-		entropy := software.NewLamassuEntropy(ctx)
+		rng := entropy.New(ctx)
 
-		privKey, err = ecdsa.GenerateKey(curve, entropy)
+		privKey, err = ecdsa.GenerateKey(curve, rng)
 		if err != nil {
 			lFunc.Errorf("could not generate ecdsa key: %s", err)
 			return nil, nil, err
@@ -1223,9 +1223,9 @@ func (svc DMSManagerServiceBackend) ServerKeyGen(ctx context.Context, csr *x509.
 		return nil, nil, fmt.Errorf("unsupported key type %s", keyType)
 	}
 
-	entropy := software.NewLamassuEntropy(ctx)
+	rng := entropy.New(ctx)
 
-	newCsrBytes, err := x509.CreateCertificateRequest(entropy, csr, privKey)
+	newCsrBytes, err := x509.CreateCertificateRequest(rng, csr, privKey)
 	if err != nil {
 		lFunc.Errorf("could not generate new csr: %s", err)
 		return nil, nil, err

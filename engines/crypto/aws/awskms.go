@@ -7,7 +7,6 @@ import (
 	"crypto/cipher"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -22,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	corehelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
@@ -393,8 +393,7 @@ func (p *AWSKMSCryptoEngine) importKey(ctx context.Context, key crypto.Signer, s
 
 func (p *AWSKMSCryptoEngine) importPrivateKeyDer(ctx context.Context, der []byte, arn string) error {
 	lFunc := corehelpers.ConfigureLogger(ctx, p.logger)
-	symmetricKey := make([]byte, 32)
-	_, err := rand.Read(symmetricKey)
+	symmetricKey, err := newWrappingKey(ctx)
 	if err != nil {
 		lFunc.Errorf("could not generate symmetric encryption key: %s", err)
 		return err
@@ -419,7 +418,7 @@ func (p *AWSKMSCryptoEngine) importPrivateKeyDer(ctx context.Context, der []byte
 		return err
 	}
 
-	encryptedAesKey, err := encryptWithRSAOAEP(symmetricKey, outImportParams.PublicKey)
+	encryptedAesKey, err := encryptWithRSAOAEP(ctx, symmetricKey, outImportParams.PublicKey)
 	if err != nil {
 		lFunc.Errorf("could not encrypt symmetric key with wrapping key: %s", err)
 		return err
@@ -568,7 +567,16 @@ func getSigningAlgorithm(key crypto.PublicKey, opts crypto.SignerOpts) (types.Si
 	}
 }
 
-func encryptWithRSAOAEP(msg []byte, pubKeyDer []byte) ([]byte, error) {
+// newWrappingKey returns a fresh 256-bit AES key used to wrap imported key material.
+func newWrappingKey(ctx context.Context) ([]byte, error) {
+	key := make([]byte, 32)
+	if _, err := io.ReadFull(entropy.New(ctx), key); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+func encryptWithRSAOAEP(ctx context.Context, msg []byte, pubKeyDer []byte) ([]byte, error) {
 	// Parse public key
 	pubInterface, err := x509.ParsePKIXPublicKey(pubKeyDer)
 	if err != nil {
@@ -583,7 +591,7 @@ func encryptWithRSAOAEP(msg []byte, pubKeyDer []byte) ([]byte, error) {
 	// Encrypt using RSA-OAEP with SHA-256
 	label := []byte("") // no label
 	hash := sha256.New()
-	encryptedKey, err := rsa.EncryptOAEP(hash, rand.Reader, pubKey, msg, label)
+	encryptedKey, err := rsa.EncryptOAEP(hash, entropy.New(ctx), pubKey, msg, label)
 	if err != nil {
 		return nil, fmt.Errorf("RSA OAEP encryption failed: %w", err)
 	}

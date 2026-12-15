@@ -18,12 +18,12 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/cryptoengines"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
-	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	"github.com/sirupsen/logrus"
 )
 
@@ -1016,7 +1016,7 @@ func (svc *KMSServiceBackend) SignMessage(ctx context.Context, input services.Si
 		return nil, err
 	}
 
-	entropy := software.NewLamassuEntropy(ctx)
+	rng := entropy.New(ctx)
 
 	var signature []byte
 	if setup.IsRSA {
@@ -1025,13 +1025,13 @@ func (svc *KMSServiceBackend) SignMessage(ctx context.Context, input services.Si
 		}
 		if setup.IsPSS {
 			opts := &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: setup.Hash}
-			signature, err = setup.Signer.Sign(entropy, digest, opts)
+			signature, err = setup.Signer.Sign(rng, digest, opts)
 			if err != nil {
 				lFunc.Errorf("RSA-PSS Sign error: %s", err)
 				return nil, err
 			}
 		} else {
-			signature, err = setup.Signer.Sign(entropy, digest, setup.Hash)
+			signature, err = setup.Signer.Sign(rng, digest, setup.Hash)
 			if err != nil {
 				lFunc.Errorf("RSA Sign error: %s", err)
 				return nil, err
@@ -1042,7 +1042,7 @@ func (svc *KMSServiceBackend) SignMessage(ctx context.Context, input services.Si
 			return nil, errors.New("digest is nil")
 		}
 
-		signature, err = setup.Signer.Sign(entropy, digest, setup.Hash)
+		signature, err = setup.Signer.Sign(rng, digest, setup.Hash)
 		if err != nil {
 			lFunc.Errorf("ECDSA Sign error: %s", err)
 			return nil, err

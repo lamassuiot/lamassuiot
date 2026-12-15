@@ -1,0 +1,58 @@
+package x509engines
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"testing"
+	"time"
+
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/require"
+)
+
+// constantSource yields the same bytes forever: anything that draws from it becomes deterministic,
+// which makes a stray crypto/rand call observable.
+type constantSource struct{}
+
+func (constantSource) Read(b []byte) (int, error) {
+	for i := range b {
+		b[i] = 0x5A
+	}
+	return len(b), nil
+}
+
+func TestSerialNumbersComeFromTheConfiguredEntropySource(t *testing.T) {
+	ctx := context.Background()
+	engine := NewX509Engine(logrus.NewEntry(logrus.New()), nil, nil)
+	subject := models.Subject{CommonName: "entropy-ca"}
+	validity := models.Validity{Type: models.Duration, Duration: models.TimeDuration(time.Hour)}
+	profile := engine.GetDefaultCAIssuanceProfile(ctx, validity)
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	defer entropy.SetSource(constantSource{})()
+
+	root1, err := engine.CreateRootCA(ctx, caKey, "k", "ca-1", subject, validity, profile)
+	require.NoError(t, err)
+	root2, err := engine.CreateRootCA(ctx, caKey, "k", "ca-2", subject, validity, profile)
+	require.NoError(t, err)
+	require.Zero(t, root1.SerialNumber.Cmp(root2.SerialNumber), "root CA serial must be drawn from the entropy source")
+
+	csr, err := engine.GenerateCertificateRequest(ctx, leafKey, models.Subject{CommonName: "leaf"})
+	require.NoError(t, err)
+
+	leaf1, err := engine.SignCertificateRequest(ctx, csr, root1, "ca-1", caKey, profile)
+	require.NoError(t, err)
+	leaf2, err := engine.SignCertificateRequest(ctx, csr, root1, "ca-1", caKey, profile)
+	require.NoError(t, err)
+	require.Zero(t, leaf1.SerialNumber.Cmp(leaf2.SerialNumber), "leaf serial must be drawn from the entropy source")
+	var _ *x509.Certificate = leaf1
+}

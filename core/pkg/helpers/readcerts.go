@@ -1,10 +1,10 @@
 package helpers
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 )
 
 func ReadCertificateFromFile(filePath string) (*x509.Certificate, error) {
@@ -108,14 +110,14 @@ func ParsePublicKey(pubKeyBytes []byte) (crypto.PublicKey, error) {
 }
 
 func GenerateSelfSignedCertificate(key crypto.Signer, cn string) (*x509.Certificate, error) {
-	sn, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 160))
+	sn, _ := entropy.Int(context.Background(), new(big.Int).Lsh(big.NewInt(1), 160))
 
 	crt := x509.Certificate{
 		SerialNumber: sn,
 		Subject:      pkix.Name{CommonName: cn},
 	}
 
-	crtB, _ := x509.CreateCertificate(rand.Reader, &crt, &crt, key.Public(), key)
+	crtB, _ := x509.CreateCertificate(entropy.New(context.Background()), &crt, &crt, key.Public(), key)
 	crtP, err := x509.ParseCertificate(crtB)
 
 	return crtP, err
