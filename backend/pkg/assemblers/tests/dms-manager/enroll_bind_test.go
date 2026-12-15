@@ -129,9 +129,8 @@ func newEnrollBindFixture(t *testing.T) enrollBindFixture {
 	}
 }
 
-// The device to bind is the one named in the input. The certificate CommonName may differ from the device ID,
-// for instance when an issuance profile overrides the subject.
-func TestBindIdentityToDeviceTargetsInputDeviceNotCertificateCN(t *testing.T) {
+// Binding rejects certificates whose CommonName does not identify the target device.
+func TestBindIdentityToDeviceRejectsDifferentCertificateCN(t *testing.T) {
 	ctx := context.Background()
 	fx := newEnrollBindFixture(t)
 
@@ -161,12 +160,11 @@ func TestBindIdentityToDeviceTargetsInputDeviceNotCertificateCN(t *testing.T) {
 		CertificateSerialNumber: crt.SerialNumber,
 		BindMode:                models.DeviceEventTypeProvisioned,
 	})
-	require.NoError(t, err, "binding should target the input device")
+	require.ErrorIs(t, err, errs.ErrValidateBadRequest)
 
 	device, err := fx.testServers.DeviceManager.Service.GetDeviceByID(ctx, services.GetDeviceByIDInput{ID: deviceID})
 	require.NoError(t, err)
-	require.NotNil(t, device.IdentitySlot, "identity slot should be set")
-	assert.Equal(t, crt.SerialNumber, device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion])
+	require.Nil(t, device.IdentitySlot)
 }
 
 func TestESTRejectsDecommissionedDeviceBeforeSigning(t *testing.T) {
