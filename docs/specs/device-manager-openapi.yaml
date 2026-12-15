@@ -366,6 +366,12 @@ paths:
       responses:
         '204': { description: Device decommissioned }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '422':
+          description: The decommission was rejected because an identity certificate of the device is active or on hold and its ownership by the device could not be verified.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500': { $ref: '#/components/responses/InternalError' }
 
   /devices/dms/{id}:

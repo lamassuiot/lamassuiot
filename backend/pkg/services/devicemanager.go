@@ -449,7 +449,9 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceStatus(ctx context.Context, i
 // decommissioned that is active or on hold, not only its active version: older versions stay active when the DMS does
 // not revoke on re-enrollment, and a certificate on hold comes back when its hold is released, for example by the
 // release of the CA that put it on hold. The CA, not the status of the slot, tells what is still valid. Certificates
-// revoked for good or expired are left as they are, so a retry only revokes what is left.
+// revoked for good or expired are left as they are, so a retry only revokes what is left. A certificate the device
+// cannot be verified to own fails the decommission: revoking it could break another device, and leaving it behind
+// keeps the device with a valid identity.
 func (svc DeviceManagerServiceBackend) revokeIdentityForGood(ctx context.Context, lFunc *logrus.Entry, device *models.Device) error {
 	idSlot := device.IdentitySlot
 	if idSlot == nil {
@@ -512,8 +514,8 @@ func (svc DeviceManagerServiceBackend) revokeCertificateForGood(ctx context.Cont
 		return nil
 	}
 	if !certificateBelongsToDevice(crt, deviceID) {
-		lFunc.Warnf("skipping revocation of certificate %q because ownership by device %q could not be verified", certSN, deviceID)
-		return nil
+		lFunc.Errorf("cannot decommission device %q: identity certificate %q cannot be verified as owned by the device; verify its ownership", deviceID, certSN)
+		return errs.ErrDeviceInvalidStatus
 	}
 
 	_, err = svc.caClient.UpdateCertificateStatus(ctx, services.UpdateCertificateStatusInput{

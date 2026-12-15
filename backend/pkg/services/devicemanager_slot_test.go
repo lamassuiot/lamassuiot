@@ -434,22 +434,60 @@ func TestDecommissionThatCannotRevokeAnOlderVersionStoresNothing(t *testing.T) {
 	require.Len(t, revokedSerials(ca), 3, "the retry revoked again what the first attempt revoked: %v", firstAttempt)
 }
 
-func TestDecommissionSkipsUnrelatedCertificates(t *testing.T) {
-	svc, ca := olderVersionsFixture(t, models.SlotActive)
-	ca.older["sn-0"].Subject.CommonName = "another-device"
-	ca.older["sn-1"].Subject.CommonName = "dev-1"
-	ca.older["sn-1"].Metadata[models.DMSAttachedToDeviceKey] = map[string]any{"device_id": "another-device"}
-	ca.older["sn-2"].Status = models.StatusActive
-	ca.older["sn-2"].IsCA = true
-	ca.older["sn-2"].Subject.CommonName = "dev-1"
-	ca.older["sn-3"].Status = models.StatusActive
-	ca.older["sn-3"].Subject.CommonName = "dev-1"
-	ca.older["sn-3"].Metadata[models.DMSAttachedToDeviceKey] = map[string]any{"device_id": 42}
+// Decommissioning a device revokes what it would leave valid. A certificate that the device does not verifiably own
+// (no attached-to metadata and a different CN, an attachment naming another device, a CA certificate or a malformed
+// attachment) could belong to another device, and revoking it would break that device. Instead the decommission fails
+// and stores nothing: the certificate keeps its status, an on-hold one keeps the mark its CA release looks for, and
+// the operator fixes the ownership metadata and retries. The migration protecting already-decommissioned devices
+// aborts on the same ambiguous certificates.
+func TestDecommissionRejectsCertificatesItCannotAttribute(t *testing.T) {
+	otherDevice := map[string]any{"device_id": "another-device"}
+	tests := []struct {
+		name       string
+		slotStatus models.SlotStatus
+		setup      func(ca *slotCA)
+	}{
+		{name: "ActiveCertificateWithADifferentCommonName", slotStatus: models.SlotActive, setup: func(ca *slotCA) {
+			ca.cert = activeDeviceCertificate("sn-1")
+			ca.cert.Subject.CommonName = "another-device"
+		}},
+		{name: "ActiveCertificateAttachedToAnotherDevice", slotStatus: models.SlotActive, setup: func(ca *slotCA) {
+			ca.cert = activeDeviceCertificate("sn-1")
+			ca.cert.Metadata = map[string]any{models.DMSAttachedToDeviceKey: otherDevice}
+		}},
+		{name: "ActiveCACertificate", slotStatus: models.SlotActive, setup: func(ca *slotCA) {
+			ca.cert = activeDeviceCertificate("sn-1")
+			ca.cert.IsCA = true
+		}},
+		{name: "ActiveCertificateWithAMalformedAttachment", slotStatus: models.SlotActive, setup: func(ca *slotCA) {
+			ca.cert = activeDeviceCertificate("sn-1")
+			ca.cert.Metadata = map[string]any{models.DMSAttachedToDeviceKey: map[string]any{"device_id": 42}}
+		}},
+		{name: "HeldCertificateWithADifferentCommonName", slotStatus: models.SlotRevoke, setup: func(ca *slotCA) {
+			ca.cert.Subject.CommonName = "another-device"
+		}},
+		{name: "HeldCertificateAttachedToAnotherDevice", slotStatus: models.SlotRevoke, setup: func(ca *slotCA) {
+			ca.cert.Metadata[models.DMSAttachedToDeviceKey] = otherDevice
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, ca := newSlotFixture(t, tc.slotStatus)
+			tc.setup(ca)
+			repo := svc.devicesStorage.(*slotDevicesRepo)
 
-	decommission(t, svc)
+			_, err := svc.UpdateDeviceStatus(context.Background(), coreservices.UpdateDeviceStatusInput{ID: "dev-1", NewStatus: models.DeviceDecommissioned})
+			require.ErrorIs(t, err, errs.ErrDeviceInvalidStatus)
 
-	require.Equal(t, []string{"sn-4"}, revokedSerials(ca))
-	require.Equal(t, "ca-1", ca.older["sn-1"].Metadata[models.CAMetadataSuspendedByCascadeKey])
+			require.Empty(t, ca.updates)
+			require.Equal(t, models.DeviceActive, repo.device.Status)
+			require.Equal(t, tc.slotStatus, repo.device.IdentitySlot.Status)
+			if tc.slotStatus == models.SlotRevoke {
+				// A held certificate keeps the mark its CA release looks for: the device was never retired.
+				require.Equal(t, "ca-1", ca.cert.Metadata[models.CAMetadataSuspendedByCascadeKey])
+			}
+		})
+	}
 }
 
 func TestRevokingSlotRequiresAnExistingIdentity(t *testing.T) {
@@ -474,7 +512,10 @@ func TestRevokingSlotRejectsForeignCertificate(t *testing.T) {
 	require.Equal(t, models.SlotActive, ca.repo.device.IdentitySlot.Status)
 }
 
-func TestDecommissionDoesNotTrustMalformedAttachmentsOrLegacyCACertificates(t *testing.T) {
+// A decommission whose certificates it cannot attribute fails and stores nothing, so no unattributable active or
+// held certificate stays behind: the operator fixes the ownership metadata and retries. Malformed attachments and
+// legacy CA certificates are not owned either.
+func TestDecommissionFailsOnMalformedAttachmentsOrLegacyCACertificates(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		attachment  any
@@ -488,8 +529,12 @@ func TestDecommissionDoesNotTrustMalformedAttachmentsOrLegacyCACertificates(t *t
 			svc, ca := newSlotFixture(t, models.SlotRevoke)
 			ca.cert.Metadata[models.DMSAttachedToDeviceKey] = tc.attachment
 			ca.cert.Certificate = tc.certificate
-			decommission(t, svc)
+
+			_, err := svc.UpdateDeviceStatus(context.Background(), coreservices.UpdateDeviceStatusInput{ID: "dev-1", NewStatus: models.DeviceDecommissioned})
+			require.ErrorIs(t, err, errs.ErrDeviceInvalidStatus)
+
 			require.Empty(t, ca.updates)
+			require.Equal(t, svc.devicesStorage.(*slotDevicesRepo).device.Status, models.DeviceActive)
 			require.Equal(t, "ca-1", ca.cert.Metadata[models.CAMetadataSuspendedByCascadeKey])
 		})
 	}
