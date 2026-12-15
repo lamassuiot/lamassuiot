@@ -165,6 +165,63 @@ func TestSensitiveConfigListOfMapsRedactsNestedValues(t *testing.T) {
 	}
 }
 
+func TestRedactConfigValueCoversSensitiveCollectionTypes(t *testing.T) {
+	const secret = "collection-secret"
+	config := PluggableStorageEngine{
+		Provider: Postgres,
+		Config: map[string]any{
+			"password": []string{secret},
+			"secret":   []any{Password(secret), []string{secret}},
+			"items":    []any{map[string]any{"client_secret": secret}},
+		},
+	}
+
+	dump, err := yaml.Marshal(config)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if strings.Contains(string(dump), secret) {
+		t.Fatalf("YAML dump exposed a sensitive value: %s", dump)
+	}
+}
+
+func TestEventBusAndFSStorageYAMLRedactConfig(t *testing.T) {
+	const secret = "config-secret"
+	configs := []struct {
+		name string
+		dump any
+	}{
+		{
+			name: "event bus",
+			dump: EventBusEngine{
+				Provider: Amqp,
+				Config:   map[string]any{"password": secret, "hostname": "broker"},
+			},
+		},
+		{
+			name: "filesystem storage",
+			dump: FSStorageConfig{
+				ID:       "local",
+				Type:     LocalFilesystem,
+				Metadata: map[string]any{"client_secret": secret},
+				Config:   map[string]any{"password": secret, "path": "/tmp/data"},
+			},
+		},
+	}
+
+	for _, tc := range configs {
+		t.Run(tc.name, func(t *testing.T) {
+			dump, err := yaml.Marshal(tc.dump)
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if strings.Contains(string(dump), secret) {
+				t.Fatalf("YAML dump exposed a sensitive value: %s", dump)
+			}
+		})
+	}
+}
+
 func newTestLogger(level logrus.Level) (*logrus.Logger, *testHook) {
 	logger := logrus.New()
 	logger.SetLevel(level)
