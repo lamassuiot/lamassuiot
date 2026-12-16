@@ -3,7 +3,6 @@ package services
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -11,19 +10,20 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/url"
 	"time"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/revocation"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
-	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	"github.com/sirupsen/logrus"
 	"gocloud.dev/blob"
 	"gocloud.dev/gcerrors"
@@ -335,9 +335,9 @@ func (svc CRLServiceBackend) calculateCRL(ctx context.Context, settings *models.
 	}
 	crlVersion := new(big.Int).Add(previousVersion, big.NewInt(1))
 
-	entropy := software.NewLamassuEntropy(ctx)
+	rng := entropy.New(ctx)
 
-	crlDer, err := x509.CreateRevocationList(entropy, &x509.RevocationList{
+	crlDer, err := x509.CreateRevocationList(rng, &x509.RevocationList{
 		RevokedCertificateEntries: certList,
 		Number:                    crlVersion,
 		ThisUpdate:                now,
@@ -361,7 +361,7 @@ func (svc CRLServiceBackend) calculateCRL(ctx context.Context, settings *models.
 	crlPem := pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: crlDer})
 	finalKey := crlObjectKey(caID, crl.Number.String())
 	nonce := make([]byte, 8)
-	if _, err = rand.Read(nonce); err != nil {
+	if _, err = io.ReadFull(rng, nonce); err != nil {
 		return nil, err
 	}
 	stagedKey := finalKey + "." + hex.EncodeToString(nonce) + ".tmp"
