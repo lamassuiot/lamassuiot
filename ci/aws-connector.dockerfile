@@ -52,5 +52,6 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 #     (covers TLS for AWS IoT Core, SQS, and SNS API calls)
 #   - a pre-configured non-root user (UID/GID 65532) with no shell or package manager
 FROM gcr.io/distroless/static-debian13:nonroot
+COPY LICENSE NOTICE LICENSING.md /licenses/
 COPY --from=builder /app/aws /aws
 CMD ["/aws"]

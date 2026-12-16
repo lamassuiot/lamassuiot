@@ -111,6 +111,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends p11-kit-modules
 # (x86_64-linux-gnu or aarch64-linux-gnu). It also keeps the historical
 # x86_64-linux-gnu path as a compatibility alias for existing configurations.
 FROM gcr.io/distroless/cc-debian13:nonroot
+COPY LICENSE NOTICE LICENSING.md /licenses/
 COPY --from=pkcs11-client-proxy /out/usr/lib/ /usr/lib/
 COPY --from=builder /app/upgrade-check /upgrade-check
 ENTRYPOINT ["/upgrade-check"]

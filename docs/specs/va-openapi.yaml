@@ -10,8 +10,8 @@ info:
     name: Lamassu IoT
     url: https://github.com/lamassuiot/lamassuiot
   license:
-    name: Mozilla Public License 2.0
-    url: https://github.com/lamassuiot/lamassuiot?tab=MPL-2.0-1-ov-file#readme
+    name: AGPL-3.0-only
+    url: https://www.gnu.org/licenses/agpl-3.0.html
 
 servers:
   - url: /api/va

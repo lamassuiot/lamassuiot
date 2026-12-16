@@ -49,6 +49,7 @@ FROM ubuntu:26.04
 RUN groupadd --system --gid 65532 lamassu && \
     useradd --system --uid 65532 --gid lamassu --no-create-home --shell /usr/sbin/nologin lamassu
 
+COPY LICENSE NOTICE LICENSING.md /licenses/
 COPY --from=builder /app/authz /
 COPY --from=builder /app/connectors/authz/cmd/preload /etc/lamassuiot/authz/preload
 COPY --from=builder /app/connectors/authz/authz.json /etc/lamassuiot/authz/schemas/authz.json
