@@ -79,7 +79,7 @@ func TestIntDrawsFromSourceAndStaysInRange(t *testing.T) {
 	src := &countingReader{}
 	defer entropy.SetSource(src)()
 
-	limit := new(big.Int).Lsh(big.NewInt(1), 128)
+	limit := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 128), big.NewInt(1))
 	a, err := entropy.Int(context.Background(), limit)
 	require.NoError(t, err)
 	b, err := entropy.Int(context.Background(), limit)
