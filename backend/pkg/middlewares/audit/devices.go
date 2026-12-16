@@ -108,7 +108,7 @@ func (mw *DeviceAuditEventPublisher) DeleteDevice(ctx context.Context, input ser
 
 func (mw *DeviceAuditEventPublisher) CreateDeviceGroup(ctx context.Context, input services.CreateDeviceGroupInput) (output *models.DeviceGroup, err error) {
 	defer func() {
-		id := input.ID
+		id := ""
 		if output != nil {
 			id = output.ID
 		}

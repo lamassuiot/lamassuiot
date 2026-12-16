@@ -32,7 +32,6 @@ func TestCreateDeviceGroup(t *testing.T) {
 		{
 			name: "OK/CreateRootGroup",
 			input: services.CreateDeviceGroupInput{
-				ID:          uuid.NewV7().String(),
 				Name:        "Test Root Group",
 				Description: "A test root group",
 				ParentID:    nil,
@@ -49,7 +48,6 @@ func TestCreateDeviceGroup(t *testing.T) {
 		{
 			name: "Err/InvalidFilterField",
 			input: services.CreateDeviceGroupInput{
-				ID:          uuid.NewV7().String(),
 				Name:        "Invalid Filter Group",
 				Description: "Group with invalid filter field",
 				ParentID:    nil,
@@ -70,23 +68,8 @@ func TestCreateDeviceGroup(t *testing.T) {
 			},
 		},
 		{
-			name: "Err/CircularReferenceToSelf",
-			input: services.CreateDeviceGroupInput{
-				ID:          uuid.NewV7().String(),
-				Name:        "Self Reference Group",
-				Description: "Group referencing itself",
-				ParentID:    new(""), // Will be set to ID below
-				Criteria:    []models.DeviceGroupFilterOption{},
-			},
-			expectError: true,
-			errorCheck: func(err error) bool {
-				return errors.Is(err, errs.ErrDeviceGroupCircularReference)
-			},
-		},
-		{
 			name: "Err/ParentNotFound",
 			input: services.CreateDeviceGroupInput{
-				ID:          uuid.NewV7().String(),
 				Name:        "Orphan Group",
 				Description: "Group with non-existent parent",
 				ParentID:    new(uuid.NewV7().String()), // Use valid UUID for non-existent parent
@@ -101,11 +84,6 @@ func TestCreateDeviceGroup(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Special case: set ParentID to ID for circular reference test
-			if tc.name == "Err/CircularReferenceToSelf" {
-				tc.input.ParentID = &tc.input.ID
-			}
-
 			group, err := client.CreateDeviceGroup(ctx, tc.input)
 
 			if tc.expectError {
@@ -119,14 +97,72 @@ func TestCreateDeviceGroup(t *testing.T) {
 				if err != nil {
 					t.Fatalf("unexpected error: %s", err)
 				}
-				if group.ID != tc.input.ID {
-					t.Errorf("expected ID %s, got %s", tc.input.ID, group.ID)
+				if group.ID == "" {
+					t.Errorf("expected a generated ID, got none")
 				}
 				if group.Name != tc.input.Name {
 					t.Errorf("expected Name %s, got %s", tc.input.Name, group.Name)
 				}
 			}
 		})
+	}
+}
+
+func TestCreateDeviceGroupGeneratesID(t *testing.T) {
+	ctx := context.Background()
+	dmgr, _, err := StartDeviceManagerServiceTestServer(t)
+	if err != nil {
+		t.Fatalf("could not create Device Manager test server: %s", err)
+	}
+
+	input := services.CreateDeviceGroupInput{
+		Name:     "Group With Generated ID",
+		Criteria: []models.DeviceGroupFilterOption{},
+	}
+	first, err := dmgr.HttpDeviceManagerSDK.CreateDeviceGroup(ctx, input)
+	if err != nil {
+		t.Fatalf("could not create device group: %s", err)
+	}
+	if _, err := uuid.Parse(first.ID); err != nil {
+		t.Fatalf("expected a generated UUID, got %q: %s", first.ID, err)
+	}
+
+	input.Name = "Another Group With Generated ID"
+	second, err := dmgr.HttpDeviceManagerSDK.CreateDeviceGroup(ctx, input)
+	if err != nil {
+		t.Fatalf("could not create device group: %s", err)
+	}
+	if second.ID == first.ID {
+		t.Fatalf("expected distinct generated IDs, both got %s", first.ID)
+	}
+
+	got, err := dmgr.HttpDeviceManagerSDK.GetDeviceGroupByID(ctx, services.GetDeviceGroupByIDInput{ID: first.ID})
+	if err != nil {
+		t.Fatalf("could not get device group by generated ID: %s", err)
+	}
+	if got.Name != "Group With Generated ID" {
+		t.Fatalf("expected name %q, got %q", "Group With Generated ID", got.Name)
+	}
+}
+
+func TestCreateDeviceGroupDuplicateNameReturnsConflict(t *testing.T) {
+	ctx := context.Background()
+	dmgr, _, err := StartDeviceManagerServiceTestServer(t)
+	if err != nil {
+		t.Fatalf("could not create Device Manager test server: %s", err)
+	}
+
+	input := services.CreateDeviceGroupInput{
+		Name:     "Duplicated Group",
+		Criteria: []models.DeviceGroupFilterOption{},
+	}
+	if _, err := dmgr.HttpDeviceManagerSDK.CreateDeviceGroup(ctx, input); err != nil {
+		t.Fatalf("could not create device group: %s", err)
+	}
+
+	_, err = dmgr.HttpDeviceManagerSDK.CreateDeviceGroup(ctx, input)
+	if !errors.Is(err, errs.ErrDeviceGroupAlreadyExists) {
+		t.Fatalf("expected %v, got %v", errs.ErrDeviceGroupAlreadyExists, err)
 	}
 }
 
@@ -141,9 +177,7 @@ func TestNestedDeviceGroups(t *testing.T) {
 	client := dmgr.HttpDeviceManagerSDK
 
 	// Create root group
-	rootGroupID := uuid.NewV7().String()
-	_, err = client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          rootGroupID,
+	rootGroup, err := client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "All Sensors",
 		Description: "Root group for all sensors",
 		ParentID:    nil,
@@ -158,11 +192,10 @@ func TestNestedDeviceGroups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not create root group: %s", err)
 	}
+	rootGroupID := rootGroup.ID
 
 	// Create child group
-	childGroupID := uuid.NewV7().String()
 	childGroup, err := client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          childGroupID,
 		Name:        "Active Sensors",
 		Description: "Child group for active sensors",
 		ParentID:    &rootGroupID,
@@ -177,6 +210,7 @@ func TestNestedDeviceGroups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not create child group: %s", err)
 	}
+	childGroupID := childGroup.ID
 
 	// Verify parent relationship
 	if childGroup.ParentID == nil || *childGroup.ParentID != rootGroupID {
@@ -184,9 +218,7 @@ func TestNestedDeviceGroups(t *testing.T) {
 	}
 
 	// Create grandchild group
-	grandchildGroupID := uuid.NewV7().String()
 	grandchildGroup, err := client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          grandchildGroupID,
 		Name:        "High Temp Active Sensors",
 		Description: "Grandchild group for high temp active sensors",
 		ParentID:    &childGroupID,
@@ -201,6 +233,7 @@ func TestNestedDeviceGroups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not create grandchild group: %s", err)
 	}
+	grandchildGroupID := grandchildGroup.ID
 
 	// Test circular reference prevention
 	// Try to make root group a child of grandchild (should fail)
@@ -269,9 +302,7 @@ func TestGetDevicesByGroup(t *testing.T) {
 	}
 
 	// Create device group for sensors
-	sensorGroupID := uuid.NewV7().String()
-	_, err = dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          sensorGroupID,
+	sensorGroup, err := dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "Sensor Devices",
 		Description: "All sensor devices",
 		ParentID:    nil,
@@ -286,11 +317,10 @@ func TestGetDevicesByGroup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not create sensor group: %s", err)
 	}
+	sensorGroupID := sensorGroup.ID
 
 	// Create nested group for production sensors
-	prodSensorGroupID := uuid.NewV7().String()
-	_, err = client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          prodSensorGroupID,
+	prodSensorGroup, err := client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "Production Sensors",
 		Description: "Production sensor devices",
 		ParentID:    &sensorGroupID,
@@ -305,6 +335,7 @@ func TestGetDevicesByGroup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not create production sensor group: %s", err)
 	}
+	prodSensorGroupID := prodSensorGroup.ID
 
 	// Test getting devices from root group (should return 2 sensors)
 	sensorDevices := []models.Device{}
@@ -394,9 +425,7 @@ func TestGetDeviceGroupStats(t *testing.T) {
 	}
 
 	// Create device group for sensors
-	sensorGroupID := uuid.NewV7().String()
-	_, err = client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          sensorGroupID,
+	sensorGroup, err := client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "Sensor Devices",
 		Description: "All sensor devices",
 		ParentID:    nil,
@@ -411,6 +440,7 @@ func TestGetDeviceGroupStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not create sensor group: %s", err)
 	}
+	sensorGroupID := sensorGroup.ID
 
 	// Get stats for sensor group
 	stats, err := client.GetDeviceGroupStats(ctx, services.GetDeviceGroupStatsInput{
@@ -456,9 +486,7 @@ func TestUpdateDeviceGroup(t *testing.T) {
 	client := dmgr.HttpDeviceManagerSDK
 
 	// Create initial group
-	groupID := uuid.NewV7().String()
-	_, err = client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          groupID,
+	group, err := client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "Original Name",
 		Description: "Original Description",
 		ParentID:    nil,
@@ -473,6 +501,7 @@ func TestUpdateDeviceGroup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not create group: %s", err)
 	}
+	groupID := group.ID
 
 	// Update group
 	updatedGroup, err := client.UpdateDeviceGroup(ctx, services.UpdateDeviceGroupInput{
@@ -510,9 +539,7 @@ func TestDeleteDeviceGroup(t *testing.T) {
 	client := dmgr.HttpDeviceManagerSDK
 
 	// Create group
-	groupID := uuid.NewV7().String()
-	_, err = client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          groupID,
+	group, err := client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "Test Group",
 		Description: "Group to be deleted",
 		ParentID:    nil,
@@ -521,6 +548,7 @@ func TestDeleteDeviceGroup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not create group: %s", err)
 	}
+	groupID := group.ID
 
 	// Delete group
 	err = client.DeleteDeviceGroup(ctx, services.DeleteDeviceGroupInput{
@@ -553,9 +581,7 @@ func TestGetDeviceGroups(t *testing.T) {
 	client := dmgr.HttpDeviceManagerSDK
 
 	// Create multiple groups
-	group1ID := uuid.NewV7().String()
 	_, err = client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          group1ID,
 		Name:        "Group 1",
 		Description: "First group",
 		ParentID:    nil,
@@ -565,9 +591,7 @@ func TestGetDeviceGroups(t *testing.T) {
 		t.Fatalf("could not create group 1: %s", err)
 	}
 
-	group2ID := uuid.NewV7().String()
 	_, err = client.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          group2ID,
 		Name:        "Group 2",
 		Description: "Second group",
 		ParentID:    nil,
@@ -642,9 +666,7 @@ func TestGetDevicesByGroupWithJsonPathMetadata(t *testing.T) {
 	}
 
 	// Test 1: Group filtering by numeric threshold ($.temp > 50)
-	highTempGroupID := uuid.NewV7().String()
-	_, err = dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          highTempGroupID,
+	highTempGroup, err := dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "High Temp Sensors",
 		Description: "Sensors with temp > 50",
 		ParentID:    nil,
@@ -659,6 +681,7 @@ func TestGetDevicesByGroupWithJsonPathMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create high-temp group: %s", err)
 	}
+	highTempGroupID := highTempGroup.ID
 
 	highTempDevices := []models.Device{}
 	_, err = client.GetDevicesByGroup(ctx, services.GetDevicesByGroupInput{
@@ -683,9 +706,7 @@ func TestGetDevicesByGroupWithJsonPathMetadata(t *testing.T) {
 	}
 
 	// Test 2: Group filtering by boolean field ($.active == true)
-	activeGroupID := uuid.NewV7().String()
-	_, err = dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          activeGroupID,
+	activeGroup, err := dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "Active Sensors",
 		Description: "Sensors where active is true",
 		ParentID:    nil,
@@ -700,6 +721,7 @@ func TestGetDevicesByGroupWithJsonPathMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create active group: %s", err)
 	}
+	activeGroupID := activeGroup.ID
 
 	activeDevices := []models.Device{}
 	_, err = client.GetDevicesByGroup(ctx, services.GetDevicesByGroupInput{
@@ -724,9 +746,7 @@ func TestGetDevicesByGroupWithJsonPathMetadata(t *testing.T) {
 	}
 
 	// Test 3: Group filtering by string equality ($.env == "production")
-	prodGroupID := uuid.NewV7().String()
-	_, err = dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          prodGroupID,
+	prodGroup, err := dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "Production Sensors",
 		Description: "Sensors in production environment",
 		ParentID:    nil,
@@ -741,6 +761,7 @@ func TestGetDevicesByGroupWithJsonPathMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create production group: %s", err)
 	}
+	prodGroupID := prodGroup.ID
 
 	prodDevices := []models.Device{}
 	_, err = client.GetDevicesByGroup(ctx, services.GetDevicesByGroupInput{
@@ -763,9 +784,7 @@ func TestGetDevicesByGroupWithJsonPathMetadata(t *testing.T) {
 	}
 
 	// Test 4: Combined JSONPath with && — active AND temp > 50
-	activeHotGroupID := uuid.NewV7().String()
-	_, err = dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
-		ID:          activeHotGroupID,
+	activeHotGroup, err := dmgr.Service.CreateDeviceGroup(ctx, services.CreateDeviceGroupInput{
 		Name:        "Active Hot Sensors",
 		Description: "Active sensors with temp > 50",
 		ParentID:    nil,
@@ -780,6 +799,7 @@ func TestGetDevicesByGroupWithJsonPathMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create active-hot group: %s", err)
 	}
+	activeHotGroupID := activeHotGroup.ID
 
 	activeHotDevices := []models.Device{}
 	_, err = client.GetDevicesByGroup(ctx, services.GetDevicesByGroupInput{
