@@ -311,10 +311,17 @@ const tenantIDFieldName = "TenantID"
 
 const tenantIDColumnName = "tenant_id"
 
+type tenantScopeExempt interface {
+	TenantScopeExempt()
+}
+
 func isTenantScopedEntity[E any]() bool {
 	var zero E
 	t := reflect.TypeOf(zero)
 	if t == nil || t.Kind() != reflect.Struct {
+		return false
+	}
+	if _, exempt := any(zero).(tenantScopeExempt); exempt {
 		return false
 	}
 	_, found := t.FieldByName(tenantIDFieldName)
