@@ -252,7 +252,7 @@ func main() {
 
 	fmt.Printf(" 	-- postgres port: %d\n", storageConfig.Config["port"].(int))
 	fmt.Printf(" 	-- postgres user: %s\n", storageConfig.Config["username"].(string))
-	fmt.Printf(" 	-- postgres pass: %s\n", storageConfig.Config["password"].(cconfig.Password))
+	fmt.Printf(" 	-- postgres pass: %s\n", string(storageConfig.Config["password"].(cconfig.Password)))
 
 	storageConfig.LogLevel = cconfig.Trace
 	fmt.Println("Crypto Engines")
@@ -358,7 +358,7 @@ func main() {
 		fmt.Printf(" 	-- rabbitmq UI port: %d\n", adminPort)
 		fmt.Printf(" 	-- rabbitmq amqp port: %d\n", eventBus.Config["port"].(int))
 		fmt.Printf(" 	-- rabbitmq user: %s\n", basicAuth["username"].(string))
-		fmt.Printf(" 	-- rabbitmq pass: %s\n", basicAuth["password"].(cconfig.Password))
+		fmt.Printf(" 	-- rabbitmq pass: %s\n", string(basicAuth["password"].(cconfig.Password)))
 	} else if !*disableEventbus && *useAwsEventbus {
 		fmt.Println(">> using AWS Eventbus")
 		internalConfig := awsBaseCryptoEngine.Config

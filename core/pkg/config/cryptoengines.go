@@ -7,6 +7,20 @@ type CryptoEngineConfig struct {
 	Config   map[string]any       `mapstructure:",remain"`
 }
 
+func (c CryptoEngineConfig) MarshalYAML() (any, error) {
+	return struct {
+		ID       string         `yaml:"id,omitempty"`
+		Metadata map[string]any `yaml:"metadata,omitempty"`
+		Type     CryptoEngineProvider
+		Config   map[string]any `yaml:",inline"`
+	}{
+		ID:       c.ID,
+		Metadata: redactConfigMap(c.Metadata),
+		Type:     c.Type,
+		Config:   redactConfigMap(c.Config),
+	}, nil
+}
+
 type CryptoEngineConfigAdapter[E any] struct {
 	ID       string
 	Metadata map[string]any

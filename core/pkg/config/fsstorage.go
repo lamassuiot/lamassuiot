@@ -14,6 +14,20 @@ type FSStorageConfig struct {
 	Config   map[string]any    `mapstructure:",remain"`
 }
 
+func (c FSStorageConfig) MarshalYAML() (any, error) {
+	return struct {
+		ID       string            `yaml:"id,omitempty"`
+		Metadata map[string]any    `yaml:"metadata,omitempty"`
+		Type     FSStorageProvider `yaml:"type,omitempty"`
+		Config   map[string]any    `yaml:",inline"`
+	}{
+		ID:       c.ID,
+		Metadata: redactConfigMap(c.Metadata),
+		Type:     c.Type,
+		Config:   redactConfigMap(c.Config),
+	}, nil
+}
+
 type FSStorageConfigAdapter[E any] struct {
 	ID       string
 	Metadata map[string]any

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v2"
 )
 
 const (
@@ -45,6 +47,35 @@ func TestAuthMTLSOptionsContentPEM(t *testing.T) {
 				t.Fatalf("expected error containing %q, got %v", tc.err, err)
 			}
 		})
+	}
+}
+
+func TestHTTPClientYAMLRedactsCredentialValues(t *testing.T) {
+	const apiKey = "service-api-key"
+	const privateKey = "service-private-key"
+	config := HTTPClient{
+		AuthMode: ApiKey,
+		AuthApiKeyOptions: AuthApiKeyOptions{
+			Header: "X-API-Key",
+			Key:    apiKey,
+		},
+		AuthMTLSOptions: AuthMTLSOptions{
+			KeyFile:    testKeyPEM,
+			KeyContent: privateKey,
+		},
+	}
+
+	dump, err := yaml.Marshal(config)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if strings.Contains(string(dump), apiKey) || strings.Contains(string(dump), privateKey) {
+		t.Fatalf("YAML dump exposed HTTP client credentials: %s", dump)
+	}
+	if !strings.Contains(string(dump), "key: '*************'") ||
+		!strings.Contains(string(dump), "key_file: '*************'") ||
+		!strings.Contains(string(dump), "key_content: '*************'") {
+		t.Fatalf("YAML dump did not redact HTTP client credentials as expected: %s", dump)
 	}
 }
 

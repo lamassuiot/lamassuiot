@@ -17,7 +17,7 @@ func TestEmptyDumpImport(t *testing.T) {
 	defer suite.cleanupDocker()
 
 	// Check CA schema is empty
-	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%d search_path=%s sslmode=disable", cfg.Hostname, cfg.Username, cfg.Password, "pki", cfg.Port, "ca")
+	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%d search_path=%s sslmode=disable", cfg.Hostname, cfg.Username, string(cfg.Password), "pki", cfg.Port, "ca")
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("could not connect to Postgres: %s", err)
@@ -50,7 +50,7 @@ func TestDumpImport(t *testing.T) {
 	defer pCleanup()
 
 	// Check CA schema has tables
-	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%d search_path=%s sslmode=disable", cfg.Hostname, cfg.Username, cfg.Password, "pki", cfg.Port, "ca")
+	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%d search_path=%s sslmode=disable", cfg.Hostname, cfg.Username, string(cfg.Password), "pki", cfg.Port, "ca")
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("could not connect to Postgres: %s", err)
