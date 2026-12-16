@@ -32,7 +32,13 @@ func TestCreateDMSReturnsAlreadyExistsWhenAConcurrentCreateWinsTheInsert(t *test
 		Logger:     logrus.NewEntry(logrus.New()),
 	})
 
-	dms, err := svc.CreateDMS(context.Background(), services.CreateDMSInput{ID: "racing-dms", Name: "Racing DMS"})
+	dms, err := svc.CreateDMS(context.Background(), services.CreateDMSInput{
+		ID:   "racing-dms",
+		Name: "Racing DMS",
+		Settings: models.DMSSettings{
+			IssuanceProfile: &models.IssuanceProfile{HonorSubject: true},
+		},
+	})
 
 	assert.ErrorIs(t, err, errs.ErrDMSAlreadyExists)
 	assert.Nil(t, dms)
