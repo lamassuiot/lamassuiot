@@ -362,6 +362,10 @@ func (r *devManagerHttpRoutes) UpdateDeviceIdentitySlot(ctx *gin.Context) {
 	})
 
 	if err != nil {
+		if err == errs.ErrDeviceInvalidStatus {
+			ctx.JSON(422, gin.H{"err": err.Error()})
+			return
+		}
 		ctx.JSON(500, err)
 		return
 	}
@@ -416,7 +420,12 @@ func (r *devManagerHttpRoutes) DecommissionDevice(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		ctx.JSON(500, err)
+		switch {
+		case errors.Is(err, errs.ErrDeviceInvalidStatus):
+			ctx.JSON(422, gin.H{"err": err.Error()}) // Unprocessable Entity for invalid state
+		default:
+			ctx.JSON(500, err)
+		}
 		return
 	}
 

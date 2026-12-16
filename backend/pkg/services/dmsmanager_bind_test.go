@@ -23,7 +23,7 @@ func (bindDMSRepo) SelectExists(_ context.Context, id string) (bool, *models.DMS
 
 func TestBindIdentityToDeviceRejectsUnconfirmedSlotUpdate(t *testing.T) {
 	ctx := context.Background()
-	cert := &models.Certificate{SerialNumber: "01"}
+	cert := &models.Certificate{SerialNumber: "01", Subject: models.Subject{CommonName: "device-1"}}
 	device := &models.Device{ID: "device-1", DMSOwner: "dms-1", Status: models.DeviceNoIdentity}
 	decommissioned := *device
 	decommissioned.Status = models.DeviceDecommissioned

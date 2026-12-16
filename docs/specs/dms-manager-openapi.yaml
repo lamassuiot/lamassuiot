@@ -226,6 +226,7 @@ paths:
     post:
       tags: [DMS]
       summary: Bind an identity certificate to a device
+      description: The certificate must be an end-entity certificate whose CommonName matches the device ID. A certificate already attached to another device cannot be bound.
       operationId: bindIdentityToDevice
       x-authz:
         namespace: pki
@@ -338,6 +339,7 @@ paths:
               schema:
                 type: string
                 format: byte
+        '409': { $ref: '#/components/responses/DeviceNotEnrollable' }
         '500': { $ref: '#/components/responses/InternalError' }
 
   /.well-known/est/simplereenroll:
@@ -392,6 +394,7 @@ paths:
               schema:
                 type: string
                 format: byte
+        '409': { $ref: '#/components/responses/DeviceNotEnrollable' }
         '500': { $ref: '#/components/responses/InternalError' }
 
   /.well-known/est/serverkeygen:
@@ -446,6 +449,7 @@ paths:
               schema:
                 type: string
                 format: byte
+        '409': { $ref: '#/components/responses/DeviceNotEnrollable' }
         '500': { $ref: '#/components/responses/InternalError' }
 
 components:
@@ -507,6 +511,12 @@ components:
             $ref: '#/components/schemas/Error'
     InternalError:
       description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    DeviceNotEnrollable:
+      description: The device or its current identity is ineligible for enrollment or renewal. The response omits the specific reason. Retry only after eligibility changes.
       content:
         application/json:
           schema:
