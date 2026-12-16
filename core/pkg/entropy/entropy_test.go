@@ -36,6 +36,9 @@ func TestNewReadsFromDefaultSource(t *testing.T) {
 }
 
 func TestSetSourceRedirectsEveryReader(t *testing.T) {
+	// Create a reader before setting the source
+	early := entropy.New(context.Background())
+
 	src := &countingReader{}
 	restore := entropy.SetSource(src)
 
@@ -45,12 +48,16 @@ func TestSetSourceRedirectsEveryReader(t *testing.T) {
 	require.Equal(t, bytes.Repeat([]byte{0xAB}, 16), buf)
 	require.Equal(t, 16, src.n)
 
+	// Check the previous reader was also redirected
+	n, err := io.ReadFull(early, buf)
+	require.Equal(t, bytes.Repeat([]byte{0xAB}, 16), buf)
+	require.Equal(t, 16, n)
+
 	// readers created before SetSource also follow the new source
-	early := entropy.New(context.Background())
 	restore()
 	_, err = io.ReadFull(early, buf)
 	require.NoError(t, err)
-	require.Equal(t, 16, src.n, "after restore the injected source must no longer be used")
+	require.Equal(t, 32, src.n, "after restore the injected source must no longer be used")
 }
 
 func TestSetSourceNilRestoresCryptoRand(t *testing.T) {

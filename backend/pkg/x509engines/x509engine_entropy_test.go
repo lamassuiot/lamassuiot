@@ -5,7 +5,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/x509"
 	"fmt"
 	"testing"
 	"time"
@@ -62,10 +61,9 @@ func TestSerialNumbersComeFromTheConfiguredEntropySource(t *testing.T) {
 	leaf2, err := engine.SignCertificateRequest(ctx, csr, root1, "ca-1", caKey, profile)
 	require.NoError(t, err)
 	require.Zero(t, leaf1.SerialNumber.Cmp(leaf2.SerialNumber), "leaf serial must be drawn from the entropy source")
-	var _ *x509.Certificate = leaf1
 }
 
-func TestEntropyErrorsStopCertificateCreation(t *testing.T) {
+func TestEntropyErrorsStopsRootCaCreation(t *testing.T) {
 	ctx := context.Background()
 	engine := NewX509Engine(logrus.NewEntry(logrus.New()), nil, nil)
 	subject := models.Subject{CommonName: "entropy-ca"}
@@ -77,6 +75,32 @@ func TestEntropyErrorsStopCertificateCreation(t *testing.T) {
 
 	// Creation of the CA should fail, since the SerialNumber's entropy consumption will return an error
 	defer entropy.SetSource(errorSource{})()
-	_, err = engine.CreateRootCA(ctx, caKey, "k", "ca", subject, validity, profile)
+	root, err := engine.CreateRootCA(ctx, caKey, "k", "ca", subject, validity, profile)
 	require.Error(t, err)
+	require.Nil(t, root)
+}
+
+func TestEntropyErrorsStopsCertificateSigning(t *testing.T) {
+	ctx := context.Background()
+	engine := NewX509Engine(logrus.NewEntry(logrus.New()), nil, nil)
+	subject := models.Subject{CommonName: "entropy-ca"}
+	validity := models.Validity{Type: models.Duration, Duration: models.TimeDuration(time.Hour)}
+	profile := engine.GetDefaultCAIssuanceProfile(ctx, validity)
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	root, err := engine.CreateRootCA(ctx, caKey, "k", "ca", subject, validity, profile)
+	require.NoError(t, err)
+
+	csr, err := engine.GenerateCertificateRequest(ctx, leafKey, models.Subject{CommonName: "leaf"})
+	require.NoError(t, err)
+
+	// Entropy consumtion error should not allow the certificate to be created
+	defer entropy.SetSource(errorSource{})()
+	leaf, err := engine.SignCertificateRequest(ctx, csr, root, "ca-1", caKey, profile)
+	require.Error(t, err)
+	require.Nil(t, leaf)
 }

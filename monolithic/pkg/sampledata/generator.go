@@ -1005,7 +1005,7 @@ func generateAndSignCertificate(ctx context.Context, caService services.CAServic
 		DNSNames: dnsNames,
 	}
 
-	csrDER, err := x509.CreateCertificateRequest(entropy.New(context.Background()), csrTemplate, privKey)
+	csrDER, err := x509.CreateCertificateRequest(entropy.New(ctx), csrTemplate, privKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create CSR: %w", err)
 	}
