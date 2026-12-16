@@ -83,8 +83,8 @@ func (r *reader) Read(b []byte) (int, error) {
 	return read(b)
 }
 
-// Int returns a uniform random value in [0, max) read from the configured entropy source. It panics
-// if max <= 0, like crypto/rand.Int.
-func Int(ctx context.Context, max *big.Int, opts ...Option) (*big.Int, error) {
-	return rand.Int(New(ctx, opts...), max)
+// Int returns a uniform random value in [0, limit) read from the configured entropy source. It panics
+// if limit <= 0, like crypto/rand.Int.
+func Int(ctx context.Context, limit *big.Int, opts ...Option) (*big.Int, error) {
+	return rand.Int(New(ctx, opts...), limit)
 }

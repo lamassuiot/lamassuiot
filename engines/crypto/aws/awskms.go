@@ -576,7 +576,7 @@ func newWrappingKey(ctx context.Context) ([]byte, error) {
 	return key, nil
 }
 
-func encryptWithRSAOAEP(ctx context.Context, msg []byte, pubKeyDer []byte) ([]byte, error) {
+func encryptWithRSAOAEP(ctx context.Context, msg, pubKeyDer []byte) ([]byte, error) {
 	// Parse public key
 	pubInterface, err := x509.ParsePKIXPublicKey(pubKeyDer)
 	if err != nil {

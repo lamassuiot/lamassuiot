@@ -111,7 +111,7 @@ func SharedTestRSAPSSSignature(t *testing.T, engine CryptoEngine) {
 	assert.NoError(t, err)
 	hashed := h.Sum(nil)
 
-	signature, err := signer.Sign(entropy.New(context.Background()), hashed, &rsa.PSSOptions{
+	signature, err := signer.Sign(entropy.New(ctx), hashed, &rsa.PSSOptions{
 		SaltLength: rsa.PSSSaltLengthEqualsHash,
 		Hash:       crypto.SHA256,
 	})
@@ -140,7 +140,7 @@ func SharedTestRSAPKCS1v15Signature(t *testing.T, engine CryptoEngine) {
 	assert.NoError(t, err)
 	hashed := h.Sum(nil)
 
-	signature, err := signer.Sign(entropy.New(context.Background()), hashed, crypto.SHA256)
+	signature, err := signer.Sign(entropy.New(ctx), hashed, crypto.SHA256)
 	assert.NoError(t, err)
 
 	signer2, err := engine.GetPrivateKeyByID(ctx, keyID)
@@ -162,7 +162,7 @@ func SharedTestECDSASignature(t *testing.T, engine CryptoEngine) {
 	assert.NoError(t, err)
 	hashed := h.Sum(nil)
 
-	signature, err := signer.Sign(entropy.New(context.Background()), hashed, crypto.SHA256)
+	signature, err := signer.Sign(entropy.New(ctx), hashed, crypto.SHA256)
 	assert.NoError(t, err)
 
 	signer2, err := engine.GetPrivateKeyByID(ctx, keyID)
@@ -176,7 +176,7 @@ func SharedTestECDSASignature(t *testing.T, engine CryptoEngine) {
 
 func SharedTestImportRSAPrivateKey(t *testing.T, engine CryptoEngine) {
 	ctx := context.Background()
-	key, err := rsa.GenerateKey(entropy.New(context.Background()), 3072)
+	key, err := rsa.GenerateKey(entropy.New(ctx), 3072)
 	assert.NoError(t, err)
 
 	pubKey := key.Public().(*rsa.PublicKey)
@@ -191,7 +191,7 @@ func SharedTestImportRSAPrivateKey(t *testing.T, engine CryptoEngine) {
 
 func SharedTestImportECDSAPrivateKey(t *testing.T, engine CryptoEngine) {
 	ctx := context.Background()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), entropy.New(context.Background()))
+	key, err := ecdsa.GenerateKey(elliptic.P256(), entropy.New(ctx))
 	assert.NoError(t, err)
 
 	pubKey := key.Public().(*ecdsa.PublicKey)
