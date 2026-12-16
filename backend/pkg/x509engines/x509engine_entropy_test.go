@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"fmt"
 	"testing"
 	"time"
 
@@ -24,6 +25,13 @@ func (constantSource) Read(b []byte) (int, error) {
 		b[i] = 0x5A
 	}
 	return len(b), nil
+}
+
+// errorSource always fails when reading entropy: it allows testing error cases
+type errorSource struct{}
+
+func (errorSource) Read(b []byte) (int, error) {
+	return 0, fmt.Errorf("failed entropy read")
 }
 
 func TestSerialNumbersComeFromTheConfiguredEntropySource(t *testing.T) {
@@ -55,4 +63,20 @@ func TestSerialNumbersComeFromTheConfiguredEntropySource(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, leaf1.SerialNumber.Cmp(leaf2.SerialNumber), "leaf serial must be drawn from the entropy source")
 	var _ *x509.Certificate = leaf1
+}
+
+func TestEntropyErrorsStopCertificateCreation(t *testing.T) {
+	ctx := context.Background()
+	engine := NewX509Engine(logrus.NewEntry(logrus.New()), nil, nil)
+	subject := models.Subject{CommonName: "entropy-ca"}
+	validity := models.Validity{Type: models.Duration, Duration: models.TimeDuration(time.Hour)}
+	profile := engine.GetDefaultCAIssuanceProfile(ctx, validity)
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	// Creation of the CA should fail, since the SerialNumber's entropy consumption will return an error
+	defer entropy.SetSource(errorSource{})()
+	_, err = engine.CreateRootCA(ctx, caKey, "k", "ca", subject, validity, profile)
+	require.Error(t, err)
 }

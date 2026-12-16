@@ -991,7 +991,7 @@ func createCertificateProfiles(ctx context.Context, logger *logrus.Entry, caServ
 // generateAndSignCertificate generates a CSR and signs it with the specified CA
 func generateAndSignCertificate(ctx context.Context, caService services.CAService, caID, commonName string, dnsNames []string, organization, profileID string) (*models.Certificate, error) {
 	// Generate a private key
-	privKey, err := ecdsa.GenerateKey(elliptic.P256(), entropy.New(context.Background()))
+	privKey, err := ecdsa.GenerateKey(elliptic.P256(), entropy.New(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate private key: %w", err)
 	}
