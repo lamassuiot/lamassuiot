@@ -17,6 +17,7 @@ type GormPrincipalStore struct {
 	db        *gorm.DB
 	querier   *postgres.DBQuerier[models.Principal]
 	ppQuerier *postgres.DBQuerier[models.PrincipalPolicy]
+	tpQuerier *postgres.DBQuerier[models.TenantPrincipal]
 }
 
 // NewGormPrincipalStore creates the store. Schema is managed by RunMigrations.
@@ -29,7 +30,12 @@ func NewGormPrincipalStore(db *gorm.DB) (*GormPrincipalStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &GormPrincipalStore{db: db, querier: q, ppQuerier: ppq}, nil
+
+	tpq, err := postgres.TableQuery[models.TenantPrincipal](nil, db, "tenant_principals", "id", models.TenantPrincipal{})
+	if err != nil {
+		return nil, err
+	}
+	return &GormPrincipalStore{db: db, querier: q, ppQuerier: ppq, tpQuerier: tpq}, nil
 }
 
 // --- PrincipalStore ---
@@ -261,4 +267,50 @@ func (s *GormPrincipalStore) CountForPolicy(ctx context.Context, policyID string
 		return 0, fmt.Errorf("count grants for policy: %w", err)
 	}
 	return count, nil
+}
+
+func (s *GormPrincipalStore) Associate(ctx context.Context, tenantID, principalID, associatedBy string) error {
+	db := s.db.WithContext(ctx)
+	var existing models.TenantPrincipal
+	result := db.Where("tenant_id = ? AND principal_id = ?", tenantID, principalID).First(&existing)
+	if result.Error == nil {
+		return fmt.Errorf("principal %s already associated to tenant %s", principalID, tenantID)
+	}
+	if result.Error != gorm.ErrRecordNotFound {
+		return fmt.Errorf("check existing association: %w", result.Error)
+	}
+	if err := db.Create(&models.TenantPrincipal{
+		TenantID:     tenantID,
+		PrincipalID:  principalID,
+		AssociatedBy: associatedBy,
+	}).Error; err != nil {
+		return fmt.Errorf("associate principal: %w", err)
+	}
+	return nil
+}
+
+func (s *GormPrincipalStore) Disassociate(ctx context.Context, tenantID, principalID string) error {
+	result := s.db.WithContext(ctx).Where("tenant_id = ? AND principal_id = ?", tenantID, principalID).
+		Delete(&models.TenantPrincipal{})
+	if result.Error != nil {
+		return fmt.Errorf("disassociate principal: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("association not found: tenant=%s principal=%s", tenantID, principalID)
+	}
+	return nil
+}
+
+func (s *GormPrincipalStore) ListForTenant(ctx context.Context, tenantID string, queryParams *resources.QueryParameters) ([]models.TenantPrincipal, string, error) {
+	var rows []models.TenantPrincipal
+	filter := postgres.GormExtraOps{Query: "tenant_id = ?", AdditionalWhere: []any{tenantID}}
+	// nil queryParams means "load everything" (e.g. internal auth resolution); paginate only when params provided.
+	exhaustive := queryParams == nil
+	nextBookmark, err := s.tpQuerier.SelectAll(ctx, queryParams, []postgres.GormExtraOps{filter}, exhaustive, func(tp models.TenantPrincipal) {
+		rows = append(rows, tp)
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("list associations for tenant: %w", err)
+	}
+	return rows, nextBookmark, nil
 }

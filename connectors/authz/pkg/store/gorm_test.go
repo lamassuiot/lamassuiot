@@ -6,15 +6,16 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/testutil"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestGormPrincipalStore_UpdatePersistsZeroValues(t *testing.T) {
+func newTestStore(t *testing.T) *GormPrincipalStore {
 	container, err := testutil.RunPostgresEmpty()
 	require.NoError(t, err)
-	defer container.Cleanup()
+	t.Cleanup(func() { container.Cleanup() })
 
 	sqlDB, err := container.DB.DB()
 	require.NoError(t, err)
@@ -25,6 +26,11 @@ func TestGormPrincipalStore_UpdatePersistsZeroValues(t *testing.T) {
 
 	s, err := NewGormPrincipalStore(container.DB)
 	require.NoError(t, err)
+	return s
+}
+
+func TestGormPrincipalStore_UpdatePersistsZeroValues(t *testing.T) {
+	s := newTestStore(t)
 
 	ctx := context.Background()
 	principal := &models.Principal{
@@ -46,4 +52,23 @@ func TestGormPrincipalStore_UpdatePersistsZeroValues(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, retrieved.Description)
 	assert.False(t, retrieved.Active)
+}
+
+func TestGormPrincipalStore_ListForTenant(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx := context.Background()
+	require.NoError(t, s.Create(ctx, &models.Principal{
+		ID:         "user-1",
+		Name:       "John Doe",
+		Type:       "oidc",
+		AuthConfig: models.AuthConfig{"claims": []any{}},
+		Active:     true,
+	}))
+	require.NoError(t, s.Associate(ctx, "tenant-1", "user-1", "admin"))
+
+	associations, _, err := s.ListForTenant(ctx, "tenant-1", &resources.QueryParameters{PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, associations, 1)
+	assert.Equal(t, "user-1", associations[0].PrincipalID)
 }

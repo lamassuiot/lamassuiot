@@ -57,6 +57,15 @@ type PrincipalPolicy struct {
 	Principal Principal `gorm:"foreignKey:PrincipalID;references:ID" json:"-"`
 }
 
+// TenantPrincipal represents the many-to-many association between tenants and principals
+type TenantPrincipal struct {
+	ID           uint      `gorm:"primaryKey;autoIncrement" json:"id"`
+	TenantID     string    `gorm:"size:255;not null;index:idx_tenant_principal,unique" json:"tenant_id"`
+	PrincipalID  string    `gorm:"size:255;not null;index:idx_tenant_principal,unique" json:"principal_id"`
+	AssociatedAt time.Time `gorm:"autoCreateTime" json:"associated_at"`
+	AssociatedBy string    `gorm:"size:255" json:"associated_by,omitempty"`
+}
+
 // TableName specifies the table name for Principal
 func (Principal) TableName() string {
 	return "principals"
@@ -66,3 +75,10 @@ func (Principal) TableName() string {
 func (PrincipalPolicy) TableName() string {
 	return "principal_policies"
 }
+
+// TableName specifies the table name for TenantPrincipal
+func (TenantPrincipal) TableName() string {
+	return "tenant_principals"
+}
+
+func (TenantPrincipal) TenantScopeExempt() {}
