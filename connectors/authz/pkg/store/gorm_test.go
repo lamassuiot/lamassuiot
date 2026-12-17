@@ -10,21 +10,27 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
-func newTestStore(t *testing.T) *GormPrincipalStore {
+func newTestDB(t *testing.T) *gorm.DB {
 	container, err := testutil.RunPostgresEmpty()
 	require.NoError(t, err)
 	t.Cleanup(func() { container.Cleanup() })
+	return container.DB
+}
 
-	sqlDB, err := container.DB.DB()
+func newTestStore(t *testing.T) *GormPrincipalStore {
+	db := newTestDB(t)
+
+	sqlDB, err := db.DB()
 	require.NoError(t, err)
 
 	log := logrus.NewEntry(logrus.New())
 	log.Logger.SetLevel(logrus.ErrorLevel)
 	require.NoError(t, RunMigrations(sqlDB, "", log))
 
-	s, err := NewGormPrincipalStore(container.DB)
+	s, err := NewGormPrincipalStore(db)
 	require.NoError(t, err)
 	return s
 }
