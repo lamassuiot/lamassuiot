@@ -92,6 +92,18 @@ func (p *principalAuditPublisher) CountPolicyPrincipals(ctx context.Context, pol
 	return p.next.CountPolicyPrincipals(ctx, policyID)
 }
 
+func (p *principalAuditPublisher) AssociatePrincipal(ctx context.Context, tenantID, principalID, associatedBy string) error {
+	return p.next.AssociatePrincipal(ctx, tenantID, principalID, associatedBy)
+}
+
+func (p *principalAuditPublisher) DisassociatePrincipal(ctx context.Context, tenantID, principalID string) error {
+	return p.next.DisassociatePrincipal(ctx, tenantID, principalID)
+}
+
+func (p *principalAuditPublisher) GetTenantPrincipals(ctx context.Context, tenantID string, queryParams *resources.QueryParameters) ([]authzmodels.TenantPrincipal, string, error) {
+	return p.next.GetTenantPrincipals(ctx, tenantID, queryParams)
+}
+
 // grantSubject names the grant of a policy to a principal, or none when either
 // id is unknown.
 func grantSubject(principalID, policyID string) string {

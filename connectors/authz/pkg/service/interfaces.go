@@ -19,6 +19,9 @@ type PrincipalService interface {
 	RevokePolicy(ctx context.Context, principalID, policyID string) error
 	GetPrincipalPolicies(ctx context.Context, principalID string, queryParams *resources.QueryParameters) ([]models.PrincipalPolicy, string, error)
 	CountPolicyPrincipals(ctx context.Context, policyID string) (int64, error)
+	AssociatePrincipal(ctx context.Context, tenantID, principalID, associatedBy string) error
+	DisassociatePrincipal(ctx context.Context, tenantID, principalID string) error
+	GetTenantPrincipals(ctx context.Context, tenantID string, queryParams *resources.QueryParameters) ([]models.TenantPrincipal, string, error)
 }
 
 // PolicyService is the interface satisfied by PolicyManager and its decorators.

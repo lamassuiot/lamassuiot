@@ -118,11 +118,6 @@ func AssembleAuthzService(conf authzconfig.AuthzConfig, serviceInfo models.APISe
 		return nil, nil, nil, nil, fmt.Errorf("failed to create policy store: %w", err)
 	}
 
-	principalManager, err := service.NewPrincipalManager(authzDB, conf.JWKSURL, conf.InsecureSkipJWTVerify)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-
 	schemaDbs := make(map[string]*gorm.DB)
 	for schemaName, credentials := range conf.Credentials {
 		lDB.Infof("Creating database connection for schema: %s", schemaName)
@@ -131,6 +126,16 @@ func AssembleAuthzService(conf authzconfig.AuthzConfig, serviceInfo models.APISe
 			return nil, nil, nil, nil, fmt.Errorf("failed to create database connection for schema %s: %w", schemaName, err)
 		}
 		schemaDbs[schemaName] = db
+	}
+
+	var principalOpts []service.PrincipalManagerOption
+	if pkiDB, ok := schemaDbs["pki"]; ok {
+		principalOpts = append(principalOpts, service.WithTenantCatalog(store.NewTenantCatalog(pkiDB)))
+	}
+
+	principalManager, err := service.NewPrincipalManager(authzDB, conf.JWKSURL, conf.InsecureSkipJWTVerify, principalOpts...)
+	if err != nil {
+		return nil, nil, nil, nil, err
 	}
 
 	lEngine := helpers.SetupLogger(conf.Logs.Level, "AUTHZ", "Engine")

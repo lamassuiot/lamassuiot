@@ -16,6 +16,8 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
+	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/testutil"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -431,4 +433,62 @@ func TestPrincipalManager_ListPrincipals(t *testing.T) {
 	active, _, err := pm.ListPrincipals(ctx, activeFilter)
 	require.NoError(t, err)
 	assert.Len(t, active, 3)
+}
+
+func newAssociationTestManager(t *testing.T) *PrincipalManager {
+	t.Helper()
+
+	db := setupDBWithAuthzMigrations(t, "../../examples/iot/migrations.sql")
+	require.NoError(t, testutil.CreateControlPlaneTenants(db, map[string]string{
+		"tenant-active":    "ACTIVE",
+		"tenant-suspended": "SUSPENDED",
+		"tenant-deleted":   "DELETED",
+	}))
+
+	pm, err := NewPrincipalManager(db, "", true, WithTenantCatalog(store.NewTenantCatalog(db)))
+	require.NoError(t, err)
+	require.NoError(t, pm.CreatePrincipal(context.Background(), &models.Principal{ID: "user-1", Name: "John Doe"}))
+	return pm
+}
+
+func TestPrincipalManager_AssociatePrincipal(t *testing.T) {
+	ctx := context.Background()
+	pm := newAssociationTestManager(t)
+
+	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-1", "admin"))
+	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-suspended", "user-1", "admin"))
+	assert.Error(t, pm.AssociatePrincipal(ctx, "tenant-deleted", "user-1", "admin"))
+	assert.ErrorIs(t, pm.AssociatePrincipal(ctx, "tenant-missing", "user-1", "admin"), errs.ErrTenantNotFound)
+	assert.Error(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-missing", "admin"))
+
+	associations, _, err := pm.GetTenantPrincipals(ctx, "tenant-active", &resources.QueryParameters{PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, associations, 1)
+	assert.Equal(t, "user-1", associations[0].PrincipalID)
+	assert.Equal(t, "admin", associations[0].AssociatedBy)
+
+	associations, _, err = pm.GetTenantPrincipals(ctx, "tenant-deleted", &resources.QueryParameters{PageSize: 10})
+	require.NoError(t, err)
+	assert.Empty(t, associations)
+}
+
+func TestPrincipalManager_AssociatePrincipalWithoutCatalog(t *testing.T) {
+	db := setupDBWithAuthzMigrations(t, "../../examples/iot/migrations.sql")
+	pm, err := NewPrincipalManager(db, "", true)
+	require.NoError(t, err)
+
+	assert.Error(t, pm.AssociatePrincipal(context.Background(), "tenant-active", "user-1", "admin"))
+}
+
+func TestPrincipalManager_DisassociatePrincipal(t *testing.T) {
+	ctx := context.Background()
+	pm := newAssociationTestManager(t)
+	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-1", "admin"))
+
+	require.NoError(t, pm.DisassociatePrincipal(ctx, "tenant-active", "user-1"))
+	associations, _, err := pm.GetTenantPrincipals(ctx, "tenant-active", &resources.QueryParameters{PageSize: 10})
+	require.NoError(t, err)
+	assert.Empty(t, associations)
+
+	assert.Error(t, pm.DisassociatePrincipal(ctx, "tenant-active", "user-1"))
 }

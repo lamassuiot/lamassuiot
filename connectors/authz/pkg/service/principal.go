@@ -2,24 +2,34 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/engine"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
+	coremodels "github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"gorm.io/gorm"
 )
 
 // PrincipalManager is a facade over GormPrincipalStore and MatchService.
 type PrincipalManager struct {
-	store        *store.GormPrincipalStore
-	matchService *store.MatchService
+	store         *store.GormPrincipalStore
+	matchService  *store.MatchService
+	tenantCatalog *store.TenantCatalog
+}
+
+type PrincipalManagerOption func(*PrincipalManager)
+
+func WithTenantCatalog(catalog *store.TenantCatalog) PrincipalManagerOption {
+	return func(pm *PrincipalManager) { pm.tenantCatalog = catalog }
 }
 
 // NewPrincipalManager creates a PrincipalManager backed by the given Postgres DB.
 // jwksURL and insecureSkipJWTVerify are forwarded to the OIDC matcher; when
 // insecureSkipJWTVerify is true, token signatures are not verified.
-func NewPrincipalManager(db *gorm.DB, jwksURL string, insecureSkipJWTVerify bool) (*PrincipalManager, error) {
+func NewPrincipalManager(db *gorm.DB, jwksURL string, insecureSkipJWTVerify bool, opts ...PrincipalManagerOption) (*PrincipalManager, error) {
 	s, err := store.NewGormPrincipalStore(db)
 	if err != nil {
 		return nil, err
@@ -28,10 +38,14 @@ func NewPrincipalManager(db *gorm.DB, jwksURL string, insecureSkipJWTVerify bool
 	if err != nil {
 		return nil, err
 	}
-	return &PrincipalManager{
+	pm := &PrincipalManager{
 		store:        s,
 		matchService: ms,
-	}, nil
+	}
+	for _, opt := range opts {
+		opt(pm)
+	}
+	return pm, nil
 }
 
 // --- Principal CRUD ---
@@ -103,6 +117,31 @@ func (m *PrincipalManager) CountPrincipalPolicies(ctx context.Context, principal
 
 func (m *PrincipalManager) CountPolicyPrincipals(ctx context.Context, policyID string) (int64, error) {
 	return m.store.CountForPolicy(ctx, policyID)
+}
+
+func (m *PrincipalManager) AssociatePrincipal(ctx context.Context, tenantID, principalID, associatedBy string) error {
+	if m.tenantCatalog == nil {
+		return errors.New("tenant catalog not configured")
+	}
+	if _, err := m.store.Get(ctx, principalID); err != nil {
+		return err
+	}
+	status, err := m.tenantCatalog.GetTenantStatus(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if status == coremodels.TenantDeleted {
+		return fmt.Errorf("tenant %s is deleted", tenantID)
+	}
+	return m.store.Associate(ctx, tenantID, principalID, associatedBy)
+}
+
+func (m *PrincipalManager) DisassociatePrincipal(ctx context.Context, tenantID, principalID string) error {
+	return m.store.Disassociate(ctx, tenantID, principalID)
+}
+
+func (m *PrincipalManager) GetTenantPrincipals(ctx context.Context, tenantID string, queryParams *resources.QueryParameters) ([]models.TenantPrincipal, string, error) {
+	return m.store.ListForTenant(ctx, tenantID, queryParams)
 }
 
 // NewIdentityResolver creates an IdentityResolver wired to this manager's store and

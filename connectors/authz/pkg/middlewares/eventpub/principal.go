@@ -104,3 +104,15 @@ func (p *principalEventPublisher) GetPrincipalPolicies(ctx context.Context, prin
 func (p *principalEventPublisher) CountPolicyPrincipals(ctx context.Context, policyID string) (int64, error) {
 	return p.next.CountPolicyPrincipals(ctx, policyID)
 }
+
+func (p *principalEventPublisher) AssociatePrincipal(ctx context.Context, tenantID, principalID, associatedBy string) error {
+	return p.next.AssociatePrincipal(ctx, tenantID, principalID, associatedBy)
+}
+
+func (p *principalEventPublisher) DisassociatePrincipal(ctx context.Context, tenantID, principalID string) error {
+	return p.next.DisassociatePrincipal(ctx, tenantID, principalID)
+}
+
+func (p *principalEventPublisher) GetTenantPrincipals(ctx context.Context, tenantID string, queryParams *resources.QueryParameters) ([]authzmodels.TenantPrincipal, string, error) {
+	return p.next.GetTenantPrincipals(ctx, tenantID, queryParams)
+}
