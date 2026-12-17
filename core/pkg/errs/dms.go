@@ -14,4 +14,5 @@ var (
 	ErrDMSInvalidAuthMode      error = errors.New("DMS invalid auth mode")
 	ErrDMSAuthModeNotSupported error = errors.New("DMS auth mode not supported")
 	ErrDMSEnrollInvalidCert    error = errors.New("invalid certificate")
+	ErrDMSEnrollmentDenied     error = errors.New("enrollment denied")
 )

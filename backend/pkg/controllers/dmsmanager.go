@@ -112,6 +112,8 @@ func (r *dmsManagerHttpRoutes) CreateDMS(ctx *gin.Context) {
 		switch {
 		case errors.Is(err, errs.ErrValidateBadRequest):
 			ctx.AbortWithStatusJSON(400, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrDMSAlreadyExists):
+			ctx.AbortWithStatusJSON(409, gin.H{"err": err.Error()})
 		default:
 			ctx.AbortWithStatusJSON(500, gin.H{"err": err.Error()})
 		}
@@ -220,6 +222,10 @@ func (r *dmsManagerHttpRoutes) BindIdentityToDevice(ctx *gin.Context) {
 		BindMode:                models.DeviceEventType(requestBody.BindMode),
 	})
 	if err != nil {
+		if errors.Is(err, errs.ErrValidateBadRequest) {
+			ctx.JSON(400, gin.H{"err": err.Error()})
+			return
+		}
 		ctx.JSON(500, err)
 		return
 	}

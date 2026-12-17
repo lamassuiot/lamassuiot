@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	_ "embed"
@@ -13,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
@@ -991,7 +991,7 @@ func createCertificateProfiles(ctx context.Context, logger *logrus.Entry, caServ
 // generateAndSignCertificate generates a CSR and signs it with the specified CA
 func generateAndSignCertificate(ctx context.Context, caService services.CAService, caID, commonName string, dnsNames []string, organization, profileID string) (*models.Certificate, error) {
 	// Generate a private key
-	privKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	privKey, err := ecdsa.GenerateKey(elliptic.P256(), entropy.New(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate private key: %w", err)
 	}
@@ -1005,7 +1005,7 @@ func generateAndSignCertificate(ctx context.Context, caService services.CAServic
 		DNSNames: dnsNames,
 	}
 
-	csrDER, err := x509.CreateCertificateRequest(rand.Reader, csrTemplate, privKey)
+	csrDER, err := x509.CreateCertificateRequest(entropy.New(ctx), csrTemplate, privKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create CSR: %w", err)
 	}

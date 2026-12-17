@@ -2,11 +2,15 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 	"uuid"
 
 	"github.com/go-playground/validator/v10"
+	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
@@ -205,6 +209,15 @@ func (svc DeviceManagerServiceBackend) CreateDevice(ctx context.Context, input s
 		input.Tags = []string{}
 	}
 
+	// The storage engine also reports a duplicate as ErrDeviceAlreadyExists, which covers concurrent creates.
+	if exists, _, err := svc.devicesStorage.SelectExists(ctx, input.ID); err != nil {
+		lFunc.Errorf("could not check if device %s exists in storage engine: %s", input.ID, err)
+		return nil, err
+	} else if exists {
+		lFunc.Errorf("device %s already exists in storage engine", input.ID)
+		return nil, errs.ErrDeviceAlreadyExists
+	}
+
 	lFunc.Debugf("creating %s device", input.ID)
 	now := time.Now()
 
@@ -392,6 +405,8 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceStatus(ctx context.Context, i
 
 	var statusEvent *models.DeviceEvent
 	statusEventTS := time.Time{}
+	// newSlot is the identity slot to store with the status, nil to leave it as it is.
+	var newSlot *models.Slot[string]
 
 	if input.NewStatus == models.DeviceDecommissioned {
 		statusEventTS = time.Now()
@@ -399,30 +414,18 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceStatus(ctx context.Context, i
 			EventType: models.DeviceEventTypeStatusDecommissioned,
 		}
 
+		// The certificate is revoked before the decommission is stored: if the revocation fails, the decommission
+		// fails and nothing changed, so the caller can retry. The storage keeps the device handler, which reacts to the
+		// revocation with a read from before the decommission, from overwriting it.
+		if err := svc.revokeIdentityForGood(ctx, lFunc, device); err != nil {
+			lFunc.Errorf("aborting decommission of device %s: %s", input.ID, err)
+			return nil, err
+		}
+
 		idSlot := device.IdentitySlot
-		if idSlot != nil {
-			if idSlot.Status == models.SlotExpired {
-				lFunc.Debugf("skipping slot update. Identity slot already expired")
-			} else if idSlot.Status == models.SlotRevoke {
-				lFunc.Debugf("skipping slot update. Identity slot already revoked")
-			} else {
-
-				idSlot.Status = models.SlotRevoke
-				defer func() {
-					certSN := idSlot.Secrets[idSlot.ActiveVersion]
-					//don't revoke IdSlot, this will be handled by revoking the attached certificate
-					_, err = svc.caClient.UpdateCertificateStatus(ctx, services.UpdateCertificateStatusInput{
-						SerialNumber:     certSN,
-						NewStatus:        models.StatusRevoked,
-						RevocationReason: ocsp.CessationOfOperation,
-					})
-
-					if err != nil {
-						lFunc.Errorf("error while updating IdentitySlot from device %s to revoked. could not update certificate %s status: %s", device.ID, certSN, err)
-						return
-					}
-				}()
-			}
+		if idSlot != nil && idSlot.Status != models.SlotExpired && idSlot.Status != models.SlotRevoke {
+			idSlot.Status = models.SlotRevoke
+			newSlot = idSlot
 		}
 	} else {
 		statusEventTS = time.Now()
@@ -432,11 +435,10 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceStatus(ctx context.Context, i
 		}
 	}
 
-	device.Status = input.NewStatus
 	lFunc.Debugf("updating %s device status to %s", input.ID, input.NewStatus)
-	device, err = svc.devicesStorage.Update(ctx, device)
+	device, err = svc.devicesStorage.UpdateStatus(ctx, input.ID, input.NewStatus, newSlot)
 	if err != nil {
-		lFunc.Errorf("error while updating %s device status. could not update DB: %s", device.ID, err)
+		lFunc.Errorf("error while updating %s device status. could not update DB: %s", input.ID, err)
 		return nil, err
 	}
 
@@ -450,6 +452,90 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceStatus(ctx context.Context, i
 
 	lFunc.Debugf("device %s status updated. new status: %s", input.ID, input.NewStatus)
 	return device, nil
+}
+
+// revokeIdentityForGood revokes, with cessationOfOperation, every certificate of the identity slot of a device being
+// decommissioned that is active or on hold, not only its active version: older versions stay active when the DMS does
+// not revoke on re-enrollment, and a certificate on hold comes back when its hold is released, for example by the
+// release of the CA that put it on hold. The CA, not the status of the slot, tells what is still valid. Certificates
+// revoked for good or expired are left as they are, so a retry only revokes what is left. A certificate the device
+// cannot be verified to own fails the decommission: revoking it could break another device, and leaving it behind
+// keeps the device with a valid identity.
+func (svc DeviceManagerServiceBackend) revokeIdentityForGood(ctx context.Context, lFunc *logrus.Entry, device *models.Device) error {
+	idSlot := device.IdentitySlot
+	if idSlot == nil {
+		return nil
+	}
+
+	versions := slices.Sorted(maps.Keys(idSlot.Secrets))
+	for _, version := range versions {
+		if err := svc.revokeCertificateForGood(ctx, lFunc, device.ID, idSlot.Secrets[version]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func activeIdentitySerial(device *models.Device) string {
+	if device.IdentitySlot == nil {
+		return ""
+	}
+	return device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion]
+}
+
+// A caller can supply slot serials. Check ownership on the certificate itself.
+// Legacy bindings can have a different CN, and older versions lose their
+// attachment on renewal, so use the CN only when there is no attached device.
+func certificateBelongsToDevice(crt *models.Certificate, deviceID string) bool {
+	if deviceID == "" || crt.IsCA || (crt.Certificate != nil && crt.Certificate.IsCA) {
+		return false
+	}
+	// A null or malformed device_id is not a legacy record with no device_id.
+	var attached map[string]any
+	found, err := helpers.GetMetadataToStruct(crt.Metadata, models.DMSAttachedToDeviceKey, &attached)
+	if err != nil || (found && attached == nil) {
+		return false
+	}
+	if owner, present := attached["device_id"]; present && owner != "" {
+		return owner == deviceID
+	}
+	return crt.Subject.CommonName == deviceID
+}
+
+func (svc DeviceManagerServiceBackend) revokeCertificateForGood(ctx context.Context, lFunc *logrus.Entry, deviceID, certSN string) error {
+	if certSN == "" {
+		return nil
+	}
+
+	crt, err := svc.caClient.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{
+		SerialNumber: certSN,
+	})
+	if errors.Is(err, errs.ErrCertificateNotFound) {
+		lFunc.Warnf("identity certificate %s of device %s not found, nothing to revoke", certSN, deviceID)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("could not read identity certificate %s of device %s: %w", certSN, deviceID, err)
+	}
+
+	onHold := crt.Status == models.StatusRevoked && crt.RevocationReason == ocsp.CertificateHold
+	if crt.Status != models.StatusActive && !onHold {
+		return nil
+	}
+	if !certificateBelongsToDevice(crt, deviceID) {
+		lFunc.Errorf("cannot decommission device %q: identity certificate %q cannot be verified as owned by the device; verify its ownership", deviceID, certSN)
+		return errs.ErrDeviceInvalidStatus
+	}
+
+	_, err = svc.caClient.UpdateCertificateStatus(ctx, services.UpdateCertificateStatusInput{
+		SerialNumber:     certSN,
+		NewStatus:        models.StatusRevoked,
+		RevocationReason: ocsp.CessationOfOperation,
+	})
+	if err != nil {
+		return fmt.Errorf("could not revoke identity certificate %s of device %s: %w", certSN, deviceID, err)
+	}
+	return nil
 }
 
 func (svc DeviceManagerServiceBackend) UpdateDeviceMetadata(ctx context.Context, input services.UpdateDeviceMetadataInput) (*models.Device, error) {
@@ -479,10 +565,8 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceMetadata(ctx context.Context,
 		return nil, err
 	}
 
-	device.Metadata = *updatedMetadata
-
 	lFunc.Debugf("updating %s device metadata", input.ID)
-	device, err = svc.devicesStorage.Update(ctx, device)
+	device, err = svc.devicesStorage.UpdateMetadata(ctx, input.ID, *updatedMetadata)
 	if err != nil {
 		return nil, err
 	}
@@ -510,8 +594,8 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceIdentitySlot(ctx context.Cont
 	}
 
 	if device.Status == models.DeviceDecommissioned {
-		lFunc.Warnf("device %s is decommissioned", input.ID)
-		return device, nil
+		lFunc.Errorf("cannot update identity slot of device %s: device is decommissioned", input.ID)
+		return nil, errs.ErrDeviceInvalidStatus
 	}
 
 	newSlot := input.Slot
@@ -525,13 +609,24 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceIdentitySlot(ctx context.Cont
 	var newDevStatus models.DeviceStatus
 	switch input.Slot.Status {
 	case models.SlotRevoke:
-		sn := device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion]
+		sn := activeIdentitySerial(device)
+		if sn == "" {
+			return nil, errs.ErrDeviceInvalidStatus
+		}
 		crt, err := svc.caClient.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{
 			SerialNumber: sn,
 		})
+		if errors.Is(err, errs.ErrCertificateNotFound) {
+			return nil, errs.ErrDeviceInvalidStatus
+		}
 		if err != nil {
 			lFunc.Errorf("could not get identity slot for device %s: %s", input.ID, err)
 			return nil, err
+		}
+
+		if !certificateBelongsToDevice(crt, device.ID) {
+			lFunc.Warnf("cannot revoke certificate %q through device %q with unverified ownership", sn, device.ID)
+			return nil, errs.ErrDeviceInvalidStatus
 		}
 
 		// A certificate on hold stays as it is with SyncCertificateStatus (the slot only follows it). Otherwise an
@@ -567,7 +662,7 @@ func (svc DeviceManagerServiceBackend) UpdateDeviceIdentitySlot(ctx context.Cont
 	device.IdentitySlot = &newSlot
 
 	lFunc.Debugf("updating %s device identity slot. New device status %s. ID slot status %s", input.ID, device.Status, device.IdentitySlot.Status)
-	device, err = svc.devicesStorage.Update(ctx, device)
+	device, err = svc.devicesStorage.UpdateIdentitySlot(ctx, input.ID, device.IdentitySlot)
 	if err != nil {
 		return nil, err
 	}
@@ -660,8 +755,10 @@ func (svc DeviceManagerServiceBackend) CreateDeviceGroup(ctx context.Context, in
 		return nil, err
 	}
 
+	id := uuid.NewV7().String()
+
 	// Validate parent reference
-	if err := svc.validateParentReference(ctx, lFunc, input.ID, input.ParentID); err != nil {
+	if err := svc.validateParentReference(ctx, lFunc, id, input.ParentID); err != nil {
 		return nil, err
 	}
 
@@ -670,7 +767,7 @@ func (svc DeviceManagerServiceBackend) CreateDeviceGroup(ctx context.Context, in
 
 	now := time.Now()
 	group := &models.DeviceGroup{
-		ID:          input.ID,
+		ID:          id,
 		Name:        input.Name,
 		Description: input.Description,
 		ParentID:    input.ParentID,
@@ -679,14 +776,15 @@ func (svc DeviceManagerServiceBackend) CreateDeviceGroup(ctx context.Context, in
 		UpdatedAt:   now,
 	}
 
-	lFunc.Debugf("creating device group '%s'", input.ID)
+	lFunc.Debugf("creating device group '%s' named '%s'", id, input.Name)
+	// The name is unique: the storage engine reports a group with the same name as ErrDeviceGroupAlreadyExists.
 	group, err = svc.devicesStorage.DeviceGroups().Insert(ctx, group)
 	if err != nil {
-		lFunc.Errorf("could not insert device group '%s' in storage engine: %s", input.ID, err)
+		lFunc.Errorf("could not insert device group '%s' named '%s' in storage engine: %s", id, input.Name, err)
 		return nil, err
 	}
 
-	lFunc.Infof("device group '%s' created successfully", input.ID)
+	lFunc.Infof("device group '%s' created successfully", id)
 
 	// Enrich with ancestor criteria
 	if err := svc.enrichGroupWithAncestorCriteria(ctx, lFunc, group); err != nil {

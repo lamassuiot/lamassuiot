@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -50,7 +50,11 @@ func (engine X509Engine) CreateRootCA(ctx context.Context, signer crypto.Signer,
 	}
 
 	serialNumberLimit := new(big.Int).Lsh(big.NewInt(1), 128)
-	sn, _ := rand.Int(rand.Reader, serialNumberLimit)
+	sn, err := entropy.Int(ctx, serialNumberLimit)
+	if err != nil {
+		lFunc.Errorf("could not generate serial number: %s", err)
+		return nil, err
+	}
 
 	var caExpiration time.Time
 	if validity.Type == models.Duration {
@@ -84,15 +88,15 @@ func (engine X509Engine) CreateRootCA(ctx context.Context, signer crypto.Signer,
 	engine.addDistributionPoints(&template, caID)
 
 	// Apply issuance profile to template
-	err := engine.applyIssuanceProfileToTemplate(ctx, &template, profile, time.Now())
+	err = engine.applyIssuanceProfileToTemplate(ctx, &template, profile, time.Now())
 	if err != nil {
 		lFunc.Errorf("could not apply issuance profile to CA template: %s", err)
 		return nil, err
 	}
 
-	entropy := software.NewLamassuEntropy(ctx)
+	rng := entropy.New(ctx)
 
-	certificateBytes, err := x509.CreateCertificate(entropy, &template, &template, signer.Public(), signer)
+	certificateBytes, err := x509.CreateCertificate(rng, &template, &template, signer.Public(), signer)
 	if err != nil {
 		lFunc.Errorf("could not sign certificate: %s", err)
 		return nil, err
@@ -117,7 +121,11 @@ func (engine X509Engine) SignCertificateRequest(ctx context.Context, csr *x509.C
 
 	now := time.Now()
 	serialNumberLimit := new(big.Int).Lsh(big.NewInt(1), 128)
-	sn, _ := rand.Int(rand.Reader, serialNumberLimit)
+	sn, err := entropy.Int(ctx, serialNumberLimit)
+	if err != nil {
+		lFunc.Errorf("could not generate serial number: %s", err)
+		return nil, err
+	}
 
 	skid, err := software.NewSoftwareCryptoEngine(engine.logger).EncodePKIXPublicKeyDigest(ctx, csr.PublicKey)
 	if err != nil {
@@ -177,10 +185,10 @@ func (engine X509Engine) SignCertificateRequest(ctx context.Context, csr *x509.C
 		return nil, err
 	}
 
-	entropy := software.NewLamassuEntropy(ctx)
+	rng := entropy.New(ctx)
 
 	// Sign the certificate
-	certificateBytes, err := x509.CreateCertificate(entropy, &certificateTemplate, ca, csr.PublicKey, caSigner)
+	certificateBytes, err := x509.CreateCertificate(rng, &certificateTemplate, ca, csr.PublicKey, caSigner)
 	if err != nil {
 		lFunc.Errorf("could not sign certificate: %s", err)
 		return nil, err
@@ -203,9 +211,9 @@ func (engine X509Engine) GenerateCertificateRequest(ctx context.Context, csrSign
 		Subject: chelpers.SubjectToPkixName(subject),
 	}
 
-	entropy := software.NewLamassuEntropy(ctx)
+	rng := entropy.New(ctx)
 
-	csrBytes, err := x509.CreateCertificateRequest(entropy, &template, csrSigner)
+	csrBytes, err := x509.CreateCertificateRequest(rng, &template, csrSigner)
 	if err != nil {
 		return nil, err
 	}

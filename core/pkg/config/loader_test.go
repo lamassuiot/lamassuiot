@@ -810,3 +810,104 @@ func TestLoadConfigRejectsInvalidAWSStaticEngineCredentialOverrides(t *testing.T
 		})
 	}
 }
+
+func TestLoadConfigAzureEngineClientSecretOverrides(t *testing.T) {
+	path := writeCredentialConfig(t, `
+crypto_engines:
+  engines:
+    - id: azure-prod.1
+      type: azure_keyvault
+      auth_method: secret
+      tenant_id: yaml-tenant
+      client_id: yaml-client
+      client_secret: replaced-yaml-secret
+    - id: 12345
+      type: azure_keyvault_secrets
+      auth_method: secret
+    - id: azure-fallback
+      type: azure_keyvault_secrets
+      auth_method: secret
+      client_secret: fallback-yaml-secret
+    - id: azure-default
+      type: azure_keyvault
+      auth_method: default
+    - id: azure-certificate
+      type: azure_keyvault_secrets
+      auth_method: certificate
+    - id: azure-emulator
+      type: azure_keyvault
+      auth_method: emulator
+`)
+	t.Setenv("LAMASSU_AZURE_CLIENT_SECRET_AZURE_PROD_1", "keyvault-env-secret")
+	t.Setenv("LAMASSU_AZURE_CLIENT_SECRET_12345", "secrets-env-secret")
+	t.Setenv("LAMASSU_AZURE_CLIENT_SECRET_AZURE_FALLBACK", "")
+	require.NoError(t, os.Unsetenv("LAMASSU_AZURE_CLIENT_SECRET_AZURE_FALLBACK"))
+	t.Setenv("LAMASSU_AZURE_CLIENT_SECRET_AZURE_DEFAULT", "")
+	t.Setenv("LAMASSU_AZURE_CLIENT_SECRET_AZURE_CERTIFICATE", "")
+	t.Setenv("LAMASSU_AZURE_CLIENT_SECRET_AZURE_EMULATOR", "")
+
+	conf, err := readConfig[cryptoEngineOverrideConfig](path, nil)
+	require.NoError(t, err)
+	engines := conf.CryptoEngines.Engines
+	require.Len(t, engines, 6)
+	assert.Equal(t, "yaml-tenant", engines[0].Config["tenant_id"])
+	assert.Equal(t, "yaml-client", engines[0].Config["client_id"])
+	assert.Equal(t, Password("keyvault-env-secret"), engines[0].Config["client_secret"])
+	assert.Equal(t, "12345", engines[1].ID)
+	assert.Equal(t, Password("secrets-env-secret"), engines[1].Config["client_secret"])
+	assert.Equal(t, Password("fallback-yaml-secret"), engines[2].Config["client_secret"])
+	for _, engine := range engines[3:] {
+		assert.NotContains(t, engine.Config, "client_secret")
+	}
+
+	dump, err := yaml.Marshal(conf)
+	require.NoError(t, err)
+	for _, secret := range []string{"keyvault-env-secret", "secrets-env-secret", "fallback-yaml-secret"} {
+		assert.NotContains(t, string(dump), secret)
+	}
+}
+
+func TestLoadConfigRejectsInvalidAzureEngineClientSecretOverrides(t *testing.T) {
+	const secretEngine = `
+    - id: azure-one
+      type: azure_keyvault
+      auth_method: secret
+`
+	const envName = "LAMASSU_AZURE_CLIENT_SECRET_AZURE_ONE"
+	for _, tc := range []struct {
+		name, extra, message string
+		setEnv               bool
+		value                string
+	}{
+		{name: "empty override", message: envName + " is set but empty", setEnv: true, extra: "      client_secret: yaml-secret\n"},
+		{name: "numeric YAML secret", message: "client_secret must be a string", extra: "      client_secret: 98765\n"},
+		{name: "normalized collision", message: "same environment variable", setEnv: true, value: "env-secret", extra: `
+    - id: azure.one
+      type: azure_keyvault_secrets
+      auth_method: secret
+`},
+		{name: "duplicate runtime ID", message: "duplicate engine ID", setEnv: true, value: "env-secret", extra: `
+    - id: azure-one
+      type: azure_keyvault_secrets
+      auth_method: default
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LAMASSU_CONFIG_FILE", writeCredentialConfig(t, "crypto_engines:\n  engines:"+secretEngine+tc.extra))
+			t.Setenv(envName, tc.value)
+			if !tc.setEnv {
+				require.NoError(t, os.Unsetenv(envName))
+			}
+
+			conf, err := LoadConfig[cryptoEngineOverrideConfig](nil)
+			require.ErrorContains(t, err, tc.message)
+			if tc.setEnv {
+				assert.ErrorContains(t, err, envName)
+			}
+			assert.NotContains(t, err.Error(), "yaml-secret")
+			assert.NotContains(t, err.Error(), "env-secret")
+			assert.NotContains(t, err.Error(), "98765")
+			assert.Nil(t, conf)
+		})
+	}
+}

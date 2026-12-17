@@ -18,12 +18,12 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/x509engines"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
-	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	"github.com/sirupsen/logrus"
 
 	"golang.org/x/crypto/ocsp"
@@ -844,9 +844,9 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 			subject.Province = []string{input.Subject.State}
 		}
 
-		entropy := software.NewLamassuEntropy(ctx)
+		rng := entropy.New(ctx)
 
-		csrDerBytes, err := x509.CreateCertificateRequest(entropy, &x509.CertificateRequest{
+		csrDerBytes, err := x509.CreateCertificateRequest(rng, &x509.CertificateRequest{
 			Subject: subject,
 		}, signer)
 		if err != nil {
@@ -1588,7 +1588,7 @@ func (svc *CAServiceBackend) ReissueCA(ctx context.Context, input services.Reiss
 	lFunc.Debugf("reissuing CA %s signed by CA %s", input.CAID, issuerCAID)
 
 	// Create a CSR with the existing key using the current certificate as template
-	csr, err := chelpers.GenerateCertificateRequestFromCertificate(signer, currentCert)
+	csr, err := chelpers.GenerateCertificateRequestFromCertificate(ctx, signer, currentCert)
 	if err != nil {
 		lFunc.Errorf("could not create CSR for reissued CA: %s", err)
 		return nil, err
@@ -2350,8 +2350,8 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 	// Build CSR from Subject
 	subject := chelpers.SubjectToPkixName(input.Subject)
 
-	entropy := software.NewLamassuEntropy(ctx)
-	csrDerBytes, err := x509.CreateCertificateRequest(entropy, &x509.CertificateRequest{
+	rng := entropy.New(ctx)
+	csrDerBytes, err := x509.CreateCertificateRequest(rng, &x509.CertificateRequest{
 		Subject: subject,
 	}, signer)
 	if err != nil {
