@@ -5156,8 +5156,9 @@ func insecureWebhookTestClient() models.WebhookCallHttpClient {
 
 // TestESTEnrollRegisteredDeviceWithoutIdentity covers enrollment of a device
 // that exists before it enrolls (pre-registered, or created by hand in a JITP
-// DMS). A DMS that forbids replaceable enrollment refuses every device that
-// already exists, and a decommissioned device must never get a certificate.
+// DMS). A DMS that forbids replaceable enrollment still issues the first
+// certificate and refuses a second one, and a decommissioned device must never
+// get a certificate.
 func TestESTEnrollRegisteredDeviceWithoutIdentity(t *testing.T) {
 	ctx := context.Background()
 
@@ -5282,25 +5283,24 @@ func TestESTEnrollRegisteredDeviceWithoutIdentity(t *testing.T) {
 		assert.Equal(t, helpers.SerialNumberToHexString(crt.SerialNumber), device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion])
 	}
 
+	// The replaceable switch only governs replacing an identity: a registered device without one always gets its first.
 	for _, mode := range []models.RegistrationMode{models.PreRegistration, models.JITP} {
-		t.Run(fmt.Sprintf("%s/NotReplaceable/EnrollmentIsForbidden", mode), func(t *testing.T) {
-			f := setup(t, mode, false)
-			deviceID := registerDevice(t, f.dms.ID)
-
-			_, err := f.estCli.Enroll(ctx, newCSR(deviceID))
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "forbiddenNewEnrollment")
-
-			device, err := testServers.DeviceManager.Service.GetDeviceByID(ctx, services.GetDeviceByIDInput{ID: deviceID})
-			require.NoError(t, err)
-			assert.Nil(t, device.IdentitySlot, "a forbidden enrollment must not bind any certificate")
-		})
+		for _, replaceable := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/Replaceable=%t/FirstEnrollmentSucceeds", mode, replaceable), func(t *testing.T) {
+				f := setup(t, mode, replaceable)
+				assertFirstEnrollment(t, f, registerDevice(t, f.dms.ID))
+			})
+		}
 	}
 
-	t.Run("PRE_REGISTRATION/Replaceable/FirstEnrollmentSucceeds", func(t *testing.T) {
-		f := setup(t, models.PreRegistration, true)
+	t.Run("PRE_REGISTRATION/NotReplaceable/SecondEnrollmentIsForbidden", func(t *testing.T) {
+		f := setup(t, models.PreRegistration, false)
 		deviceID := registerDevice(t, f.dms.ID)
 		assertFirstEnrollment(t, f, deviceID)
+
+		_, err := f.estCli.Enroll(ctx, newCSR(deviceID))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "forbiddenNewEnrollment")
 	})
 
 	for _, replaceable := range []bool{false, true} {
