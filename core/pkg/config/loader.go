@@ -14,9 +14,17 @@ import (
 	"github.com/spf13/viper"
 )
 
+// DecodeStruct decodes a raw settings map, such as EventBusEngine.Config, into E. Duration fields accept the
+// strings viper accepts for top-level settings ("90s", "15m"), because ",remain" maps keep raw YAML values.
 func DecodeStruct[E any](source any) (E, error) {
 	var target E
-	err := mapstructure.Decode(source, &target)
+	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
+		DecodeHook: mapstructure.StringToTimeDurationHookFunc(),
+		Result:     &target,
+	})
+	if err == nil {
+		err = decoder.Decode(source)
+	}
 	if err != nil {
 		var zero E
 		return zero, fmt.Errorf("could not decode struct: %w", err)
