@@ -43,6 +43,7 @@ func registerAuthzRoutes(router *gin.RouterGroup, authzEngine core.AuthzEngine, 
 	principals := middleware.MustNewAuthzMiddleware(authzEngine, schemas, "authz", "public", "principal", logger)
 	policies := middleware.MustNewAuthzMiddleware(authzEngine, schemas, "authz", "public", "policy", logger)
 	bindings := middleware.MustNewAuthzMiddleware(authzEngine, schemas, "authz", "public", "principal_policy", logger)
+	associations := middleware.MustNewAuthzMiddleware(authzEngine, schemas, "authz", "public", "tenant_principal", logger)
 	contract := middleware.NewContractRouter(router.Group("/v1"))
 	// SDK evaluation calls carry credentials in their body; controllers evaluate them.
 	contract.Handle(http.MethodPost, "/authz/authorize", middleware.DelegatedAuthorization("evaluation").WithTrustBoundary("internal-service"), authzCtrl.Authorize)
@@ -68,6 +69,9 @@ func registerAuthzRoutes(router *gin.RouterGroup, authzEngine core.AuthzEngine, 
 	contract.Handle(http.MethodGet, "/principals/:id/policies", bindings.Global("read"), principalCtrl.GetPrincipalPolicies)
 	contract.Handle(http.MethodPost, "/principals/:id/policies", bindings.Global("grant"), principalCtrl.GrantPolicy)
 	contract.Handle(http.MethodDelete, "/principals/:id/policies/:policyId", bindings.Global("revoke"), principalCtrl.RevokePolicy)
+	contract.Handle(http.MethodGet, "/tenants/:tenantId/principals", associations.Global("read"), principalCtrl.GetTenantPrincipals)
+	contract.Handle(http.MethodPost, "/tenants/:tenantId/principals", associations.Global("associate"), principalCtrl.AssociatePrincipal)
+	contract.Handle(http.MethodDelete, "/tenants/:tenantId/principals/:principalId", associations.Global("disassociate"), principalCtrl.DisassociatePrincipal)
 	contract.Handle(http.MethodGet, "/policies/search", policies.List(), policyCtrl.SearchPolicies)
 	contract.Handle(http.MethodGet, "/policies/:id/stats", policies.Resource("read", map[string]string{"id": "id"}), policyCtrl.GetPolicyStats)
 	contract.Handle(http.MethodGet, "/schemas", middleware.Public(), schemaCtrl.GetSchemas)

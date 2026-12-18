@@ -54,6 +54,18 @@
       "direct_grants": [
         "*"
       ]
+    },
+    {
+      "namespace": "authz",
+      "schema_name": "public",
+      "entity_type": "tenant_principal",
+      "actions": [
+        "read"
+      ],
+      "relations": [],
+      "direct_grants": [
+        "*"
+      ]
     }
   ]
 }

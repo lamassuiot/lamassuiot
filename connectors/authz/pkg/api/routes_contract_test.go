@@ -58,7 +58,7 @@ func TestAuthzOpenAPIAndEveryRegisteredGuard(t *testing.T) {
 			eng, err := authzengine.NewEngine(nil, nil)
 			require.NoError(t, err)
 			contract := registerAuthzRoutes(router.Group("/api/authz"), engine, nil, eng, nil, nil, logrus.NewEntry(logrus.New()))
-			require.Len(t, contract.Declarations(), 40)
+			require.Len(t, contract.Declarations(), 43)
 			require.NoError(t, contract.ValidateRoutes(router.Routes()))
 			spec, err := os.ReadFile("../../../../docs/specs/authz-openapi.yaml")
 			require.NoError(t, err)
@@ -97,7 +97,7 @@ func TestAuthzOpenAPIAndEveryRegisteredGuard(t *testing.T) {
 					require.Equal(t, 1, engine.calls)
 					assert.Equal(t, route.Authz, engine.declaration)
 					var key map[string]string
-					if route.Authz.EntityType != "principal_policy" && route.Authz.Action != "create" && route.Authz.Check != "filter" {
+					if route.Authz.EntityType != "principal_policy" && route.Authz.EntityType != "tenant_principal" && route.Authz.Action != "create" && route.Authz.Check != "filter" {
 						key = map[string]string{"id": "principal-123"}
 					}
 					assert.Equal(t, key, engine.key)

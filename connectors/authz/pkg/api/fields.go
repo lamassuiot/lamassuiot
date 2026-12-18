@@ -19,6 +19,12 @@ var PrincipalPolicyFilterableFields = map[string]resources.FilterFieldType{
 	"granted_by": resources.StringFilterFieldType,
 }
 
+var TenantPrincipalFilterableFields = map[string]resources.FilterFieldType{
+	"principal_id":  resources.StringFilterFieldType,
+	"associated_at": resources.DateFilterFieldType,
+	"associated_by": resources.StringFilterFieldType,
+}
+
 var PolicyFilterableFields = map[string]resources.FilterFieldType{
 	"id":          resources.StringFilterFieldType,
 	"name":        resources.StringFilterFieldType,

@@ -68,3 +68,19 @@ type ListPrincipalPoliciesResponse struct {
 	PrincipalID string `json:"principal_id"`
 	resources.IterableList[PrincipalPolicyResponse]
 }
+
+type AssociatePrincipalRequest struct {
+	PrincipalID string `json:"principal_id" binding:"required"`
+}
+
+type TenantPrincipalResponse struct {
+	TenantID     string    `json:"tenant_id"`
+	PrincipalID  string    `json:"principal_id"`
+	AssociatedAt time.Time `json:"associated_at"`
+	AssociatedBy string    `json:"associated_by,omitempty"`
+}
+
+type ListTenantPrincipalsResponse struct {
+	TenantID string `json:"tenant_id"`
+	resources.IterableList[TenantPrincipalResponse]
+}

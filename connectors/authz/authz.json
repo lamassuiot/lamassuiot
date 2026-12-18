@@ -83,5 +83,31 @@
       { "column": "granted_at",   "type": "timestamp" },
       { "column": "granted_by",   "type": "string"    }
     ]
+  },
+  {
+    "entity_type": "tenant_principal",
+    "table_name": "tenant_principals",
+    "primary_key": ["tenant_id", "principal_id"],
+    "relations": [
+      {
+        "name": "principal",
+        "target_entity": "principal",
+        "foreign_key": "principal_id"
+      }
+    ],
+    "atomic_actions": [],
+    "global_actions": [
+      "read",
+      "associate",
+      "disassociate"
+    ],
+    "schema_name": "public",
+    "filterable": [
+      { "column": "id",            "type": "int"       },
+      { "column": "tenant_id",     "type": "string"    },
+      { "column": "principal_id",  "type": "string"    },
+      { "column": "associated_at", "type": "timestamp" },
+      { "column": "associated_by", "type": "string"    }
+    ]
   }
 ]

@@ -1,13 +1,18 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/controllers"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/api/dto"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
+	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
+	lamassu "github.com/lamassuiot/lamassuiot/v4/core"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 )
 
@@ -240,6 +245,115 @@ func (ctrl *PrincipalController) GetPrincipalPolicies(c *gin.Context) {
 		IterableList: resources.IterableList[dto.PrincipalPolicyResponse]{
 			NextBookmark: nextBookmark,
 			List:         policies,
+		},
+	})
+}
+
+// AssociatePrincipal godoc
+func (ctrl *PrincipalController) AssociatePrincipal(c *gin.Context) {
+	tenantID := c.Param("tenantId")
+
+	var req dto.AssociatePrincipalRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		replyBadRequest(c, err)
+		return
+	}
+
+	principals, _ := c.Request.Context().Value(lamassu.LamassuContextKeyMatchedPrincipals).([]string)
+	associatedBy := strings.Join(principals, ",")
+
+	if err := ctrl.manager.AssociatePrincipal(c.Request.Context(), tenantID, req.PrincipalID, associatedBy); err != nil {
+		if errors.Is(err, errs.ErrTenantNotFound) {
+			c.JSON(http.StatusNotFound, dto.ErrorResponse{
+				Error:   "Tenant not found",
+				Details: map[string]string{"tenantId": tenantID},
+			})
+			return
+		}
+		if errors.Is(err, store.ErrPrincipalNotFound) {
+			c.JSON(http.StatusNotFound, dto.ErrorResponse{
+				Error:   "Principal not found",
+				Details: map[string]string{"principalId": req.PrincipalID},
+			})
+			return
+		}
+		if errors.Is(err, service.ErrTenantDeleted) {
+			c.JSON(http.StatusConflict, dto.ErrorResponse{
+				Error:   "Tenant is deleted",
+				Details: map[string]string{"tenantId": tenantID},
+			})
+			return
+		}
+		if errors.Is(err, store.ErrAssociationAlreadyExists) {
+			c.JSON(http.StatusConflict, dto.ErrorResponse{
+				Error:   "Principal already associated",
+				Details: map[string]string{"tenantId": tenantID, "principalId": req.PrincipalID},
+			})
+			return
+		}
+		replyInternalError(c, "Failed to associate principal", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.SuccessResponse{
+		Message: "Principal associated successfully",
+	})
+}
+
+// DisassociatePrincipal godoc
+func (ctrl *PrincipalController) DisassociatePrincipal(c *gin.Context) {
+	tenantID := c.Param("tenantId")
+	principalID := c.Param("principalId")
+
+	if err := ctrl.manager.DisassociatePrincipal(c.Request.Context(), tenantID, principalID); err != nil {
+		if errors.Is(err, store.ErrAssociationNotFound) {
+			c.JSON(http.StatusNotFound, dto.ErrorResponse{
+				Error:   "Association not found",
+				Details: map[string]string{"tenantId": tenantID, "principalId": principalID},
+			})
+			return
+		}
+		replyInternalError(c, "Failed to disassociate principal", err)
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// GetTenantPrincipals godoc
+func (ctrl *PrincipalController) GetTenantPrincipals(c *gin.Context) {
+	tenantID := c.Param("tenantId")
+
+	queryParams, err := controllers.FilterQuery(c.Request, TenantPrincipalFilterableFields)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			Error:   "Invalid filter",
+			Details: map[string]string{"error": err.Error()},
+		})
+		return
+	}
+
+	associations, nextBookmark, err := ctrl.manager.GetTenantPrincipals(c.Request.Context(), tenantID, queryParams)
+	if err != nil {
+		replyInternalError(c, "Failed to get tenant principals", err)
+		return
+	}
+
+	principals := make([]dto.TenantPrincipalResponse, len(associations))
+	for i, a := range associations {
+		principals[i] = dto.TenantPrincipalResponse{
+			TenantID:     a.TenantID,
+			PrincipalID:  a.PrincipalID,
+			AssociatedAt: a.AssociatedAt,
+			AssociatedBy: a.AssociatedBy,
+		}
+	}
+
+	c.JSON(http.StatusOK, dto.ListTenantPrincipalsResponse{
+		TenantID: tenantID,
+		IterableList: resources.IterableList[dto.TenantPrincipalResponse]{
+			NextBookmark: nextBookmark,
+			List:         principals,
 		},
 	})
 }

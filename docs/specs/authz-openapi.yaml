@@ -441,6 +441,127 @@ paths:
         '204':
           description: Revoked
 
+  /tenants/{tenantId}/principals:
+    get:
+      x-authz:
+        namespace: authz
+        schema_name: public
+        entity_type: tenant_principal
+        action: read
+      summary: List the principals associated with a tenant
+      operationId: GetTenantPrincipals
+      tags: [Principals]
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated list of associations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantPrincipalList'
+        '400':
+          description: Invalid filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Associations could not be listed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      x-authz:
+        namespace: authz
+        schema_name: public
+        entity_type: tenant_principal
+        action: associate
+      summary: Associate a principal with a tenant
+      operationId: AssociatePrincipal
+      tags: [Principals]
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssociatePrincipalRequest'
+      responses:
+        '200':
+          description: Principal associated
+        '400':
+          description: Malformed body or missing principal_id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The tenant or the principal does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The tenant is deleted or the principal is already associated with it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Association could not be stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /tenants/{tenantId}/principals/{principalId}:
+    delete:
+      x-authz:
+        namespace: authz
+        schema_name: public
+        entity_type: tenant_principal
+        action: disassociate
+      summary: Disassociate a principal from a tenant
+      operationId: DisassociatePrincipal
+      tags: [Principals]
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: principalId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Disassociated
+        '404':
+          description: The principal is not associated with the tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Association could not be removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /policies:
     get:
       x-authz:
@@ -996,3 +1117,35 @@ components:
       properties:
         policy_id:
           type: string
+
+    AssociatePrincipalRequest:
+      type: object
+      required: [principal_id]
+      properties:
+        principal_id:
+          type: string
+
+    TenantPrincipal:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+        principal_id:
+          type: string
+        associated_at:
+          type: string
+          format: date-time
+        associated_by:
+          type: string
+
+    TenantPrincipalList:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+        next:
+          type: string
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantPrincipal'
