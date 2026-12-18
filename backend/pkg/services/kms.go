@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/mldsa"
+	"crypto/mlkem"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
@@ -258,6 +259,11 @@ func (svc *KMSServiceBackend) initKMSKeyOperation(ctx context.Context, identifie
 		return nil, err
 	}
 
+	if isKEMKey(key) {
+		lFunc.Errorf("%s is not supported by %s keys", operationName, key.Algorithm)
+		return nil, errs.ErrValidateBadRequest
+	}
+
 	// Parse algorithm
 	hash, isRSA, isPSS, err := parseAlgorithm(algorithm)
 	if err != nil {
@@ -472,8 +478,9 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 	engineInstance := *engine
 
 	var (
-		keyID  string
-		signer crypto.Signer
+		keyID        string
+		signer       crypto.Signer
+		decapsulator crypto.Decapsulator
 	)
 
 	switch input.Algorithm {
@@ -583,13 +590,27 @@ func (svc *KMSServiceBackend) CreateKey(ctx context.Context, input services.Crea
 			lFunc.Errorf("error creating Ed25519 private key: %s", err)
 			return nil, err
 		}
+	case "ML-KEM":
+		if input.Size != 768 && input.Size != 1024 {
+			lFunc.Error("invalid ML-KEM key size")
+			return nil, errors.New("invalid ML-KEM key size (use 768 or 1024)")
+		}
+		err = svc.checkKeySpecEngineCompliance(input.Algorithm, input.Size, engineInstance)
+		if err != nil {
+			lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
+			return nil, err
+		}
+		keyID, decapsulator, err = engineInstance.CreateMLKEMDecapsulationKey(ctx, input.Size)
+		if err != nil {
+			lFunc.Errorf("error creating ML-KEM decapsulation key: %s", err)
+			return nil, err
+		}
 	default:
 		lFunc.Errorf("unsupported algorithm: %s", input.Algorithm)
 		return nil, errors.New("unknown or unsupported algorithm")
 	}
 
-	publicKey := signer.Public()
-	pubBytes, err := x509.MarshalPKIXPublicKey(publicKey)
+	pubBytes, err := x509.MarshalPKIXPublicKey(keyPublicKey(signer, decapsulator))
 	if err != nil {
 		lFunc.Errorf("marshal public key error: %s", err)
 		return nil, errors.New("failed to marshal public key")
@@ -657,10 +678,11 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	engineInstance := *engine
 
 	var (
-		keyID     string
-		signer    crypto.Signer
-		algorithm string
-		size      int
+		keyID        string
+		signer       crypto.Signer
+		decapsulator crypto.Decapsulator
+		algorithm    string
+		size         int
 	)
 
 	switch k := input.PrivateKey.(type) {
@@ -749,6 +771,20 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 			return nil, err
 		}
 		keyID, signer, err = engineInstance.ImportCompositeMLDSARSAPrivateKey(k)
+	case *mlkem.DecapsulationKey768, *mlkem.DecapsulationKey1024:
+		algorithm = "ML-KEM"
+		if _, is768 := k.(*mlkem.DecapsulationKey768); is768 {
+			size = 768
+		} else {
+			size = 1024
+		}
+
+		err = svc.checkKeySpecEngineCompliance(algorithm, size, engineInstance)
+		if err != nil {
+			lFunc.Errorf("key spec (type and size) is not compliant with the selected engine: %s", err)
+			return nil, err
+		}
+		keyID, decapsulator, err = engineInstance.ImportMLKEMDecapsulationKey(k.(crypto.Decapsulator))
 	default:
 		lFunc.Errorf("unsupported private key type")
 		return nil, errors.New("unsupported private key type")
@@ -758,8 +794,7 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 		return nil, errors.New("failed to import private key")
 	}
 
-	publicKey := signer.Public()
-	pubBytes, err := x509.MarshalPKIXPublicKey(publicKey)
+	pubBytes, err := x509.MarshalPKIXPublicKey(keyPublicKey(signer, decapsulator))
 	if err != nil {
 		lFunc.Errorf("failed to marshal public key: %s", err)
 		return nil, errors.New("failed to marshal public key")
@@ -795,6 +830,18 @@ func (svc *KMSServiceBackend) ImportKey(ctx context.Context, input services.Impo
 	}
 
 	return svc.kmsStorage.Insert(ctx, &kmsKey)
+}
+
+func keyPublicKey(signer crypto.Signer, decapsulator crypto.Decapsulator) crypto.PublicKey {
+	if decapsulator != nil {
+		return decapsulator.Encapsulator()
+	}
+
+	return signer.Public()
+}
+
+func isKEMKey(key *models.Key) bool {
+	return key.Algorithm == x509.MLKEM.String()
 }
 
 func (svc *KMSServiceBackend) checkKeySpecEngineCompliance(keyType string, size int, engine cryptoengines.CryptoEngine) error {
@@ -992,7 +1039,11 @@ func (svc *KMSServiceBackend) DeleteKeyByID(ctx context.Context, input services.
 	}
 	engineInstance := *engine
 
-	_, err = engineInstance.GetPrivateKeyByID(ctx, key.KeyID)
+	if isKEMKey(key) {
+		_, err = engineInstance.GetDecapsulationKeyByID(ctx, key.KeyID)
+	} else {
+		_, err = engineInstance.GetPrivateKeyByID(ctx, key.KeyID)
+	}
 	if err != nil {
 		lFunc.Errorf("could not get key from engine: %s", err)
 		return fmt.Errorf("key not found")
@@ -1153,4 +1204,100 @@ func (svc *KMSServiceBackend) VerifySignature(ctx context.Context, input service
 			Valid: true,
 		}, nil
 	}
+}
+
+func (svc *KMSServiceBackend) getKEMKey(ctx context.Context, identifier string) (*models.Key, error) {
+	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
+
+	key, err := svc.GetKey(ctx, services.GetKeyInput{
+		Identifier: identifier,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !isKEMKey(key) {
+		lFunc.Errorf("key %s is a %s key, not a KEM key", key.KeyID, key.Algorithm)
+		return nil, errs.ErrValidateBadRequest
+	}
+
+	return key, nil
+}
+
+func (svc *KMSServiceBackend) EncapsulateKey(ctx context.Context, input services.EncapsulateKeyInput) (*models.KeyEncapsulation, error) {
+	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
+
+	err := kmsValidator.Struct(input)
+	if err != nil {
+		lFunc.Errorf("EncapsulateKeyInput struct validation error: %s", err)
+		return nil, errs.ErrValidateBadRequest
+	}
+
+	key, err := svc.getKEMKey(ctx, input.Identifier)
+	if err != nil {
+		return nil, err
+	}
+
+	pemBytes, err := base64.StdEncoding.DecodeString(key.PublicKey)
+	if err != nil {
+		lFunc.Errorf("could not decode public key: %s", err)
+		return nil, errors.New("failed to decode public key")
+	}
+
+	block, _ := pem.Decode(pemBytes)
+	if block == nil {
+		return nil, errors.New("failed to decode public key")
+	}
+
+	publicKey, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		lFunc.Errorf("could not parse public key: %s", err)
+		return nil, errors.New("failed to parse public key")
+	}
+
+	encapsulator, ok := publicKey.(crypto.Encapsulator)
+	if !ok {
+		return nil, errors.New("key is not an encapsulation key")
+	}
+
+	sharedKey, ciphertext := encapsulator.Encapsulate()
+
+	return &models.KeyEncapsulation{
+		SharedKey:  sharedKey,
+		Ciphertext: ciphertext,
+	}, nil
+}
+
+func (svc *KMSServiceBackend) DecapsulateKey(ctx context.Context, input services.DecapsulateKeyInput) (*models.KeyDecapsulation, error) {
+	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
+
+	err := kmsValidator.Struct(input)
+	if err != nil {
+		lFunc.Errorf("DecapsulateKeyInput struct validation error: %s", err)
+		return nil, errs.ErrValidateBadRequest
+	}
+
+	key, err := svc.getKEMKey(ctx, input.Identifier)
+	if err != nil {
+		return nil, err
+	}
+
+	engine, ok := svc.cryptoEngines[key.EngineID]
+	if !ok {
+		return nil, errors.New("engine not found")
+	}
+
+	decapsulator, err := (*engine).GetDecapsulationKeyByID(ctx, key.KeyID)
+	if err != nil || decapsulator == nil {
+		lFunc.Errorf("could not get decapsulation key: %v", err)
+		return nil, errors.New("could not get decapsulation key")
+	}
+
+	sharedKey, err := decapsulator.Decapsulate(input.Ciphertext)
+	if err != nil {
+		lFunc.Errorf("decapsulate error: %s", err)
+		return nil, err
+	}
+
+	return &models.KeyDecapsulation{SharedKey: sharedKey}, nil
 }

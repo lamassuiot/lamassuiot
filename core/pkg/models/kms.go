@@ -55,6 +55,15 @@ type MessageSignature struct {
 	Signature Signature `json:"signature"`
 }
 
+type KeyEncapsulation struct {
+	SharedKey  []byte `json:"shared_key"`
+	Ciphertext []byte `json:"ciphertext"`
+}
+
+type KeyDecapsulation struct {
+	SharedKey []byte `json:"shared_key"`
+}
+
 type MessageValidation struct {
 	Valid bool   `json:"valid"`
 	Error string `json:"error,omitempty"`

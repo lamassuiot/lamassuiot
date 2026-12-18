@@ -541,3 +541,19 @@ func p1363ToDER(sig []byte) ([]byte, error) {
 	type ecdsaSig struct{ R, S *big.Int }
 	return asn1.Marshal(ecdsaSig{R: r, S: s})
 }
+
+func (p *AzureKeyVaultCryptoEngine) ListDecapsulationKeyIDs(ctx context.Context) ([]string, error) {
+	return []string{}, nil
+}
+
+func (p *AzureKeyVaultCryptoEngine) GetDecapsulationKeyByID(ctx context.Context, keyID string) (crypto.Decapsulator, error) {
+	return nil, fmt.Errorf("azure keyvault: unsupported key type (ML-KEM)")
+}
+
+func (p *AzureKeyVaultCryptoEngine) CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error) {
+	return "", nil, fmt.Errorf("azure keyvault: unsupported key type (ML-KEM)")
+}
+
+func (p *AzureKeyVaultCryptoEngine) ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	return "", nil, fmt.Errorf("azure keyvault: unsupported key type (ML-KEM)")
+}

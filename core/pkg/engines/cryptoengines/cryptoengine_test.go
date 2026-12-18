@@ -32,6 +32,22 @@ func (m *mockCryptoEngine) ListPrivateKeyIDs(ctx context.Context) ([]string, err
 	return nil, nil
 }
 
+func (m *mockCryptoEngine) ListDecapsulationKeyIDs(ctx context.Context) ([]string, error) {
+	return nil, nil
+}
+
+func (m *mockCryptoEngine) GetDecapsulationKeyByID(ctx context.Context, keyID string) (crypto.Decapsulator, error) {
+	return nil, nil
+}
+
+func (m *mockCryptoEngine) CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error) {
+	return "", nil, nil
+}
+
+func (m *mockCryptoEngine) ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	return "", key, nil
+}
+
 func (m *mockCryptoEngine) CreateRSAPrivateKey(ctx context.Context, keySize int) (string, crypto.Signer, error) {
 	key, err := rsa.GenerateKey(rand.Reader, keySize)
 	return "", key, err

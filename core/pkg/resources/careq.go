@@ -146,6 +146,10 @@ type SignMessageBody struct {
 	MessageType models.SignMessageType `json:"message_type"`
 }
 
+type DecapsulateKeyBody struct {
+	Ciphertext []byte `json:"ciphertext"`
+}
+
 type VerifySignBody struct {
 	Algorithm   string                 `json:"algorithm"`
 	Message     []byte                 `json:"message"`

@@ -211,6 +211,61 @@ func (engine X509Engine) SignCertificateRequest(ctx context.Context, csr *x509.C
 	return certificate, nil
 }
 
+// SignEncapsulationKey issues a certificate for a KEM public key. KEM keys cannot sign a CSR, so
+// the certificate is built directly from the subject.
+func (engine X509Engine) SignEncapsulationKey(ctx context.Context, subject models.Subject, pub crypto.Encapsulator, ca *x509.Certificate, caSigner crypto.Signer, profile models.IssuanceProfile) (*x509.Certificate, error) {
+	lFunc := chelpers.ConfigureLogger(ctx, engine.logger)
+
+	if err := engine.validateCryptoEnforcement(ctx, pub, profile.CryptoEnforcement); err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	serialNumberLimit := new(big.Int).Lsh(big.NewInt(1), 128)
+	sn, _ := rand.Int(rand.Reader, serialNumberLimit)
+
+	skid, err := engine.softCryptoEngine.EncodePKIXPublicKeyDigest(ctx, pub)
+	if err != nil {
+		lFunc.Errorf("could not encode public key digest: %s", err)
+		return nil, err
+	}
+
+	rawHex, _ := hex.DecodeString(skid)
+
+	template := x509.Certificate{
+		PublicKey:             pub,
+		SubjectKeyId:          rawHex,
+		AuthorityKeyId:        ca.SubjectKeyId,
+		SerialNumber:          sn,
+		Issuer:                ca.Subject,
+		Subject:               chelpers.SubjectToPkixName(subject),
+		OCSPServer:            []string{},
+		CRLDistributionPoints: []string{},
+	}
+
+	engine.addDistributionPoints(&template, ca.SubjectKeyId)
+
+	if err := engine.applyIssuanceProfileToTemplate(ctx, &template, profile, now); err != nil {
+		lFunc.Errorf("could not apply issuance profile to certificate template: %s", err)
+		return nil, err
+	}
+
+	// RFC 9935 only allows keyEncipherment for ML-KEM keys.
+	template.KeyUsage = x509.KeyUsageKeyEncipherment
+	template.IsCA = false
+	template.BasicConstraintsValid = false
+
+	entropy := software.NewLamassuEntropy(ctx)
+
+	certificateBytes, err := x509.CreateCertificate(entropy, &template, ca, pub, caSigner)
+	if err != nil {
+		lFunc.Errorf("could not sign certificate: %s", err)
+		return nil, err
+	}
+
+	return x509.ParseCertificate(certificateBytes)
+}
+
 func (engine X509Engine) GenerateCertificateRequest(ctx context.Context, csrSigner crypto.Signer, subject models.Subject) (*x509.CertificateRequest, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, engine.logger)
 	lFunc.Infof("generating certificate request for subject: %s", subject)

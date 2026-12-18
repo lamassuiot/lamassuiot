@@ -89,3 +89,15 @@ func (m *MockKMSService) VerifySignature(ctx context.Context, input services.Ver
 	args := m.Called(ctx, input)
 	return args.Get(0).(*models.MessageValidation), args.Error(1)
 }
+
+// EncapsulateKey encapsulates a shared key using a key
+func (m *MockKMSService) EncapsulateKey(ctx context.Context, input services.EncapsulateKeyInput) (*models.KeyEncapsulation, error) {
+	args := m.Called(ctx, input)
+	return args.Get(0).(*models.KeyEncapsulation), args.Error(1)
+}
+
+// DecapsulateKey recovers a shared key from a ciphertext using a key
+func (m *MockKMSService) DecapsulateKey(ctx context.Context, input services.DecapsulateKeyInput) (*models.KeyDecapsulation, error) {
+	args := m.Called(ctx, input)
+	return args.Get(0).(*models.KeyDecapsulation), args.Error(1)
+}

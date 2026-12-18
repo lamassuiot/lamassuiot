@@ -21,6 +21,7 @@ import (
 	circlSign "cloudflare/circl/sign"
 	"cloudflare/circl/sign/slhdsa"
 	"crypto/mldsa"
+	"crypto/mlkem"
 
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
@@ -112,6 +113,13 @@ func (p *SoftwareCryptoEngine) GetEngineConfig() models.CryptoEngineInfo {
 				Type: models.KeyType(x509.Ed25519),
 				Sizes: []int{
 					256,
+				},
+			},
+			{
+				Type: models.KeyType(x509.MLKEM),
+				Sizes: []int{
+					768,
+					1024,
 				},
 			},
 		},
@@ -286,6 +294,55 @@ func (p *SoftwareCryptoEngine) CreateEd25519PrivateKey() (string, crypto.Signer,
 	return encDigest, key, nil
 }
 
+func (p *SoftwareCryptoEngine) CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error) {
+	lFunc := chelpers.ConfigureLogger(ctx, p.logger)
+	lFunc.Debugf("creating ML-KEM %d key", parameterSet)
+
+	var key crypto.Decapsulator
+	var err error
+
+	switch parameterSet {
+	case 768:
+		key, err = mlkem.GenerateKey768()
+	case 1024:
+		key, err = mlkem.GenerateKey1024()
+	default:
+		err = fmt.Errorf("invalid parameter set %d", parameterSet)
+	}
+
+	if err != nil {
+		lFunc.Errorf("could not create ML-KEM key: %s", err)
+		return "", nil, err
+	}
+
+	encDigest, err := p.EncodePKIXPublicKeyDigest(ctx, key.Encapsulator())
+	if err != nil {
+		lFunc.Errorf("could not encode public key digest: %s", err)
+		return "", nil, err
+	}
+
+	return encDigest, key, nil
+}
+
+func (p *SoftwareCryptoEngine) ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	lFunc := p.logger.WithField("func", "ML-KEM")
+	lFunc.Debugf("importing ML-KEM decapsulation key")
+
+	switch key.(type) {
+	case *mlkem.DecapsulationKey768, *mlkem.DecapsulationKey1024:
+	default:
+		return "", nil, fmt.Errorf("unsupported decapsulation key type %T", key)
+	}
+
+	encDigest, err := p.EncodePKIXPublicKeyDigest(context.Background(), key.Encapsulator())
+	if err != nil {
+		lFunc.Errorf("could not encode public key digest: %s", err)
+		return "", nil, err
+	}
+
+	return encDigest, key, nil
+}
+
 func (p *SoftwareCryptoEngine) MarshalAndEncodePKIXPrivateKey(ctx context.Context, key any) (string, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, p.logger)
 	lFunc.Debugf("marshaling and encoding PKIX private key")
@@ -360,6 +417,27 @@ func (p *SoftwareCryptoEngine) ParsePrivateKey(pemBytes []byte) (crypto.Signer, 
 	case circlSign.PrivateKey:
 		return key, nil
 	case *x509.CompositePrivateKey:
+		return key, nil
+	default:
+		return nil, errors.New("unsupported key type")
+	}
+}
+
+func (p *SoftwareCryptoEngine) ParseDecapsulationKey(pemBytes []byte) (crypto.Decapsulator, error) {
+	block, _ := pem.Decode(pemBytes)
+	if block == nil {
+		return nil, fmt.Errorf("no key found")
+	}
+
+	genericKey, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+
+	switch key := genericKey.(type) {
+	case *mlkem.DecapsulationKey768:
+		return key, nil
+	case *mlkem.DecapsulationKey1024:
 		return key, nil
 	default:
 		return nil, errors.New("unsupported key type")

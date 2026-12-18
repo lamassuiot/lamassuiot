@@ -27,3 +27,13 @@ func TestParseCompositeKeyTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestParseMLKEMKeyType(t *testing.T) {
+	name := "ML-KEM"
+	want := x509.MLKEM
+	got, err := ParseKeyType(name)
+
+	require.NoError(t, err)
+	assert.Equal(t, KeyType(want), *got)
+	assert.Equal(t, name, got.String())
+}

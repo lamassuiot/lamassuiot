@@ -1,8 +1,10 @@
 package software
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -83,4 +85,44 @@ func TestGetKeyECDSAInSec1(t *testing.T) {
 
 	_, err = engine.ParsePrivateKey(pemString)
 	assert.NoError(t, err)
+}
+
+func TestParseDecapsulationKey(t *testing.T) {
+	engine := NewSoftwareCryptoEngine(logrus.StandardLogger().WithField("test", "TestParseDecapsulationKey"))
+
+	dk, err := mlkem.GenerateKey768()
+	assert.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(dk)
+	assert.NoError(t, err)
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+
+	parsed, err := engine.ParseDecapsulationKey(pemBytes)
+	assert.NoError(t, err)
+	assert.Equal(t, dk.Bytes(), parsed.(*mlkem.DecapsulationKey768).Bytes())
+
+	_, err = engine.ParsePrivateKey(pemBytes)
+	assert.Error(t, err)
+
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	assert.NoError(t, err)
+	der, err = x509.MarshalPKCS8PrivateKey(ecKey)
+	assert.NoError(t, err)
+	_, err = engine.ParseDecapsulationKey(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	assert.Error(t, err)
+}
+
+func TestMLKEMDecapsulationKeyLifecycle(t *testing.T) {
+	engine := NewSoftwareCryptoEngine(logrus.StandardLogger().WithField("test", "TestMLKEMDecapsulationKeyLifecycle"))
+
+	for _, parameterSet := range []int{768, 1024} {
+		keyID, key, err := engine.CreateMLKEMDecapsulationKey(context.Background(), parameterSet)
+		assert.NoError(t, err)
+
+		importedID, _, err := engine.ImportMLKEMDecapsulationKey(key)
+		assert.NoError(t, err)
+		assert.Equal(t, keyID, importedID)
+	}
+
+	_, _, err := engine.CreateMLKEMDecapsulationKey(context.Background(), 512)
+	assert.Error(t, err)
 }

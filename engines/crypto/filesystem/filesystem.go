@@ -9,6 +9,7 @@ import (
 	"crypto/mldsa"
 	"crypto/rsa"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,6 +21,8 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	"github.com/sirupsen/logrus"
 )
+
+const kemSubdirectory = "kem"
 
 type FilesystemCryptoEngine struct {
 	softCryptoEngine *software.SoftwareCryptoEngine
@@ -40,6 +43,11 @@ func NewFilesystemPEMEngine(logger *logrus.Entry, conf config.CryptoEngineConfig
 		return nil, err
 	}
 
+	err = checkAndCreateStorageDir(lGo, filepath.Join(conf.Config.StorageDirectory, kemSubdirectory))
+	if err != nil {
+		return nil, err
+	}
+
 	meta := helpers.MergeMaps(&defaultMeta, &conf.Metadata)
 	engine := software.NewSoftwareCryptoEngine(lGo)
 
@@ -56,6 +64,10 @@ func NewFilesystemPEMEngine(logger *logrus.Entry, conf config.CryptoEngineConfig
 			SupportedKeyTypes: engine.GetEngineConfig().SupportedKeyTypes,
 		},
 	}, nil
+}
+
+func (engine *FilesystemCryptoEngine) kemDirectory() string {
+	return filepath.Join(engine.storageDirectory, kemSubdirectory)
 }
 
 func (engine *FilesystemCryptoEngine) GetEngineConfig() models.CryptoEngineInfo {
@@ -92,6 +104,35 @@ func (engine *FilesystemCryptoEngine) ListPrivateKeyIDs(ctx context.Context) ([]
 	}
 
 	return keyIDs, nil
+}
+
+func (engine *FilesystemCryptoEngine) ListDecapsulationKeyIDs(ctx context.Context) ([]string, error) {
+	entries, err := os.ReadDir(engine.kemDirectory())
+	if err != nil {
+		return nil, err
+	}
+
+	var keyIDs []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			keyIDs = append(keyIDs, entry.Name())
+		}
+	}
+
+	return keyIDs, nil
+}
+
+func (engine *FilesystemCryptoEngine) GetDecapsulationKeyByID(ctx context.Context, keyID string) (crypto.Decapsulator, error) {
+	lFunc := helpers.ConfigureLogger(ctx, engine.logger)
+	lFunc.Debugf("reading %s decapsulation key", keyID)
+
+	pemBytes, err := os.ReadFile(filepath.Join(engine.kemDirectory(), keyID))
+	if err != nil {
+		lFunc.Errorf("could not read %s decapsulation key: %s", keyID, err)
+		return nil, err
+	}
+
+	return engine.softCryptoEngine.ParseDecapsulationKey(pemBytes)
 }
 
 func (engine *FilesystemCryptoEngine) RenameKey(ctx context.Context, oldID, newID string) error {
@@ -162,7 +203,36 @@ func (engine *FilesystemCryptoEngine) CreateEd25519PrivateKey() (string, crypto.
 }
 
 func (engine *FilesystemCryptoEngine) DeleteKey(ctx context.Context, keyID string) error {
-	return os.Remove(engine.storageDirectory + "/" + keyID)
+	err := os.Remove(filepath.Join(engine.storageDirectory, keyID))
+	if errors.Is(err, os.ErrNotExist) {
+		return os.Remove(filepath.Join(engine.kemDirectory(), keyID))
+	}
+
+	return err
+}
+
+func (engine *FilesystemCryptoEngine) CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error) {
+	engine.logger.Debugf("creating ML-KEM-%v decapsulation key", parameterSet)
+
+	_, key, err := engine.softCryptoEngine.CreateMLKEMDecapsulationKey(ctx, parameterSet)
+	if err != nil {
+		engine.logger.Errorf("could not create ML-KEM-%v decapsulation key: %s", parameterSet, err)
+		return "", nil, err
+	}
+
+	return engine.importDecapsulationKey(ctx, key)
+}
+
+func (engine *FilesystemCryptoEngine) ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	engine.logger.Debugf("importing ML-KEM decapsulation key")
+
+	_, key, err := engine.softCryptoEngine.ImportMLKEMDecapsulationKey(key)
+	if err != nil {
+		engine.logger.Errorf("could not import ML-KEM decapsulation key: %s", err)
+		return "", nil, err
+	}
+
+	return engine.importDecapsulationKey(context.Background(), key)
 }
 
 func (engine *FilesystemCryptoEngine) ImportRSAPrivateKey(ctx context.Context, key *rsa.PrivateKey) (string, crypto.Signer, error) {
@@ -307,6 +377,42 @@ func (engine *FilesystemCryptoEngine) importKey(ctx context.Context, key any) (s
 	}
 
 	return keyID, signer, nil
+}
+
+func (engine *FilesystemCryptoEngine) importDecapsulationKey(ctx context.Context, key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	lFunc := helpers.ConfigureLogger(ctx, engine.logger)
+
+	keyID, err := engine.softCryptoEngine.EncodePKIXPublicKeyDigest(ctx, key.Encapsulator())
+	if err != nil {
+		lFunc.Errorf("could not encode public key digest: %s", err)
+		return "", nil, err
+	}
+
+	b64PemKey, err := engine.softCryptoEngine.MarshalAndEncodePKIXPrivateKey(ctx, key)
+	if err != nil {
+		lFunc.Errorf("could not marshal and encode decapsulation key: %s", err)
+		return "", nil, err
+	}
+
+	pemKey, err := base64.StdEncoding.DecodeString(b64PemKey)
+	if err != nil {
+		lFunc.Errorf("could not decode decapsulation key: %s", err)
+		return "", nil, err
+	}
+
+	err = os.WriteFile(filepath.Join(engine.kemDirectory(), keyID), pemKey, 0600)
+	if err != nil {
+		lFunc.Errorf("could not store decapsulation key: %s", err)
+		return "", nil, err
+	}
+
+	decapsulator, err := engine.GetDecapsulationKeyByID(ctx, keyID)
+	if err != nil {
+		lFunc.Errorf("could not get decapsulation key by ID: %s", err)
+		return "", nil, err
+	}
+
+	return keyID, decapsulator, nil
 }
 
 func checkAndCreateStorageDir(logger *logrus.Entry, dir string) error {

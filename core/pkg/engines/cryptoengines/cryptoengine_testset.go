@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/mldsa"
+	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -71,6 +72,85 @@ func SharedTestCreateEd25519PrivateKey(t *testing.T, engine CryptoEngine) {
 	assert.NoError(t, err)
 
 	assert.Equal(t, signer.Public(), signer2.Public())
+}
+
+func SharedTestCreateMLKEMDecapsulationKey(t *testing.T, engine CryptoEngine) {
+	ctx := context.Background()
+	for _, parameterSet := range []int{768, 1024} {
+		keyID, decapsulator, err := engine.CreateMLKEMDecapsulationKey(ctx, parameterSet)
+		assert.NoError(t, err)
+
+		decapsulator2, err := engine.GetDecapsulationKeyByID(ctx, keyID)
+		assert.NoError(t, err)
+
+		assert.Equal(t, decapsulator.Encapsulator().Bytes(), decapsulator2.Encapsulator().Bytes())
+	}
+}
+
+func SharedTestImportMLKEMDecapsulationKey(t *testing.T, engine CryptoEngine) {
+	ctx := context.Background()
+	dk768, err := mlkem.GenerateKey768()
+	assert.NoError(t, err)
+	dk1024, err := mlkem.GenerateKey1024()
+	assert.NoError(t, err)
+
+	for _, key := range []crypto.Decapsulator{dk768, dk1024} {
+		keyID, imported, err := engine.ImportMLKEMDecapsulationKey(key)
+		assert.NoError(t, err)
+		assert.Equal(t, key.Encapsulator().Bytes(), imported.Encapsulator().Bytes())
+
+		stored, err := engine.GetDecapsulationKeyByID(ctx, keyID)
+		assert.NoError(t, err)
+		assert.Equal(t, key.Encapsulator().Bytes(), stored.Encapsulator().Bytes())
+	}
+}
+
+func SharedTestMLKEMDecapsulate(t *testing.T, engine CryptoEngine) {
+	ctx := context.Background()
+	keyID, _, err := engine.CreateMLKEMDecapsulationKey(ctx, 768)
+	assert.NoError(t, err)
+
+	decapsulator, err := engine.GetDecapsulationKeyByID(ctx, keyID)
+	assert.NoError(t, err)
+
+	sharedKey, ciphertext := decapsulator.Encapsulator().Encapsulate()
+	got, err := decapsulator.Decapsulate(ciphertext)
+	assert.NoError(t, err)
+	assert.Equal(t, sharedKey, got)
+}
+
+func SharedListDecapsulationKeys(t *testing.T, engine CryptoEngine) {
+	ctx := context.Background()
+	kemID, _, err := engine.CreateMLKEMDecapsulationKey(ctx, 768)
+	assert.NoError(t, err)
+	signerID, _, err := engine.CreateECDSAPrivateKey(ctx, elliptic.P256())
+	assert.NoError(t, err)
+
+	decapsulationIDs, err := engine.ListDecapsulationKeyIDs(ctx)
+	assert.NoError(t, err)
+	assert.Contains(t, decapsulationIDs, kemID)
+	assert.NotContains(t, decapsulationIDs, signerID)
+
+	privateIDs, err := engine.ListPrivateKeyIDs(ctx)
+	assert.NoError(t, err)
+	assert.Contains(t, privateIDs, signerID)
+	assert.NotContains(t, privateIDs, kemID)
+}
+
+func SharedTestDeleteMLKEMDecapsulationKey(t *testing.T, engine CryptoEngine) {
+	ctx := context.Background()
+	keyID, _, err := engine.CreateMLKEMDecapsulationKey(ctx, 768)
+	assert.NoError(t, err)
+
+	assert.NoError(t, engine.DeleteKey(ctx, keyID))
+
+	_, err = engine.GetDecapsulationKeyByID(ctx, keyID)
+	assert.Error(t, err)
+}
+
+func SharedGetDecapsulationKeyNotFound(t *testing.T, engine CryptoEngine) {
+	_, err := engine.GetDecapsulationKeyByID(context.Background(), "non-existing-key")
+	assert.Error(t, err)
 }
 
 func SharedTestDeleteKey(t *testing.T, engine CryptoEngine) {

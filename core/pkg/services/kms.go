@@ -26,6 +26,9 @@ type KMSService interface {
 
 	SignMessage(ctx context.Context, input SignMessageInput) (*models.MessageSignature, error)
 	VerifySignature(ctx context.Context, input VerifySignInput) (*models.MessageValidation, error)
+
+	EncapsulateKey(ctx context.Context, input EncapsulateKeyInput) (*models.KeyEncapsulation, error)
+	DecapsulateKey(ctx context.Context, input DecapsulateKeyInput) (*models.KeyDecapsulation, error)
 }
 
 // Identifier can be a PKCS11URI, an Alias, or a KeyID. A key is identified by
@@ -64,6 +67,15 @@ type VerifySignInput struct {
 	Signature   []byte                 `validate:"required"`
 	Message     []byte                 `validate:"required"`
 	MessageType models.SignMessageType `validate:"required"`
+}
+
+type EncapsulateKeyInput struct {
+	Identifier string `validate:"required"`
+}
+
+type DecapsulateKeyInput struct {
+	Identifier string `validate:"required"`
+	Ciphertext []byte `validate:"required"`
 }
 
 type ImportKeyInput struct {

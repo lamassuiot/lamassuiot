@@ -19,6 +19,8 @@ type CryptoEngine interface {
 
 	ListPrivateKeyIDs(ctx context.Context) ([]string, error)
 	GetPrivateKeyByID(ctx context.Context, keyID string) (crypto.Signer, error)
+	ListDecapsulationKeyIDs(ctx context.Context) ([]string, error)
+	GetDecapsulationKeyByID(ctx context.Context, keyID string) (crypto.Decapsulator, error)
 
 	CreateRSAPrivateKey(ctx context.Context, keySize int) (string, crypto.Signer, error)
 	CreateECDSAPrivateKey(ctx context.Context, curve elliptic.Curve) (string, crypto.Signer, error)
@@ -26,6 +28,7 @@ type CryptoEngine interface {
 	CreateSLHDSAPrivateKey(ctx context.Context, paramSet int) (string, crypto.Signer, error)
 	CreateCompositeMLDSARSAPrivateKey(ctx context.Context, variant int) (string, crypto.Signer, error)
 	CreateEd25519PrivateKey() (string, crypto.Signer, error)
+	CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error)
 
 	ImportRSAPrivateKey(ctx context.Context, key *rsa.PrivateKey) (string, crypto.Signer, error)
 	ImportECDSAPrivateKey(ctx context.Context, key *ecdsa.PrivateKey) (string, crypto.Signer, error)
@@ -33,6 +36,7 @@ type CryptoEngine interface {
 	ImportSLHDSAPrivateKey(key crypto.Signer) (string, crypto.Signer, error)
 	ImportCompositeMLDSARSAPrivateKey(key crypto.Signer) (string, crypto.Signer, error)
 	ImportEd25519PrivateKey(key ed25519.PrivateKey) (string, crypto.Signer, error)
+	ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error)
 
 	DeleteKey(ctx context.Context, keyID string) error
 

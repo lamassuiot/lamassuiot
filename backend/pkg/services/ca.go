@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mlkem"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"math/big"
@@ -312,6 +315,12 @@ func (svc *CAServiceBackend) ImportCA(ctx context.Context, input services.Import
 	var key *models.Key
 
 	if input.Key != nil {
+		switch input.Key.(type) {
+		case *mlkem.DecapsulationKey768, *mlkem.DecapsulationKey1024:
+			lFunc.Errorf("cannot import CA %s: ML-KEM keys cannot sign certificates", caCertSN)
+			return nil, errs.ErrValidateBadRequest
+		}
+
 		importType = models.CertificateTypeImportedWithKey
 		lFunc.Debugf("importing CA %s - %s  private key. CA type: %s", caCertSN, caCert.Subject.CommonName, importType)
 
@@ -848,6 +857,11 @@ func (svc *CAServiceBackend) CreateCA(ctx context.Context, input services.Create
 func (svc *CAServiceBackend) getOrCreateKey(ctx context.Context, keyMetadata *models.KeyMetadata, engineID string, name string) (*models.Key, error) {
 	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
 	if keyMetadata.KeyID == "" {
+		if keyMetadata.Type.String() == x509.MLKEM.String() {
+			lFunc.Errorf("cannot create CA %s: ML-KEM keys cannot sign certificates", name)
+			return nil, errs.ErrValidateBadRequest
+		}
+
 		key, err := svc.kmsService.CreateKey(ctx, services.CreateKeyInput{
 			Algorithm: keyMetadata.Type.String(),
 			Size:      keyMetadata.Bits,
@@ -867,6 +881,10 @@ func (svc *CAServiceBackend) getOrCreateKey(ctx context.Context, keyMetadata *mo
 	if err != nil {
 		lFunc.Errorf("could not get key for CA %s: %s", name, err)
 		return nil, err
+	}
+	if key.Algorithm == x509.MLKEM.String() {
+		lFunc.Errorf("cannot use key %s for CA %s: ML-KEM keys cannot sign certificates", key.KeyID, name)
+		return nil, errs.ErrValidateBadRequest
 	}
 	return key, nil
 }
@@ -1627,6 +1645,13 @@ func (svc *CAServiceBackend) SignCertificate(ctx context.Context, input services
 		return nil, err
 	}
 
+	return svc.registerIssuedCertificate(ctx, lFunc, ca, x509Cert)
+}
+
+// registerIssuedCertificate binds the subject key (if managed by the KMS) and stores the issued certificate.
+func (svc *CAServiceBackend) registerIssuedCertificate(ctx context.Context, lFunc *logrus.Entry, ca *models.CACertificate, x509Cert *x509.Certificate) (*models.Certificate, error) {
+	caCert := (*x509.Certificate)(ca.Certificate.Certificate)
+
 	ski, err := helpers.GetSubjectKeyID(ctx, lFunc, x509Cert)
 	if err != nil {
 		lFunc.Errorf("could not get Subject Key Identifier for certificate: %s: %s", x509Cert.Subject.CommonName, err)
@@ -1688,6 +1713,42 @@ func (svc *CAServiceBackend) SignCertificate(ctx context.Context, input services
 	}
 
 	return &cert, nil
+}
+
+// signEncapsulationKey issues a certificate for a KEM key managed by the KMS, without a CSR.
+func (svc *CAServiceBackend) signEncapsulationKey(ctx context.Context, ca *models.CACertificate, key *models.Key, subject models.Subject, profile models.IssuanceProfile) (*models.Certificate, error) {
+	lFunc := chelpers.ConfigureLogger(ctx, svc.logger)
+
+	pemBytes, err := base64.StdEncoding.DecodeString(key.PublicKey)
+	if err != nil {
+		return nil, fmt.Errorf("could not decode public key: %w", err)
+	}
+
+	block, _ := pem.Decode(pemBytes)
+	if block == nil {
+		return nil, errors.New("could not decode public key PEM")
+	}
+
+	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("could not parse public key: %w", err)
+	}
+
+	encapsulator, ok := pub.(crypto.Encapsulator)
+	if !ok {
+		return nil, fmt.Errorf("key %s is not an encapsulation key", key.KeyID)
+	}
+
+	engine := x509engines.NewX509Engine(lFunc, svc.vaServerDomains, svc.kmsService)
+	caCertSigner := NewCertificateSigner(ctx, &ca.Certificate, svc.kmsService)
+
+	x509Cert, err := engine.SignEncapsulationKey(ctx, subject, encapsulator, (*x509.Certificate)(ca.Certificate.Certificate), caCertSigner, profile)
+	if err != nil {
+		lFunc.Errorf("could not sign encapsulation key certificate with %s CA: %s", ca.Certificate.Subject.CommonName, err)
+		return nil, err
+	}
+
+	return svc.registerIssuedCertificate(ctx, lFunc, ca, x509Cert)
 }
 
 func (svc *CAServiceBackend) ImportCertificate(ctx context.Context, input services.ImportCertificateInput) (*models.Certificate, error) {
@@ -2245,25 +2306,6 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 		}
 	}
 
-	signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService)
-
-	// Build CSR from Subject
-	subject := chelpers.SubjectToPkixName(input.Subject)
-
-	entropy := software.NewLamassuEntropy(ctx)
-	csrDerBytes, err := x509.CreateCertificateRequest(entropy, &x509.CertificateRequest{
-		Subject: subject,
-	}, signer)
-	if err != nil {
-		lFunc.Errorf("could not create CSR for cert %s: %s", input.Subject.CommonName, err)
-		return nil, err
-	}
-
-	csr, err := x509.ParseCertificateRequest(csrDerBytes)
-	if err != nil {
-		return nil, err
-	}
-
 	// Resolve issuance profile: inline > referenced > CA default
 	var profile *models.IssuanceProfile
 	if input.IssuanceProfile != nil {
@@ -2296,11 +2338,35 @@ func (svc *CAServiceBackend) CreateCertificate(ctx context.Context, input servic
 	}
 
 	lFunc.Debugf("signing certificate for CN=%s with CA %s", input.Subject.CommonName, input.CAID)
-	cert, err := svc.service.SignCertificate(ctx, services.SignCertificateInput{
-		CAID:            input.CAID,
-		CertRequest:     (*models.X509CertificateRequest)(csr),
-		IssuanceProfile: profile,
-	})
+	var cert *models.Certificate
+	if key.Algorithm == x509.MLKEM.String() {
+		cert, err = svc.signEncapsulationKey(ctx, ca, key, input.Subject, *profile)
+	} else {
+		signer := NewKMSCryptoSigner(ctx, *key, svc.kmsService)
+
+		// Build CSR from Subject
+		subject := chelpers.SubjectToPkixName(input.Subject)
+
+		entropy := software.NewLamassuEntropy(ctx)
+		csrDerBytes, err := x509.CreateCertificateRequest(entropy, &x509.CertificateRequest{
+			Subject: subject,
+		}, signer)
+		if err != nil {
+			lFunc.Errorf("could not create CSR for cert %s: %s", input.Subject.CommonName, err)
+			return nil, err
+		}
+
+		csr, err := x509.ParseCertificateRequest(csrDerBytes)
+		if err != nil {
+			return nil, err
+		}
+
+		cert, err = svc.service.SignCertificate(ctx, services.SignCertificateInput{
+			CAID:            input.CAID,
+			CertRequest:     (*models.X509CertificateRequest)(csr),
+			IssuanceProfile: profile,
+		})
+	}
 	if err != nil {
 		return nil, err
 	}

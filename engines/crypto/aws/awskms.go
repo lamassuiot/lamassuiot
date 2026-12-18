@@ -715,3 +715,19 @@ func wrapAESKeyWithPad(kek, plaintext []byte) ([]byte, error) {
 
 	return result, nil
 }
+
+func (p *AWSKMSCryptoEngine) ListDecapsulationKeyIDs(ctx context.Context) ([]string, error) {
+	return []string{}, nil
+}
+
+func (p *AWSKMSCryptoEngine) GetDecapsulationKeyByID(ctx context.Context, keyID string) (crypto.Decapsulator, error) {
+	return nil, errors.New("awskms: unsupported key type (ML-KEM)")
+}
+
+func (p *AWSKMSCryptoEngine) CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error) {
+	return "", nil, errors.New("awskms: unsupported key type (ML-KEM)")
+}
+
+func (p *AWSKMSCryptoEngine) ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	return "", nil, errors.New("awskms: unsupported key type (ML-KEM)")
+}

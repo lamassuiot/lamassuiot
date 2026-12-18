@@ -292,3 +292,19 @@ func (engine *AWSSecretsManagerCryptoEngine) DeleteKey(ctx context.Context, keyI
 	lFunc.Debugf("key successfully deleted")
 	return nil
 }
+
+func (engine *AWSSecretsManagerCryptoEngine) ListDecapsulationKeyIDs(ctx context.Context) ([]string, error) {
+	return []string{}, nil
+}
+
+func (engine *AWSSecretsManagerCryptoEngine) GetDecapsulationKeyByID(ctx context.Context, keyID string) (crypto.Decapsulator, error) {
+	return nil, errors.New("aws/secretsmanager: unsupported key type (ML-KEM)")
+}
+
+func (engine *AWSSecretsManagerCryptoEngine) CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error) {
+	return "", nil, errors.New("aws/secretsmanager: unsupported key type (ML-KEM)")
+}
+
+func (engine *AWSSecretsManagerCryptoEngine) ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	return "", nil, errors.New("aws/secretsmanager: unsupported key type (ML-KEM)")
+}

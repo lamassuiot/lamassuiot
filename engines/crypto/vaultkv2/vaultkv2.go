@@ -381,3 +381,19 @@ func Login(client *api.Client, roleID string, secretID string) error {
 	client.SetToken(resp.Auth.ClientToken)
 	return nil
 }
+
+func (engine *VaultKV2Engine) ListDecapsulationKeyIDs(ctx context.Context) ([]string, error) {
+	return []string{}, nil
+}
+
+func (engine *VaultKV2Engine) GetDecapsulationKeyByID(ctx context.Context, keyID string) (crypto.Decapsulator, error) {
+	return nil, errors.New("vaultvk2: unsupported key type (ML-KEM)")
+}
+
+func (engine *VaultKV2Engine) CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error) {
+	return "", nil, errors.New("vaultvk2: unsupported key type (ML-KEM)")
+}
+
+func (engine *VaultKV2Engine) ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	return "", nil, errors.New("vaultvk2: unsupported key type (ML-KEM)")
+}

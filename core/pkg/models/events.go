@@ -39,6 +39,8 @@ const (
 	EventDeleteKMSKey          EventType = "kms.delete"
 	EventSignMessageKMSKey     EventType = "kms.sign"
 	EventVerifySignatureKMSKey EventType = "kms.verify"
+	EventEncapsulateKMSKey     EventType = "kms.encapsulate"
+	EventDecapsulateKMSKey     EventType = "kms.decapsulate"
 
 	EventCreateIssuanceProfileKey EventType = "profile.issuance.create"
 	EventUpdateIssuanceProfileKey EventType = "profile.issuance.update"

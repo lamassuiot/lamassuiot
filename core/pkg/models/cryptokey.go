@@ -93,6 +93,8 @@ func ParseKeyType(s string) (*KeyType, error) {
 		nkt = KeyType(x509.CompositeMLDSAECDSA)
 	case "Composite-ML-DSA-Ed25519":
 		nkt = KeyType(x509.CompositeMLDSAEd25519)
+	case "ML-KEM":
+		nkt = KeyType(x509.MLKEM)
 	default:
 		nkt = KeyType(x509.UnknownPublicKeyAlgorithm)
 	}

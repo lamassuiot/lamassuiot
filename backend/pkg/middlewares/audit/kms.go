@@ -113,3 +113,20 @@ func (mw KMSAuditEventPublisher) VerifySignature(ctx context.Context, input serv
 
 	return mw.next.VerifySignature(ctx, input)
 }
+
+// The outputs carry shared secrets, so they are not recorded.
+func (mw KMSAuditEventPublisher) EncapsulateKey(ctx context.Context, input services.EncapsulateKeyInput) (output *models.KeyEncapsulation, err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventEncapsulateKMSKey, input, err, nil)
+	}()
+
+	return mw.next.EncapsulateKey(ctx, input)
+}
+
+func (mw KMSAuditEventPublisher) DecapsulateKey(ctx context.Context, input services.DecapsulateKeyInput) (output *models.KeyDecapsulation, err error) {
+	defer func() {
+		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDecapsulateKMSKey, input, err, nil)
+	}()
+
+	return mw.next.DecapsulateKey(ctx, input)
+}

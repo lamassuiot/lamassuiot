@@ -281,3 +281,19 @@ func (engine *AzureKeyVaultSecretsCryptoEngine) DeleteKey(ctx context.Context, k
 	engine.logger.Debugf("key successfully deleted")
 	return nil
 }
+
+func (engine *AzureKeyVaultSecretsCryptoEngine) ListDecapsulationKeyIDs(ctx context.Context) ([]string, error) {
+	return []string{}, nil
+}
+
+func (engine *AzureKeyVaultSecretsCryptoEngine) GetDecapsulationKeyByID(ctx context.Context, keyID string) (crypto.Decapsulator, error) {
+	return nil, fmt.Errorf("azure keyvault secrets: unsupported key type (ML-KEM)")
+}
+
+func (engine *AzureKeyVaultSecretsCryptoEngine) CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error) {
+	return "", nil, fmt.Errorf("azure keyvault secrets: unsupported key type (ML-KEM)")
+}
+
+func (engine *AzureKeyVaultSecretsCryptoEngine) ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	return "", nil, fmt.Errorf("azure keyvault secrets: unsupported key type (ML-KEM)")
+}

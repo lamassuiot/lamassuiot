@@ -118,3 +118,17 @@ func (mw KMSOTelTracer) ImportKey(ctx context.Context, input services.ImportKeyI
 
 	return mw.next.ImportKey(ctx, input)
 }
+
+func (mw KMSOTelTracer) EncapsulateKey(ctx context.Context, input services.EncapsulateKeyInput) (output *models.KeyEncapsulation, err error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.EncapsulateKey(ctx, input)
+}
+
+func (mw KMSOTelTracer) DecapsulateKey(ctx context.Context, input services.DecapsulateKeyInput) (output *models.KeyDecapsulation, err error) {
+	ctx, span := otel.GetTracerProvider().Tracer(mw.tracerName).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName(mw.serviceName)))
+	defer span.End()
+
+	return mw.next.DecapsulateKey(ctx, input)
+}

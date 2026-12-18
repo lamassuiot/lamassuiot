@@ -702,3 +702,19 @@ func pkcs11AttributeName(attrType uint) string {
 		return fmt.Sprintf("attr_%d", attrType)
 	}
 }
+
+func (hsmContext *pkcs11EngineContext) ListDecapsulationKeyIDs(ctx context.Context) ([]string, error) {
+	return []string{}, nil
+}
+
+func (hsmContext *pkcs11EngineContext) GetDecapsulationKeyByID(ctx context.Context, keyID string) (crypto.Decapsulator, error) {
+	return nil, fmt.Errorf("pkcs11: unsupported key type (ML-KEM)")
+}
+
+func (hsmContext *pkcs11EngineContext) CreateMLKEMDecapsulationKey(ctx context.Context, parameterSet int) (string, crypto.Decapsulator, error) {
+	return "", nil, fmt.Errorf("pkcs11: unsupported key type (ML-KEM)")
+}
+
+func (hsmContext *pkcs11EngineContext) ImportMLKEMDecapsulationKey(key crypto.Decapsulator) (string, crypto.Decapsulator, error) {
+	return "", nil, fmt.Errorf("pkcs11: unsupported key type (ML-KEM)")
+}

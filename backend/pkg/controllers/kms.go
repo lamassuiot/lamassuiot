@@ -373,6 +373,55 @@ func (r *kmsHttpRoutes) VerifySignature(ctx *gin.Context) {
 	ctx.JSON(200, valid)
 }
 
+func (r *kmsHttpRoutes) EncapsulateKey(ctx *gin.Context) {
+	type uriParams struct {
+		ID string `uri:"id" binding:"required"`
+	}
+
+	var params uriParams
+	if err := ctx.ShouldBindUri(&params); err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+
+	encapsulation, err := r.svc.EncapsulateKey(ctx.Request.Context(), services.EncapsulateKeyInput{
+		Identifier: params.ID,
+	})
+	if err != nil {
+		r.handleError(ctx, err)
+		return
+	}
+	ctx.JSON(200, encapsulation)
+}
+
+func (r *kmsHttpRoutes) DecapsulateKey(ctx *gin.Context) {
+	type uriParams struct {
+		ID string `uri:"id" binding:"required"`
+	}
+
+	var params uriParams
+	if err := ctx.ShouldBindUri(&params); err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+
+	var requestBody resources.DecapsulateKeyBody
+	if err := ctx.BindJSON(&requestBody); err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+
+	decapsulation, err := r.svc.DecapsulateKey(ctx.Request.Context(), services.DecapsulateKeyInput{
+		Identifier: params.ID,
+		Ciphertext: requestBody.Ciphertext,
+	})
+	if err != nil {
+		r.handleError(ctx, err)
+		return
+	}
+	ctx.JSON(200, decapsulation)
+}
+
 func (r *kmsHttpRoutes) GetStats(ctx *gin.Context) {
 	queryParams, err := FilterQuery(ctx.Request, resources.KMSFilterableFields)
 	if err != nil {

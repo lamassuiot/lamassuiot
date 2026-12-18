@@ -180,3 +180,13 @@ func (cli *httpKMSClient) VerifySignature(ctx context.Context, input services.Ve
 
 	return response, nil
 }
+
+func (cli *httpKMSClient) EncapsulateKey(ctx context.Context, input services.EncapsulateKeyInput) (*models.KeyEncapsulation, error) {
+	return cli.post[*models.KeyEncapsulation](ctx, "/v1/keys/"+input.Identifier+"/encapsulate", nil, map[int][]error{})
+}
+
+func (cli *httpKMSClient) DecapsulateKey(ctx context.Context, input services.DecapsulateKeyInput) (*models.KeyDecapsulation, error) {
+	return cli.post[*models.KeyDecapsulation](ctx, "/v1/keys/"+input.Identifier+"/decapsulate", resources.DecapsulateKeyBody{
+		Ciphertext: input.Ciphertext,
+	}, map[int][]error{})
+}

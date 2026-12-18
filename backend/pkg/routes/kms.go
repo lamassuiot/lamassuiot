@@ -76,5 +76,7 @@ func registerKMSRoutes(parentRouterGroup *gin.RouterGroup, svc services.KMSServi
 	rv1.DELETE("/keys/:id", kmsAuthzMw.ResourceCustom("delete", "id", keyIDExtractor), routes.DeleteKeyByID)
 	rv1.POST("/keys/:id/sign", kmsAuthzMw.ResourceCustom("sign", "id", keyIDExtractor), routes.SignMessage)
 	rv1.POST("/keys/:id/verify", kmsAuthzMw.ResourceCustom("read", "id", keyIDExtractor), routes.VerifySignature)
+	rv1.POST("/keys/:id/encapsulate", kmsAuthzMw.ResourceCustom("read", "id", keyIDExtractor), routes.EncapsulateKey)
+	rv1.POST("/keys/:id/decapsulate", kmsAuthzMw.ResourceCustom("sign", "id", keyIDExtractor), routes.DecapsulateKey)
 	return rv1
 }

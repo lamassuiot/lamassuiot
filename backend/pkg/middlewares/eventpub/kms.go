@@ -190,3 +190,12 @@ func (mw KMSEventPublisher) VerifySignature(ctx context.Context, input services.
 	}()
 	return mw.Next.VerifySignature(ctx, input)
 }
+
+// Outputs carry shared secrets, so no event is published.
+func (mw KMSEventPublisher) EncapsulateKey(ctx context.Context, input services.EncapsulateKeyInput) (*models.KeyEncapsulation, error) {
+	return mw.Next.EncapsulateKey(ctx, input)
+}
+
+func (mw KMSEventPublisher) DecapsulateKey(ctx context.Context, input services.DecapsulateKeyInput) (*models.KeyDecapsulation, error) {
+	return mw.Next.DecapsulateKey(ctx, input)
+}
