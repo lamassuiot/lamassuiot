@@ -4,6 +4,7 @@ import (
 	"github.com/ThreeDotsLabs/watermill/message"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	laws "github.com/lamassuiot/lamassuiot/v4/shared/aws"
 	"github.com/sirupsen/logrus"
 )
@@ -25,14 +26,20 @@ type AwsEngine struct {
 func NewAWSEngine(conf any, serviceId string, logger *logrus.Entry) (eventbus.EventBusEngine, error) {
 	localConf, err := cconfig.DecodeStruct[laws.AWSSDKConfig](conf)
 	if err != nil {
-		logger.Errorf("could not decode AMQP Connection config: %s", err)
+		logger.Errorf("could not decode AWS event bus config: %s", err)
 		return nil, err
 	}
-	return &AwsEngine{
+	engine := &AwsEngine{
 		logger:    logger,
 		config:    localConf,
 		serviceID: serviceId,
-	}, nil
+	}
+	diagnostics := localConf
+	if diagnostics.EndpointURL != "" {
+		diagnostics.EndpointURL = cconfig.PasswordMask
+	}
+	helpers.DebugTypedConfig(logger, "AWS event bus configured", diagnostics)
+	return engine, nil
 }
 
 func (e *AwsEngine) Subscriber() (message.Subscriber, error) {

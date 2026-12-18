@@ -10,7 +10,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
 	log "github.com/sirupsen/logrus"
-	"gopkg.in/yaml.v2"
 )
 
 var (
@@ -37,14 +36,10 @@ func main() {
 
 	log.Infof("global log level set to '%s'", globalLogLevel)
 
-	confBytes, err := yaml.Marshal(conf)
-	if err != nil {
-		log.Fatalf("could not dump yaml config: %s", err)
-	}
-
-	log.Debugf("===================================================")
-	log.Debugf("%s", confBytes)
-	log.Debugf("===================================================")
+	config.LogStartupSummary(log.WithField("service", "CA"), conf.CAServiceConfig, map[string]config.StartupEngineSummary{
+		"storage":             config.SummarizeStorage(conf.Storage),
+		"publisher_event_bus": config.SummarizeEventBus(conf.PublisherEventBus),
+	})
 
 	lKMSClient := helpers.SetupLogger(conf.KMSClient.LogLevel, "CA", "LMS SDK - KMS Client")
 	kmsHttpCli, err := sdk.BuildHTTPClient(conf.KMSClient.HTTPClient, lKMSClient)

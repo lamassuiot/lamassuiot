@@ -5,17 +5,18 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	lconfig "github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres/config"
 	log "github.com/sirupsen/logrus"
 )
 
 func Register() {
 	storage.RegisterStorageEngine(config.Postgres, func(logger *log.Entry, conf config.PluggableStorageEngine) (storage.StorageEngine, error) {
-		config, err := config.DecodeStruct[lconfig.PostgresPSEConfig](conf.Config)
+		pgConfig, err := config.DecodeStruct[lconfig.PostgresPSEConfig](conf.Config)
 		if err != nil {
-			return nil, fmt.Errorf("could not decode couchdb config: %s", err)
+			return nil, fmt.Errorf("could not decode postgres config: %w", err)
 		}
-		return NewStorageEngine(logger, config)
+		return NewStorageEngine(logger, pgConfig)
 	})
 }
 
@@ -37,10 +38,12 @@ type PostgresStorageEngine struct {
 }
 
 func NewStorageEngine(logger *log.Entry, config lconfig.PostgresPSEConfig) (storage.StorageEngine, error) {
-	return &PostgresStorageEngine{
+	engine := &PostgresStorageEngine{
 		Config: config,
 		logger: logger,
-	}, nil
+	}
+	helpers.DebugTypedConfig(logger, "PostgreSQL storage configured", config)
+	return engine, nil
 }
 
 func (s *PostgresStorageEngine) GetProvider() config.StorageProvider {

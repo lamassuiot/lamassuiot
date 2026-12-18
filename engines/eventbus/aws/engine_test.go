@@ -8,7 +8,34 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/shared/aws"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+	"github.com/stretchr/testify/require"
 )
+
+func TestEngineLogsAWSDetails(t *testing.T) {
+	logger, hook := logtest.NewNullLogger()
+	logger.SetLevel(logrus.DebugLevel)
+	const endpoint = "https://example.test/?token=fixture-endpoint-token"
+	engine, err := NewAWSEngine(map[string]any{
+		"region":            "us-east-1",
+		"auth_method":       "static",
+		"role_arn":          "arn:aws:iam::123456789012:role/test",
+		"secret_access_key": "fixture-key",
+		"session_token":     "fixture-token",
+		"endpoint_url":      endpoint,
+	}, "ca", logrus.NewEntry(logger))
+	require.NoError(t, err)
+	entry := hook.LastEntry()
+	require.NotNil(t, entry)
+	for _, diagnostic := range []string{"AWS event bus configured:\n", "region: us-east-1", "rolearn: arn:aws:iam::123456789012:role/test", "secretaccesskey: '*************'", "sessiontoken: '*************'", "endpointurl: '*************'"} {
+		require.Contains(t, entry.Message, diagnostic)
+	}
+	for _, secret := range []string{"fixture-key", "fixture-token", "fixture-endpoint-token"} {
+		require.NotContains(t, entry.Message, secret)
+	}
+	require.Equal(t, endpoint, engine.(*AwsEngine).config.EndpointURL)
+}
 
 func prepareEventBusForTest(t *testing.T) (func() error, message.Publisher, func(serviceID string) message.Subscriber) {
 	cleanup, _, conf, err := aws.RunAWSEmulationLocalStackDocker(false)

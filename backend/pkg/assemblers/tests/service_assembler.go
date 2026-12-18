@@ -385,22 +385,26 @@ func BuildCATestServer(storageEngine *TestStorageEngineConfig, eventBus *TestEve
 	storageEngine.Config.LogLevel = cconfig.Trace
 
 	svc, scheduler, port, err := assemblers.AssembleCAServiceWithHTTPServer(config.CAConfig{
-		Logs: cconfig.Logging{
-			Level: cconfig.Debug,
-		},
-		Server: cconfig.HttpServer{
-			LogLevel:           cconfig.Debug,
-			HealthCheckLogging: false,
-			Protocol:           cconfig.HTTP,
+		CAServiceConfig: config.CAServiceConfig{
+			CommonServiceConfig: config.CommonServiceConfig{
+				Logs: cconfig.Logging{
+					Level: cconfig.Debug,
+				},
+				Server: cconfig.HttpServer{
+					LogLevel:           cconfig.Debug,
+					HealthCheckLogging: false,
+					Protocol:           cconfig.HTTP,
+				},
+			},
+			CertificateMonitoringJob: cconfig.MonitoringJob{
+				Enabled:   monitor,
+				Frequency: "1s",
+			},
+			AllowCascadeDelete: allowCascadeDelete,
 		},
 		PublisherEventBus: eventBus.Config,
 		Storage:           storageEngine.Config,
-		CertificateMonitoringJob: cconfig.MonitoringJob{
-			Enabled:   monitor,
-			Frequency: "1s",
-		},
-		VAServerDomains:    []string{"dev.lamassu.test/api/va"},
-		AllowCascadeDelete: allowCascadeDelete,
+		VAServerDomains:   []string{"dev.lamassu.test/api/va"},
 	}, kmsTestServer.HttpKMSSDK, models.APIServiceInfo{
 		Version:   "test",
 		BuildSHA:  "-",

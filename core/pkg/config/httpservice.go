@@ -129,6 +129,24 @@ type AuthMTLSOptions struct {
 	KeyContent  string `mapstructure:"key_content" json:"key_content,omitempty"`
 }
 
+func (o AuthMTLSOptions) MarshalYAML() (any, error) {
+	keyFile := o.KeyFile
+	if strings.Contains(keyFile, "-----BEGIN") {
+		keyFile = PasswordMask
+	}
+	return struct {
+		CertFile    string   `yaml:"cert_file,omitempty"`
+		KeyFile     string   `yaml:"key_file,omitempty"`
+		CertContent string   `yaml:"cert_content,omitempty"`
+		KeyContent  Password `yaml:"key_content,omitempty"`
+	}{
+		CertFile:    o.CertFile,
+		KeyFile:     keyFile,
+		CertContent: o.CertContent,
+		KeyContent:  Password(o.KeyContent),
+	}, nil
+}
+
 // ContentPEM returns CertContent and KeyContent decoded to PEM.
 func (o AuthMTLSOptions) ContentPEM() (cert, key []byte, err error) {
 	if cert, err = decodePEMContent("cert_content", o.CertContent); err != nil {
@@ -154,6 +172,16 @@ func decodePEMContent(field, value string) ([]byte, error) {
 type AuthApiKeyOptions struct {
 	Key    string `mapstructure:"key" json:"key"`
 	Header string `mapstructure:"header" json:"header"`
+}
+
+func (o AuthApiKeyOptions) MarshalYAML() (any, error) {
+	return struct {
+		Key    Password `yaml:"key"`
+		Header string   `yaml:"header"`
+	}{
+		Key:    Password(o.Key),
+		Header: o.Header,
+	}, nil
 }
 
 type HTTPClientAuthMethod string
