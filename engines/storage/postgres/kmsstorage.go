@@ -226,6 +226,11 @@ func (db *PostgresKMSStore) DeleteWith(ctx context.Context, keyID, engineID stri
 // RenameKey runs under a lock shared by every rename, so KMS instances starting at once do not rename the
 // same key twice. The certificates that reference the key follow it through their foreign key, which
 // cascades updates.
+//
+// The engine is renamed last, after the update succeeds: it cannot be rolled back, so any database failure
+// (such as a taken new name, reported as gorm.ErrDuplicatedKey) must happen first. A failure of the engine
+// rename rolls the update back. Only a failure to commit can still leave the engine renamed and the
+// database unchanged.
 func (db *PostgresKMSStore) RenameKey(ctx context.Context, engineID, oldKeyID, newKeyID string, renameInEngine func() error) (bool, error) {
 	renamed := false
 	err := db.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -233,21 +238,9 @@ func (db *PostgresKMSStore) RenameKey(ctx context.Context, engineID, oldKeyID, n
 			return err
 		}
 
-		var found int64
-		if err := tx.Table(kmsTableName).Where("key_id = ? AND engine_id = ?", oldKeyID, engineID).Count(&found).Error; err != nil {
-			return err
-		}
-		if found == 0 {
-			return nil
-		}
-
-		if err := renameInEngine(); err != nil {
-			return err
-		}
-
 		// The old name stays as an alias, so that what still refers to the key by it finds it, unless no lookup could
 		// ever reach it: a name shaped like an id or a digest is never read as an alias, and one another key still
-		// carries resolves to that key first.
+		// carries resolves to that key first. The count leaves out this engine, so the update below does not change it.
 		var others int64
 		if err := tx.Table(kmsTableName).Where("key_id = ? AND engine_id <> ?", oldKeyID, engineID).Count(&others).Error; err != nil {
 			return err
@@ -256,12 +249,20 @@ func (db *PostgresKMSStore) RenameKey(ctx context.Context, engineID, oldKeyID, n
 		if others == 0 && !chelpers.IsKeyUUID(oldKeyID) && !chelpers.IsKeyDigest(oldKeyID) {
 			keep = jsonStringArray(oldKeyID)
 		}
+
 		res := tx.Exec(`UPDATE kms_keys SET key_id = ?, aliases = COALESCE(aliases, '[]'::jsonb) || ?::jsonb
 			WHERE key_id = ? AND engine_id = ?`, newKeyID, keep, oldKeyID, engineID)
 		if res.Error != nil {
 			return res.Error
 		}
-		renamed = res.RowsAffected == 1
+		if res.RowsAffected != 1 {
+			return nil
+		}
+
+		if err := renameInEngine(); err != nil {
+			return err
+		}
+		renamed = true
 		return nil
 	})
 	return renamed && err == nil, err

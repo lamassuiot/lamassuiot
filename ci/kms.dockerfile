@@ -33,6 +33,7 @@ COPY docs docs
 COPY engines engines
 COPY monolithic monolithic
 COPY connectors connectors
+COPY ee ee
 
 # Declared after the dependency layer so they do not bust its cache.
 ARG TARGETARCH
@@ -40,6 +41,7 @@ ARG TARGETARCH
 ARG BUILDER
 ARG SHA1VER= # set by build script
 ARG VERSION= # set by build script
+ARG BUILD_TAGS= # "enterprise" for the Lamassu Enterprise (-ee) images
 
 # Install the arm64 cross toolchain only when targeting arm64; CGO_ENABLED is
 # required so miekg/pkcs11 and crypto11 compile and link correctly.
@@ -67,6 +69,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     now=$(TZ=GMT date +"%Y-%m-%dT%H:%M:%SZ") && \
     CGO_ENABLED=1 GOOS=linux GOARCH=$TARGETARCH \
     go build \
+      -tags "${BUILD_TAGS}" \
       -ldflags "-w -s -X main.version=$VERSION -X main.sha1ver=$SHA1VER -X main.buildTime=$now" \
       -o kms \
       backend/cmd/kms/main.go

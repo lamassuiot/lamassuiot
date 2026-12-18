@@ -1,9 +1,12 @@
 package builder
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres"
 	log "github.com/sirupsen/logrus"
 )
@@ -47,5 +50,17 @@ func TestBuildStorageEngineInvalidProvider(t *testing.T) {
 
 	if err.Error() != "no storage engine of type invalid_provider" {
 		t.Errorf("unexpected error: %s", err)
+	}
+}
+
+func TestBuildStorageEngineExplainsMissingEnterpriseProvider(t *testing.T) {
+	if storage.GetEngineBuilder(config.Oracle) != nil {
+		t.Skip("this build includes the Oracle storage engine")
+	}
+
+	_, err := BuildStorageEngine(log.WithField("test", "oracle"), config.PluggableStorageEngine{Provider: config.Oracle})
+
+	if !errors.Is(err, edition.ErrEnterpriseOnly) {
+		t.Fatalf("BuildStorageEngine(oracle) error = %v, want ErrEnterpriseOnly", err)
 	}
 }

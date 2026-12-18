@@ -6,9 +6,13 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"math"
 	"regexp"
 	"strconv"
+	"strings"
 
+	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/dbprovider"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/edition"
 	"github.com/pressly/goose/v3"
 	"github.com/sirupsen/logrus"
 )
@@ -24,6 +28,12 @@ func RunMigrations(db *sql.DB, schema string, logger *logrus.Entry) error {
 	return RunMigrationCommand(context.Background(), db, schema, "up", nil, logger)
 }
 
+// RunMigrationsForProvider applies the migration set for the selected Authz
+// persistence provider. An omitted provider retains PostgreSQL compatibility.
+func RunMigrationsForProvider(db *sql.DB, schema, provider string, logger *logrus.Entry) error {
+	return RunMigrationCommandForProvider(context.Background(), db, schema, "up", nil, provider, logger)
+}
+
 // RunMigrationCommand runs a single goose command against the authz database.
 // Supported commands: up, up-to <version>, down, status, version.
 //
@@ -36,18 +46,53 @@ func RunMigrations(db *sql.DB, schema string, logger *logrus.Entry) error {
 // goose_db_version table and the migration DDL through search_path, which the
 // connection DSN already carries, so the schema only needs to exist beforehand.
 func RunMigrationCommand(ctx context.Context, db *sql.DB, schema, command string, args []string, logger *logrus.Entry) error {
-	if err := ensureSchema(ctx, db, schema, logger); err != nil {
-		return err
-	}
+	return RunMigrationCommandForProvider(ctx, db, schema, command, args, "postgres", logger)
+}
 
-	provider, err := newProvider(db)
-	if err != nil {
-		return err
+// RunMigrationCommandForProvider runs a Goose command using provider-specific
+// migrations and version tracking.
+//
+// PostgreSQL is built in; any other provider must be registered in dbprovider.
+func RunMigrationCommandForProvider(ctx context.Context, db *sql.DB, schema, command string, args []string, provider string, logger *logrus.Entry) error {
+	provider = normalizeProvider(provider)
+	var gooseProvider *goose.Provider
+	var upTo func(limit int64) ([]*goose.MigrationResult, error)
+	if provider == "postgres" {
+		if err := ensureSchema(ctx, db, schema, logger); err != nil {
+			return err
+		}
+		var err error
+		gooseProvider, err = newPostgresProvider(db)
+		if err != nil {
+			return err
+		}
+		upTo = func(limit int64) ([]*goose.MigrationResult, error) {
+			if limit == math.MaxInt64 {
+				return gooseProvider.Up(ctx)
+			}
+			return gooseProvider.UpTo(ctx, limit)
+		}
+	} else {
+		registered, ok := dbprovider.Lookup(provider)
+		if !ok {
+			if err := edition.EnterpriseOnlyError("Authz migration", provider); err != nil {
+				return err
+			}
+			return fmt.Errorf("unsupported Authz migration provider %q (supported: %s)", provider, dbprovider.Supported())
+		}
+		var err error
+		gooseProvider, err = registered.NewMigrator(db, schema)
+		if err != nil {
+			return err
+		}
+		upTo = func(limit int64) ([]*goose.MigrationResult, error) {
+			return registered.Up(ctx, db, gooseProvider, limit)
+		}
 	}
 
 	switch command {
 	case "up":
-		results, err := provider.Up(ctx)
+		results, err := upTo(math.MaxInt64)
 		logResults(results, logger)
 		return err
 
@@ -56,19 +101,19 @@ func RunMigrationCommand(ctx context.Context, db *sql.DB, schema, command string
 		if err != nil {
 			return err
 		}
-		results, err := provider.UpTo(ctx, version)
+		results, err := upTo(version)
 		logResults(results, logger)
 		return err
 
 	case "down":
-		result, err := provider.Down(ctx)
+		result, err := gooseProvider.Down(ctx)
 		if result != nil {
 			logResults([]*goose.MigrationResult{result}, logger)
 		}
 		return err
 
 	case "status":
-		statuses, err := provider.Status(ctx)
+		statuses, err := gooseProvider.Status(ctx)
 		if err != nil {
 			return fmt.Errorf("read migration status: %w", err)
 		}
@@ -82,7 +127,7 @@ func RunMigrationCommand(ctx context.Context, db *sql.DB, schema, command string
 		return nil
 
 	case "version":
-		version, err := provider.GetDBVersion(ctx)
+		version, err := gooseProvider.GetDBVersion(ctx)
 		if err != nil {
 			return fmt.Errorf("read database version: %w", err)
 		}
@@ -91,6 +136,15 @@ func RunMigrationCommand(ctx context.Context, db *sql.DB, schema, command string
 
 	default:
 		return fmt.Errorf("unknown migration command %q (supported: up, up-to, down, status, version)", command)
+	}
+}
+
+func normalizeProvider(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "", "postgres", "postgresql":
+		return "postgres"
+	default:
+		return strings.ToLower(strings.TrimSpace(provider))
 	}
 }
 
@@ -133,16 +187,16 @@ func ensureSchema(ctx context.Context, db *sql.DB, schema string, logger *logrus
 	return nil
 }
 
-func newProvider(db *sql.DB) (*goose.Provider, error) {
+func newPostgresProvider(db *sql.DB) (*goose.Provider, error) {
 	sub, err := fs.Sub(embedMigrations, "migrations")
 	if err != nil {
 		return nil, fmt.Errorf("prepare embedded migrations: %w", err)
 	}
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, sub)
+	gooseProvider, err := goose.NewProvider(goose.DialectPostgres, db, sub)
 	if err != nil {
 		return nil, fmt.Errorf("create goose provider: %w", err)
 	}
-	return provider, nil
+	return gooseProvider, nil
 }
 
 func versionArg(args []string) (int64, error) {

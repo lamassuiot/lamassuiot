@@ -39,6 +39,7 @@ There are 3 main repositories to consider when developing Lamassu
 | [`sdk/`](sdk/) | Language-specific tooling for interacting with Lamassu APIs and services. |
 | [`shared/`](shared/) | Common libraries for HTTP, AWS helpers, and subsystem orchestration. |
 | [`ci/`](ci/) | Continuous integration workflows and automation scripts. |
+| [`ee/`](ee/) | Lamassu Enterprise features, such as Oracle storage, built with `-tags enterprise`. |
 
 ## Getting started
 
@@ -108,4 +109,6 @@ To report a security vulnerability, do **not** open a public issue — follow
 
 ## License
 
-This project is licensed under the [Mozilla Public License Version 2.0](LICENSE).
+This project is licensed under the [Mozilla Public License Version 2.0](LICENSE),
+except the contents of [`ee/`](ee/), which are part of Lamassu Enterprise and
+licensed under [`ee/LICENSE`](ee/LICENSE).

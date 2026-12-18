@@ -182,7 +182,39 @@ The `-s` flag ensures that your commit message includes a line that looks like t
 Signed-off-by: Your Name <your.email@example.com>
 ```
 
-This line certifies that you wrote the code or otherwise have the right to submit it under the open source license indicated in the repository.
+This line certifies that you wrote the code or otherwise have the right to submit it under the license that applies to the files you change: MPL-2.0, or `ee/LICENSE` for the files under `ee/` (see [Lamassu Enterprise code](#lamassu-enterprise-code-ee)).
+
+# Lamassu Enterprise code (`ee/`)
+
+The `ee/` directory holds the Lamassu Enterprise features, such as the Oracle
+storage engine. It is licensed under `ee/LICENSE`, not MPL-2.0, and is linked
+into the binaries only when they are built with `-tags enterprise`. Everything
+outside `ee/` stays MPL-2.0.
+
+## Contributions to `ee/`
+
+We do not accept external contributions to `ee/`. Pull requests from outside
+the Lamassu maintainers that change files under `ee/` will be closed; if the
+change is useful, the maintainers may implement it themselves. Contributions to
+the rest of the repository, including the extension points that `ee/` plugs
+into, are welcome as usual.
+
+## Rules for code outside `ee/`
+
+- Code outside `ee/` may import `ee/` only from files with
+  `//go:build enterprise`. `TestOSSBuildDoesNotDependOnEnterpriseCode`
+  (`core/pkg/edition`) fails in CI otherwise.
+- New enterprise features are wired in through `ee/register`, the only package
+  that those tagged files import.
+- Build and test both editions before opening a pull request that touches the
+  extension points:
+
+  ```sh
+  go build ./... && go build -tags enterprise ./...
+
+  # Oracle tests need the enterprise build
+  LAMASSU_TEST_STORAGE_PROVIDER=oracle go test -tags enterprise ./connectors/authz/...
+  ```
 
 # Pull requests and CI
 

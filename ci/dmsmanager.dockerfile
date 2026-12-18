@@ -33,17 +33,19 @@ COPY docs docs
 COPY engines engines
 COPY monolithic monolithic
 COPY connectors connectors
+COPY ee ee
 
 # Declared after the dependency layer so they do not bust its cache.
 ARG TARGETARCH
 ARG SHA1VER= # set by build script
 ARG VERSION= # set by build script
+ARG BUILD_TAGS= # "enterprise" for the Lamassu Enterprise (-ee) images
 
 RUN --mount=type=cache,target=/root/.cache/go-build \
     now=$(TZ=GMT date +"%Y-%m-%dT%H:%M:%SZ") && \
     CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     go build \
-      -tags nopkcs11 \
+      -tags "nopkcs11 ${BUILD_TAGS}" \
       -ldflags "-w -s -X main.version=$VERSION -X main.sha1ver=$SHA1VER -X main.buildTime=$now" \
       -o dms-manager \
       backend/cmd/dms-manager/main.go
