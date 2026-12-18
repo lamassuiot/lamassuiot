@@ -77,6 +77,7 @@ type ephemeralSubscriber struct {
 	candidate *regexp.Regexp
 	prefix    string // of the names candidate matches
 	ownPrefix string // of the names of this process's queues
+	arnPrefix string // of the ARNs of the queues in the topic's account and region, the only ones it can check
 
 	ctx       context.Context // cancelled by Close
 	cancel    context.CancelFunc
@@ -102,6 +103,8 @@ func newEphemeralSubscriber(inner queueSubscriber, serviceID string, conf awscon
 		logger:        logger,
 		// Queue names are built from the serviceID with "." and "#" replaced; build the prefix the same way.
 		ownPrefix: sqsQueueName(serviceID, ""),
+		// "arn:aws:sns:eu-west-1:123456789012:topic" gives "arn:aws:sqs:eu-west-1:123456789012:".
+		arnPrefix: strings.Replace(deps.topicArn[:strings.LastIndex(deps.topicArn, ":")+1], ":sns:", ":sqs:", 1),
 		ctx:       ctx,
 		cancel:    cancel,
 	}

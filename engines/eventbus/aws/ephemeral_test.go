@@ -587,6 +587,27 @@ func TestEphemeralSweepRemovesSubscriptionsOfMissingQueues(t *testing.T) {
 	assert.Contains(t, fx.sns.endpoints(), queueARN(sseQueue(ownUUID)))
 }
 
+// The topic may have subscribers in other accounts or regions: a queue missing here says nothing about theirs.
+func TestEphemeralSweepKeepsSubscriptionsOfOtherAccountsAndRegions(t *testing.T) {
+	fx := newEphemeralFixture()
+	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{})
+	_, err := s.subscribe(context.Background(), sseTopic)
+	require.NoError(t, err)
+	remote := []string{
+		"arn:aws:sqs:eu-west-1:111111111111:" + sseQueue(deadUUID), // another account
+		"arn:aws:sqs:us-east-1:000000000000:" + sseQueue(deadUUID), // another region
+	}
+	for i, endpoint := range remote {
+		fx.sns.addSubscription(fmt.Sprintf("%s:sub-remote-%d", testTopicArn, i), endpoint)
+	}
+
+	s.sweep(context.Background())
+
+	for _, endpoint := range remote {
+		assert.Contains(t, fx.sns.endpoints(), endpoint)
+	}
+}
+
 func TestEphemeralSweepToleratesConcurrentDeletion(t *testing.T) {
 	fx := newEphemeralFixture()
 	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{})
@@ -1001,12 +1022,14 @@ type fakeSNS struct {
 	hooked
 }
 
-func (f *fakeSNS) add(queue string) {
+func (f *fakeSNS) add(queue string) { f.addSubscription(subscriptionArn(queue), queueARN(queue)) }
+
+func (f *fakeSNS) addSubscription(subArn, endpoint string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.subs = append(f.subs, snstypes.Subscription{
-		SubscriptionArn: aws.String(subscriptionArn(queue)),
-		Endpoint:        aws.String(queueARN(queue)),
+		SubscriptionArn: aws.String(subArn),
+		Endpoint:        aws.String(endpoint),
 		Protocol:        aws.String("sqs"),
 		TopicArn:        aws.String(testTopicArn),
 	})

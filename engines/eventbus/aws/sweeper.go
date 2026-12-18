@@ -56,9 +56,10 @@ func (s *ephemeralSubscriber) sweepOrphans(ctx context.Context) {
 	}
 
 	// Subscriptions whose queue is gone (deleted by hand, or by a failed start) still count against the topic quota.
+	// Only queues in this account and region can be checked.
 	for endpoint, subArns := range subs {
 		name := queueNameOfARN(endpoint)
-		if listed[name] || !s.candidate.MatchString(name) || s.isOwn(name) {
+		if !strings.HasPrefix(endpoint, s.arnPrefix) || listed[name] || !s.candidate.MatchString(name) || s.isOwn(name) {
 			continue
 		}
 		// Confirm the queue is missing: it may be newer than the listing. If SQS is still wrong about a new queue, its
