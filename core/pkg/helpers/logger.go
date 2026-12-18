@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/contrib/bridges/otellogrus"
 	"go.opentelemetry.io/otel/log/global"
 	"go.opentelemetry.io/otel/trace"
+	"gopkg.in/yaml.v2"
 )
 
 var LogFormatter = &formatter.Formatter{
@@ -61,6 +62,20 @@ func SetupLogger(currentLevel config.LogLevel, serviceID string, subsystem strin
 
 	lSubsystem.Infof("log level set to '%s'", lSubsystem.Logger.GetLevel())
 	return lSubsystem
+}
+
+// DebugTypedConfig logs a decoded config whose sensitive fields are masked by YAML.
+// Callers must mask sensitive plain strings and must not pass raw config maps.
+func DebugTypedConfig(logger *logrus.Entry, message string, cfg any) {
+	if !logger.Logger.IsLevelEnabled(logrus.DebugLevel) {
+		return
+	}
+	data, err := yaml.Marshal(cfg)
+	if err != nil {
+		logger.Warnf("%s: could not encode configuration for logging (%T)", message, err)
+		return
+	}
+	logger.Debugf("%s:\n%s", message, data)
 }
 
 func ConfigureLogger(ctx context.Context, logger *logrus.Entry) *logrus.Entry {

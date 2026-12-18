@@ -4,6 +4,7 @@ import (
 	"github.com/ThreeDotsLabs/watermill/message"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/engines/eventbus/amqp/config"
 	"github.com/sirupsen/logrus"
 )
@@ -30,11 +31,13 @@ func NewAmqpEngine(conf any, serviceId string, logger *logrus.Entry) (eventbus.E
 		logger.Errorf("could not decode AMQP Connection config: %s", err)
 		return nil, err
 	}
-	return &AmqpEngine{
+	engine := &AmqpEngine{
 		logger:    logger,
 		config:    localConf,
 		serviceID: serviceId,
-	}, nil
+	}
+	helpers.DebugTypedConfig(logger, "AMQP event bus configured", localConf)
+	return engine, nil
 }
 
 func (e *AmqpEngine) Subscriber() (message.Subscriber, error) {

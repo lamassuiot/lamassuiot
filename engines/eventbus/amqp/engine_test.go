@@ -14,9 +14,34 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	rabbitmq_test "github.com/lamassuiot/lamassuiot/v4/engines/eventbus/amqp/test"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestEngineLogsBrokerDetails(t *testing.T) {
+	logger, hook := logtest.NewNullLogger()
+	logger.SetLevel(logrus.DebugLevel)
+	_, err := NewAmqpEngine(map[string]any{
+		"hostname": "broker.example",
+		"port":     5671,
+		"protocol": "amqps",
+		"exchange": "events",
+		"basic_auth": map[string]any{
+			"username": "fixture-user",
+			"password": "fixture-password",
+		},
+		"client_tls_auth": map[string]any{"cert_file": "/certs/client.crt"},
+	}, "ca", logrus.NewEntry(logger))
+	require.NoError(t, err)
+	entry := hook.LastEntry()
+	require.NotNil(t, entry)
+	for _, diagnostic := range []string{"AMQP event bus configured:\n", "hostname: broker.example", "port: 5671", "protocol: amqps", "exchange: events", "username: fixture-user", "password: '*************'", "certfile: /certs/client.crt"} {
+		require.Contains(t, entry.Message, diagnostic)
+	}
+	require.NotContains(t, entry.Message, "fixture-password")
+}
 
 // mgmtClient is used for every RabbitMQ management API call so a hung broker cannot block a test.
 var mgmtClient = &http.Client{Timeout: 10 * time.Second}
