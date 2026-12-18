@@ -156,11 +156,12 @@ func AssembleDeviceManagerService(conf config.DeviceManagerConfig, caService ser
 				// On AMQP the queue is auto-delete with a 1 h x-expires: after a crash
 				// the broker drops the dead connection (immediately or after the
 				// heartbeat timeout) and auto-delete removes the queue then; x-expires
-				// covers never-consumed queues and broker restarts. On AWS SQS/SNS
-				// it is still left behind per process.
+				// covers never-consumed queues and broker restarts. On AWS SQS the
+				// other processes delete it once its heartbeat tag stops (ephemeral_queues).
 				sseServiceID := fmt.Sprintf("%s-sse-%s", serviceID, uuid.NewV7().String())
 				sseSubscriber, err := eventbus.NewEventBusEphemeralSubscriber(conf.SubscriberEventBus, sseServiceID, lSSE)
 				if err != nil {
+					err = fmt.Errorf("subscriber_event_bus: %w", err)
 					lSSE.Errorf("could not generate SSE Event Bus Subscriber: %s", err)
 					return nil, nil, err
 				}
