@@ -13,6 +13,8 @@ import (
 	"gorm.io/gorm"
 )
 
+var ErrTenantDeleted = errors.New("tenant is deleted")
+
 // PrincipalManager is a facade over GormPrincipalStore and MatchService.
 type PrincipalManager struct {
 	store         *store.GormPrincipalStore
@@ -131,7 +133,7 @@ func (m *PrincipalManager) AssociatePrincipal(ctx context.Context, tenantID, pri
 		return err
 	}
 	if status == coremodels.TenantDeleted {
-		return fmt.Errorf("tenant %s is deleted", tenantID)
+		return fmt.Errorf("%w: %s", ErrTenantDeleted, tenantID)
 	}
 	return m.store.Associate(ctx, tenantID, principalID, associatedBy)
 }

@@ -457,9 +457,10 @@ func TestPrincipalManager_AssociatePrincipal(t *testing.T) {
 
 	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-1", "admin"))
 	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-suspended", "user-1", "admin"))
-	assert.Error(t, pm.AssociatePrincipal(ctx, "tenant-deleted", "user-1", "admin"))
+	assert.ErrorIs(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-1", "admin"), store.ErrAssociationAlreadyExists)
+	assert.ErrorIs(t, pm.AssociatePrincipal(ctx, "tenant-deleted", "user-1", "admin"), ErrTenantDeleted)
 	assert.ErrorIs(t, pm.AssociatePrincipal(ctx, "tenant-missing", "user-1", "admin"), errs.ErrTenantNotFound)
-	assert.Error(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-missing", "admin"))
+	assert.ErrorIs(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-missing", "admin"), store.ErrPrincipalNotFound)
 
 	associations, _, err := pm.GetTenantPrincipals(ctx, "tenant-active", &resources.QueryParameters{PageSize: 10})
 	require.NoError(t, err)
@@ -490,5 +491,5 @@ func TestPrincipalManager_DisassociatePrincipal(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, associations)
 
-	assert.Error(t, pm.DisassociatePrincipal(ctx, "tenant-active", "user-1"))
+	assert.ErrorIs(t, pm.DisassociatePrincipal(ctx, "tenant-active", "user-1"), store.ErrAssociationNotFound)
 }

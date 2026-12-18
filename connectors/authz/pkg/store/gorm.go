@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"uuid"
 
@@ -9,6 +10,12 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	postgres "github.com/lamassuiot/lamassuiot/v4/engines/storage/postgres"
 	"gorm.io/gorm"
+)
+
+var (
+	ErrPrincipalNotFound        = errors.New("principal not found")
+	ErrAssociationAlreadyExists = errors.New("principal already associated to tenant")
+	ErrAssociationNotFound      = errors.New("association not found")
 )
 
 // GormPrincipalStore implements both PrincipalStore and GrantStore against a *gorm.DB.
@@ -57,7 +64,7 @@ func (s *GormPrincipalStore) Get(ctx context.Context, id string) (*models.Princi
 	var p models.Principal
 	if err := s.db.WithContext(ctx).First(&p, "id = ?", id).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
-			return nil, fmt.Errorf("principal not found: %s", id)
+			return nil, fmt.Errorf("%w: %s", ErrPrincipalNotFound, id)
 		}
 		return nil, fmt.Errorf("get principal: %w", err)
 	}
@@ -68,7 +75,7 @@ func (s *GormPrincipalStore) GetWithPolicies(ctx context.Context, id string) (*m
 	var p models.Principal
 	if err := s.db.WithContext(ctx).Preload("Policies").First(&p, "id = ?", id).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
-			return nil, fmt.Errorf("principal not found: %s", id)
+			return nil, fmt.Errorf("%w: %s", ErrPrincipalNotFound, id)
 		}
 		return nil, fmt.Errorf("get principal with policies: %w", err)
 	}
@@ -101,7 +108,7 @@ func (s *GormPrincipalStore) Update(ctx context.Context, p *models.Principal) er
 		return fmt.Errorf("update principal: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("principal not found: %s", p.ID)
+		return fmt.Errorf("%w: %s", ErrPrincipalNotFound, p.ID)
 	}
 	return nil
 }
@@ -116,7 +123,7 @@ func (s *GormPrincipalStore) Delete(ctx context.Context, id string) error {
 			return fmt.Errorf("delete principal: %w", result.Error)
 		}
 		if result.RowsAffected == 0 {
-			return fmt.Errorf("principal not found: %s", id)
+			return fmt.Errorf("%w: %s", ErrPrincipalNotFound, id)
 		}
 		return nil
 	})
@@ -128,7 +135,7 @@ func (s *GormPrincipalStore) SetActive(ctx context.Context, id string, active bo
 		return fmt.Errorf("set principal active: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("principal not found: %s", id)
+		return fmt.Errorf("%w: %s", ErrPrincipalNotFound, id)
 	}
 	return nil
 }
@@ -274,7 +281,7 @@ func (s *GormPrincipalStore) Associate(ctx context.Context, tenantID, principalI
 	var existing models.TenantPrincipal
 	result := db.Where("tenant_id = ? AND principal_id = ?", tenantID, principalID).First(&existing)
 	if result.Error == nil {
-		return fmt.Errorf("principal %s already associated to tenant %s", principalID, tenantID)
+		return fmt.Errorf("%w: tenant=%s principal=%s", ErrAssociationAlreadyExists, tenantID, principalID)
 	}
 	if result.Error != gorm.ErrRecordNotFound {
 		return fmt.Errorf("check existing association: %w", result.Error)
@@ -296,7 +303,7 @@ func (s *GormPrincipalStore) Disassociate(ctx context.Context, tenantID, princip
 		return fmt.Errorf("disassociate principal: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("association not found: tenant=%s principal=%s", tenantID, principalID)
+		return fmt.Errorf("%w: tenant=%s principal=%s", ErrAssociationNotFound, tenantID, principalID)
 	}
 	return nil
 }
