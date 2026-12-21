@@ -1656,9 +1656,11 @@ func TestESTEnroll(t *testing.T) {
 
 				defer cleanup()
 
+				var unauthorized atomic.Int32
 				router.POST("/verify", func(c *gin.Context) {
 					apiKey := c.GetHeader("X-API-Key")
 					if apiKey != "mySecret" {
+						unauthorized.Add(1)
 						c.JSON(401, gin.H{})
 						return
 					}
@@ -1695,8 +1697,12 @@ func TestESTEnroll(t *testing.T) {
 				if err == nil {
 					t.Fatalf("expected error. Got none")
 				}
-				if !strings.Contains(err.Error(), "status code: 401") {
-					t.Fatalf("error should contain 'status code: 401'. Got error %s", err.Error())
+				// The device only gets a generic error: the webhook failure stays in the service log.
+				if !strings.Contains(err.Error(), "error while calling external webhook") {
+					t.Fatalf("error should contain 'error while calling external webhook'. Got error %s", err.Error())
+				}
+				if got := unauthorized.Load(); got != 1 {
+					t.Fatalf("webhook should have rejected one call without the API key. Got %d", got)
 				}
 
 				dms.Settings.EnrollmentSettings.EnrollmentOptionsESTRFC7030.AuthOptionsExternalWebhook.Config.AuthMode = config.ApiKey
