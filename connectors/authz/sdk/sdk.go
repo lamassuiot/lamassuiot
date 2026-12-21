@@ -287,6 +287,9 @@ type PrincipalService interface {
 	GetPolicies(ctx context.Context, id string) (*dto.ListPrincipalPoliciesResponse, error)
 	GrantPolicy(ctx context.Context, id string, req *dto.GrantPolicyRequest) error
 	RevokePolicy(ctx context.Context, id string, policyID string) error
+	GetTenantPrincipals(ctx context.Context, tenantID string) (*dto.ListTenantPrincipalsResponse, error)
+	AssociatePrincipal(ctx context.Context, tenantID string, req *dto.AssociatePrincipalRequest) error
+	DisassociatePrincipal(ctx context.Context, tenantID string, principalID string) error
 }
 
 type principalClient struct {
@@ -360,6 +363,23 @@ func (s *principalClient) GrantPolicy(ctx context.Context, id string, req *dto.G
 
 func (s *principalClient) RevokePolicy(ctx context.Context, id string, policyID string) error {
 	return s.client.delete(ctx, fmt.Sprintf("/v1/principals/%s/policies/%s", url.PathEscape(id), url.PathEscape(policyID)))
+}
+
+func (s *principalClient) GetTenantPrincipals(ctx context.Context, tenantID string) (*dto.ListTenantPrincipalsResponse, error) {
+	var result dto.ListTenantPrincipalsResponse
+	err := s.client.get(ctx, fmt.Sprintf("/v1/tenants/%s/principals", url.PathEscape(tenantID)), &result)
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+func (s *principalClient) AssociatePrincipal(ctx context.Context, tenantID string, req *dto.AssociatePrincipalRequest) error {
+	return s.client.post(ctx, fmt.Sprintf("/v1/tenants/%s/principals", url.PathEscape(tenantID)), req, nil)
+}
+
+func (s *principalClient) DisassociatePrincipal(ctx context.Context, tenantID string, principalID string) error {
+	return s.client.delete(ctx, fmt.Sprintf("/v1/tenants/%s/principals/%s", url.PathEscape(tenantID), url.PathEscape(principalID)))
 }
 
 // PolicyService handles policy management operations
