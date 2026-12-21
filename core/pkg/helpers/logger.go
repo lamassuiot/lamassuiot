@@ -10,10 +10,12 @@ import (
 	formatter "github.com/antonfisher/nested-logrus-formatter"
 	"github.com/lamassuiot/lamassuiot/v4/core"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/redaction"
 	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/contrib/bridges/otellogrus"
 	"go.opentelemetry.io/otel/log/global"
 	"go.opentelemetry.io/otel/trace"
+	"gopkg.in/yaml.v2"
 )
 
 var LogFormatter = &formatter.Formatter{
@@ -27,10 +29,36 @@ var LogFormatter = &formatter.Formatter{
 	},
 }
 
+// LogConfig masks sensitive fields before YAML erases their struct tags.
+func LogConfig(logger *logrus.Logger, cfg any) {
+	if !logger.IsLevelEnabled(logrus.DebugLevel) {
+		return
+	}
+	data, err := yaml.Marshal(redaction.Redact(cfg))
+	if err != nil {
+		logger.Warn("could not render configuration for logging")
+		return
+	}
+	logger.Debugf("configuration:\n%s", data)
+}
+
+type redactionHook struct{}
+
+func (redactionHook) Levels() []logrus.Level { return logrus.AllLevels }
+
+func (redactionHook) Fire(entry *logrus.Entry) error {
+	for k, v := range entry.Data {
+		entry.Data[k] = redaction.Redact(v)
+	}
+	return nil
+}
+
 func SetupLogger(currentLevel config.LogLevel, serviceID string, subsystem string) *logrus.Entry {
 	var err error
 	logger := logrus.New()
 	logger.SetFormatter(LogFormatter)
+	// Redact before any hook can forward structured fields to telemetry.
+	logger.AddHook(redactionHook{})
 	lSubsystem := logger.WithFields(logrus.Fields{
 		"service":   serviceID,
 		"subsystem": subsystem,

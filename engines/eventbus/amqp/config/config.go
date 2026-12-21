@@ -12,7 +12,7 @@ type AMQPConnection struct {
 	ClientTLSAuth           struct {
 		Enabled  bool   `mapstructure:"enabled"`
 		CertFile string `mapstructure:"cert_file"`
-		KeyFile  string `mapstructure:"key_file"`
+		KeyFile  string `mapstructure:"key_file" sensitive:"true"`
 	} `mapstructure:"client_tls_auth"`
 }
 type AMQPConnectionBasicAuth struct {

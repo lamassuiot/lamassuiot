@@ -6,7 +6,7 @@ import (
 
 type WebhookCall struct {
 	Name   string                `json:"name"`
-	Url    string                `json:"url"`
+	Url    string                `json:"url" sensitive:"true"`
 	Method string                `json:"method"`
 	Config WebhookCallHttpClient `json:"config"`
 }
