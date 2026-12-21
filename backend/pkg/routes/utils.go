@@ -22,7 +22,6 @@ import (
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
-	"github.com/lamassuiot/lamassuiot/v4/shared/http/pkg/utils/gindump"
 	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 	"gopkg.in/yaml.v3"
@@ -48,9 +47,6 @@ func NewGinEngine(logger *logrus.Entry) *gin.Engine {
 		headerextractors.RequestMetadataToContextMiddleware(logger),
 		identityextractors.RequestMetadataToContextMiddleware(logger),
 		basiclogger.UseLogger(logger),
-		gindump.DumpWithOptions(true, true, true, true, func(dumpStr string) {
-			logger.Trace(dumpStr)
-		}),
 	)
 
 	return router
