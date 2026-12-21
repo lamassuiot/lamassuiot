@@ -1,15 +1,17 @@
 package cms
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"fmt"
+
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 )
 
 // SignedDataInput describes a CMS SignedData (RFC 5652) to be produced with a
@@ -69,7 +71,7 @@ func BuildSignedData(in SignedDataInput) ([]byte, error) {
 		return nil, fmt.Errorf("cms: marshal signed attributes: %w", err)
 	}
 	h := sha256.Sum256(signedAttrsForSigning)
-	signature, err := in.Signer.Sign(rand.Reader, h[:], crypto.SHA256)
+	signature, err := in.Signer.Sign(entropy.New(context.Background()), h[:], crypto.SHA256)
 	if err != nil {
 		return nil, fmt.Errorf("cms: sign: %w", err)
 	}

@@ -1,16 +1,19 @@
 package cms
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdsa"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"fmt"
+	"io"
+
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 )
 
 // EnvelopedDataInput describes a CMS EnvelopedData (RFC 5652) delivering
@@ -59,7 +62,9 @@ func BuildEnvelopedData(in EnvelopedDataInput) ([]byte, error) {
 
 	// 1. Fresh CEK + AES-256-CBC encryption of the content.
 	cek := make([]byte, contentEncryptionKeyLen)
-	rand.Read(cek)
+	if _, err := io.ReadFull(entropy.New(context.Background()), cek); err != nil {
+		return nil, fmt.Errorf("cms: generate content encryption key: %w", err)
+	}
 	encContentInfo, err := encryptContent(cek, in.Content, in.ContentType)
 	if err != nil {
 		return nil, fmt.Errorf("cms: encrypt content: %w", err)
@@ -100,7 +105,9 @@ func encryptContent(cek, plaintext []byte, contentType asn1.ObjectIdentifier) (E
 		return EncryptedContentInfo{}, fmt.Errorf("new AES cipher: %w", err)
 	}
 	iv := make([]byte, aes.BlockSize)
-	rand.Read(iv)
+	if _, err := io.ReadFull(entropy.New(context.Background()), iv); err != nil {
+		return EncryptedContentInfo{}, fmt.Errorf("generate IV: %w", err)
+	}
 	padded := pkcs7Pad(plaintext, aes.BlockSize)
 	ciphertext := make([]byte, len(padded))
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext, padded)
@@ -146,7 +153,7 @@ func buildKTRI(in EnvelopedDataInput, cek []byte) ([]byte, error) {
 	}
 	// label=nil selects the default empty pSourceFunc (pSpecifiedEmpty),
 	// matching the omitted pSourceFunc in rsaOAEPKeyEncryptionAlgorithm below.
-	encKey, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, rsaPub, cek, nil)
+	encKey, err := rsa.EncryptOAEP(sha256.New(), entropy.New(context.Background()), rsaPub, cek, nil)
 	if err != nil {
 		return nil, fmt.Errorf("RSA-OAEP encrypt CEK: %w", err)
 	}
