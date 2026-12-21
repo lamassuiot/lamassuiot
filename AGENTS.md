@@ -401,7 +401,8 @@ CMD ["/app/service"]
   libraries must match the SoftHSM image. This does not make Ubuntu the
   general runtime image for the CA.
 - **AWS Connector**: Includes ca-certificates for TLS
-- **Authz**: Uses `ubuntu:26.04` as its runtime image.
+- **Authz**: Builds a static binary with `CGO_ENABLED=0` and uses
+  `gcr.io/distroless/static-debian13:nonroot` at runtime.
 - **Monolithic**: Single container for dev/testing
 
 ## Anti-Patterns
