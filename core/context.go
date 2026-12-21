@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 )
@@ -23,6 +24,7 @@ const (
 	LamassuContextKeyEventSubject string = "lamassu.io/ctx/cloudevent/subject"
 
 	LamassuContextKeyMatchedPrincipals string = "lamassu.io/ctx/matched-principals"
+	LamassuContextKeyTenantID          string = "lamassu.io/ctx/tenant-id"
 )
 
 type contextKey string
@@ -124,4 +126,39 @@ func RequireTenantContext(ctx context.Context) (TenantContext, error) {
 		return TenantContext{}, err
 	}
 	return tenantContext, nil
+}
+
+// ErrMissingTenantID is returned by RequireTenantID when no tenant_id is present in context.
+var ErrMissingTenantID = errors.New("missing tenant_id in context")
+
+// WithTenantID returns a derived context carrying a trimmed non-empty tenant_id.
+// If tenantID is empty/whitespace, ctx is returned unchanged.
+func WithTenantID(ctx context.Context, tenantID string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, LamassuContextKeyTenantID, tenantID)
+}
+
+// TenantIDFromContext retrieves the tenant_id from ctx, if present and non-empty.
+func TenantIDFromContext(ctx context.Context) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	tenantID, ok := ctx.Value(LamassuContextKeyTenantID).(string)
+	tenantID = strings.TrimSpace(tenantID)
+	return tenantID, ok && tenantID != ""
+}
+
+// RequireTenantID returns the tenant_id from ctx or ErrMissingTenantID if absent.
+func RequireTenantID(ctx context.Context) (string, error) {
+	tenantID, ok := TenantIDFromContext(ctx)
+	if !ok {
+		return "", ErrMissingTenantID
+	}
+	return tenantID, nil
 }
