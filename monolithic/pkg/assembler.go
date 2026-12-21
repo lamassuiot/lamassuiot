@@ -27,7 +27,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
-	"github.com/lamassuiot/lamassuiot/v4/shared/http/pkg/utils/gindump"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -322,9 +321,9 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 				if authzProxy != nil && authzProxy.protects(c.Request.URL.Path) {
 					statusCode, err := authzProxy.authorize(c.Request)
 					if err != nil {
-						log.WithError(err).WithFields(log.Fields{
+						log.WithField("error_type", fmt.Sprintf("%T", err)).WithFields(log.Fields{
 							"method": c.Request.Method,
-							"path":   c.Request.URL.RequestURI(),
+							"path":   sourcePath,
 							"status": statusCode,
 						}).Error("monolithic proxy authz check failed")
 						c.Status(statusCode)
@@ -333,7 +332,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 					if statusCode < http.StatusOK || statusCode >= http.StatusMultipleChoices {
 						log.WithFields(log.Fields{
 							"method": c.Request.Method,
-							"path":   c.Request.URL.RequestURI(),
+							"path":   sourcePath,
 							"status": statusCode,
 						}).Info("monolithic proxy authz denied request")
 						c.Status(statusCode)
@@ -438,7 +437,6 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 						break
 					}
 				}
-				gindump.Dump()
 				if foundPath {
 					realProxy(c)
 				} else {

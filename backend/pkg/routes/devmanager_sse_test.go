@@ -29,7 +29,7 @@ func (allowAllEngine) MatchAndAuthorize(context.Context, string, string, string,
 	return true, nil, nil
 }
 
-// TestDeviceSSEThroughGinEngineOutlivesWriteTimeout streams through NewGinEngine (otel, logger and gindump
+// TestDeviceSSEThroughGinEngineOutlivesWriteTimeout streams through NewGinEngine (otel and logger
 // wrappers around the response writer) behind a server whose WriteTimeout is far shorter than the stream. It
 // fails if any wrapper hides the underlying net/http writer from http.ResponseController, because the
 // handler's per-write deadline can then no longer replace the server's.

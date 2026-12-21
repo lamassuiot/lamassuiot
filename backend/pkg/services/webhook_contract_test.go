@@ -207,3 +207,22 @@ func TestValidateDMSWebhooks(t *testing.T) {
 		require.NoError(t, validateDMSWebhooks(settings))
 	})
 }
+
+func TestSensitiveWebhookLogs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"authorized":true}`))
+	}))
+	defer server.Close()
+	conf := models.WebhookCall{Name: "test", Url: server.URL + "/hidden-path?sig=hidden-signature"}
+	var logs strings.Builder
+	logger := logrus.New()
+	logger.SetLevel(logrus.TraceLevel)
+	logger.SetOutput(&logs)
+	_, err := invokeWebhook(context.Background(), logrus.NewEntry(logger), conf, &x509.CertificateRequest{}, "test", "enrollment")
+	require.NoError(t, err)
+	server.Close()
+	_, err = invokeWebhook(context.Background(), logrus.NewEntry(logger), conf, &x509.CertificateRequest{}, "test", "enrollment")
+	require.Error(t, err)
+	require.NotContains(t, logs.String(), "hidden-")
+	require.NotContains(t, err.Error(), "hidden-")
+}
