@@ -70,6 +70,11 @@ func project(v reflect.Value, depth int, budget *int) (any, bool) {
 	if _, ok := original.(slog.LogValuer); ok && slog.AnyValue(original).Resolve().Equal(slog.StringValue(Mask)) {
 		return Mask, true
 	}
+	// Formatters render errors through Error(), never their private fields;
+	// projecting wrapped errors would replace the cause with the mask.
+	if _, ok := original.(error); ok {
+		return original, false
+	}
 	switch v.Kind() {
 	case reflect.Interface, reflect.Pointer:
 		if v.IsNil() {

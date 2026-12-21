@@ -138,6 +138,21 @@ func TestSensitiveOpaqueFields(t *testing.T) {
 	}
 }
 
+func TestSensitiveRedactionKeepsErrorMessages(t *testing.T) {
+	cause := errors.New("visible-cause")
+	for _, err := range []error{fmt.Errorf("visible-context: %w", cause), errors.Join(cause, errors.New("visible-second"))} {
+		for _, formatter := range []logrus.Formatter{helpers.LogFormatter, &logrus.JSONFormatter{}} {
+			var out bytes.Buffer
+			logger := helpers.SetupLogger(config.Info, "test", "redaction")
+			logger.Logger.SetOutput(&out)
+			logger.Logger.SetFormatter(formatter)
+			logger.WithError(err).Error("failed")
+			require.Contains(t, out.String(), "visible-cause")
+			require.NotContains(t, out.String(), redaction.Mask)
+		}
+	}
+}
+
 type recordingProvider struct {
 	noop.LoggerProvider
 	recorder *recordingLogger
