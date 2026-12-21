@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -442,5 +443,85 @@ func TestErrorHandling(t *testing.T, input EventBusTestInput) {
 
 	if errorCount != 3 { // We have configured Watermill router with MW of 3 retries
 		t.Fatalf("expected 3 errors before success, got %d", errorCount)
+	}
+}
+
+// TestPanicHandling checks that a handler panic is handled like a returned error: the message is retried, then moved to
+// the lamassu-dlq topic and acked, and the messages published after it are still processed. If the panic is recovered
+// outside Retry and the dead letter queue middlewares, the message is Nacked and redelivered instead.
+func TestPanicHandling(t *testing.T, input EventBusTestInput) {
+	cleanup, pub, subFunc := input.SetupEventBus()
+	defer cleanup()
+
+	logger := helpers.SetupLogger(config.Debug, "Test Case", "sub")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	dlqSub := subFunc("panic-dlq-observer")
+	defer dlqSub.Close()
+
+	dlqMessages, err := dlqSub.Subscribe(ctx, "lamassu-dlq")
+	if err != nil {
+		t.Fatalf("could not subscribe to the dead letter queue: %s", err)
+	}
+
+	var poisonRuns atomic.Int32
+	nextProcessed := make(chan struct{}, 1)
+	subHandler, err := NewEventBusMessageHandler(models.ServiceName("panic-handling-handler"), []string{"panic.topic"}, pub, subFunc("panic-handling-service"), logger, &basicTestHandler{
+		handler: func(msg *message.Message) error {
+			if string(msg.Payload) == "poison" {
+				poisonRuns.Add(1)
+				panic("simulated handler panic")
+			}
+
+			select {
+			case nextProcessed <- struct{}{}:
+			default:
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("could not create subscription handler: %s", err)
+	}
+
+	err = subHandler.RunAsync()
+	if err != nil {
+		t.Fatalf("could not run subscription handler: %s", err)
+	}
+	defer subHandler.Stop()
+
+	time.Sleep(3 * time.Second)
+
+	for _, payload := range []string{"poison", "next"} {
+		err = pub.Publish("panic.topic", message.NewMessage(uuid.NewV7().String(), []byte(payload)))
+		if err != nil {
+			t.Fatalf("could not publish message %q: %s", payload, err)
+		}
+	}
+
+	// Retry waits 2 s, 6 s and 10 s between attempts, so the panicking message gives up after about 18 s.
+	select {
+	case <-nextProcessed:
+	case <-time.After(60 * time.Second):
+		t.Fatalf("the message published after the panicking one was not processed within 60 s (the panicking handler ran %d times)", poisonRuns.Load())
+	}
+
+	select {
+	case msg := <-dlqMessages:
+		msg.Ack()
+		if string(msg.Payload) != "poison" {
+			t.Fatalf("expected the panicking message in the dead letter queue, got %q", msg.Payload)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatalf("the panicking message did not reach the dead letter queue within 15 s")
+	}
+
+	// Leave time for a redelivery, which would mean the message was Nacked instead of acked.
+	time.Sleep(5 * time.Second)
+
+	if runs := poisonRuns.Load(); runs != 4 { // 1 attempt + 3 retries, as configured in NewMessageRouter
+		t.Fatalf("expected the panicking handler to run 4 times, got %d", runs)
 	}
 }
