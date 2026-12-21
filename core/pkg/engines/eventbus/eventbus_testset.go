@@ -501,21 +501,24 @@ func TestPanicHandling(t *testing.T, input EventBusTestInput) {
 		}
 	}
 
-	// Retry waits 2 s, 6 s and 10 s between attempts, so the panicking message gives up after about 18 s.
-	select {
-	case <-nextProcessed:
-	case <-time.After(60 * time.Second):
-		t.Fatalf("the message published after the panicking one was not processed within 60 s (the panicking handler ran %d times)", poisonRuns.Load())
-	}
-
-	select {
-	case msg := <-dlqMessages:
-		msg.Ack()
-		if string(msg.Payload) != "poison" {
-			t.Fatalf("expected the panicking message in the dead letter queue, got %q", msg.Payload)
+	// Retry waits 2 s, 6 s and 10 s between attempts, so the panicking message gives up after about 18 s. Both outcomes
+	// share one deadline and may arrive in any order: standard SQS queues do not keep the publish order.
+	deadline := time.After(60 * time.Second)
+	nextDone, dlqDone := false, false
+	for !nextDone || !dlqDone {
+		select {
+		case <-nextProcessed:
+			nextDone = true
+		case msg := <-dlqMessages:
+			msg.Ack()
+			if string(msg.Payload) != "poison" {
+				t.Fatalf("expected the panicking message in the dead letter queue, got %q", msg.Payload)
+			}
+			dlqDone = true
+			dlqMessages = nil
+		case <-deadline:
+			t.Fatalf("within 60 s: message after the panicking one processed=%t, panicking message dead-lettered=%t (the panicking handler ran %d times)", nextDone, dlqDone, poisonRuns.Load())
 		}
-	case <-time.After(15 * time.Second):
-		t.Fatalf("the panicking message did not reach the dead letter queue within 15 s")
 	}
 
 	// Leave time for a redelivery, which would mean the message was Nacked instead of acked.
