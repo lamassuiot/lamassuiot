@@ -145,8 +145,13 @@ func TestEnrollmentWebhookRejectsReservedApiKeyHeader(t *testing.T) {
 		AuthMode:          config.ApiKey,
 		AuthApiKeyOptions: config.AuthApiKeyOptions{Header: "X-Principal-ID", Key: "admin-mode"},
 	}}}
-	_, err = invokeWebhook(context.Background(), logrus.NewEntry(logrus.New()), conf, csr, "profile", "enrollment")
-	require.ErrorContains(t, err, "is reserved")
+	var logs strings.Builder
+	logger := logrus.New()
+	logger.SetOutput(&logs)
+	_, err = invokeWebhook(context.Background(), logrus.NewEntry(logger), conf, csr, "profile", "enrollment")
+	require.Error(t, err)
+	// The cause stays in the service log; the returned error reaches the EST client.
+	require.Contains(t, logs.String(), "is reserved")
 }
 
 func TestValidateDMSWebhooks(t *testing.T) {
@@ -221,4 +226,15 @@ func TestSensitiveWebhookLogs(t *testing.T) {
 	_, err := invokeWebhook(context.Background(), logrus.NewEntry(logger), conf, &x509.CertificateRequest{}, "test", "enrollment")
 	require.NoError(t, err)
 	require.NotContains(t, logs.String(), "hidden-")
+
+	// A transport failure returns a *url.Error whose text embeds the full
+	// webhook URL. The EST controller sends the returned error to the device,
+	// so neither it nor the service log may carry the URL; the log keeps the cause.
+	server.Close()
+	logs.Reset()
+	_, err = invokeWebhook(context.Background(), logrus.NewEntry(logger), conf, &x509.CertificateRequest{}, "test", "enrollment")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "hidden-")
+	require.NotContains(t, logs.String(), "hidden-")
+	require.Contains(t, logs.String(), "connection refused")
 }

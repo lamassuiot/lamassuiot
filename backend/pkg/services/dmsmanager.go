@@ -612,7 +612,8 @@ func invokeWebhook(ctx context.Context, lFunc *logrus.Entry, webhookConf models.
 			return lFunc, fmt.Errorf("external webhook authorization timed out or was canceled: %w", ctxErr)
 		}
 		lFunc.WithField("auth-status", "failed").Errorf("aborting %s. got error while calling external webhook: %s", operation, err)
-		return lFunc, fmt.Errorf("error while calling external webhook: %s", err)
+		// The EST controller returns this text to an unauthenticated device.
+		return lFunc, errors.New("error while calling external webhook")
 	}
 	lFunc.Debugf("webhook response: %v", resp)
 	if resp == nil {
