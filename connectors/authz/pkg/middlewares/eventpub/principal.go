@@ -3,7 +3,6 @@ package eventpub
 import (
 	"context"
 
-	beventpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	authzmodels "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
 	core "github.com/lamassuiot/lamassuiot/v4/core"

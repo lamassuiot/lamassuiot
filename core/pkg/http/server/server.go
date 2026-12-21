@@ -173,7 +173,13 @@ func RunHTTPRouterWithShutdown(logger *logrus.Entry, router nethttp.Handler, cfg
 	}
 
 	addr := fmt.Sprintf("%s:%d", cfg.ListenAddress, cfg.Port)
+	readTimeout, writeTimeout, err := cfg.ServerTimeouts()
+	if err != nil {
+		return -1, nil, err
+	}
 	httpServer := NewHTTPServer(logger, addr, mux, cfg.Protocol, cfg.Authentication, options)
+	httpServer.ReadTimeout = readTimeout
+	httpServer.WriteTimeout = writeTimeout
 	if cfg.Protocol == cconfig.HTTPS {
 		certificate, err := tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
 		if err != nil {

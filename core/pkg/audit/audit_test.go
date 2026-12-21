@@ -32,7 +32,7 @@ func TestAuditPublisherPublishesSuccessAndErrorRecords(t *testing.T) {
 	audit.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateCAKey, "input", requireError{}, nil)
 	body = publisher.payload.(AuditBody)
 	require.True(t, body.HasError)
-	require.Equal(t, "ca.create.error", publisher.ctx.Value(core.LamassuContextKeyEventType))
+	require.Equal(t, "audit.ca.create.error", publisher.ctx.Value(core.LamassuContextKeyEventType))
 }
 
 type requireError struct{}

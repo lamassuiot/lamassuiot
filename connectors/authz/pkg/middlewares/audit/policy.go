@@ -3,8 +3,6 @@ package audit
 import (
 	"context"
 
-	baudit "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
-	beventpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	authzmodels "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
 	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
@@ -32,7 +30,7 @@ func NewPolicyAuditPublisher(audit coreaudit.AuditPublisher) func(service.Policy
 
 func (p *policyAuditPublisher) CreatePolicy(ctx context.Context, policy *authzmodels.Policy) (err error) {
 	defer func() {
-		ctx := baudit.WithSubject(ctx, baudit.SubjectOf(authzmodels.PolicySubject, policy.ID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(authzmodels.PolicySubject, policy.ID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventCreatePolicyKey, policy, err, policy)
 	}()
 	return p.next.CreatePolicy(ctx, policy)
@@ -40,7 +38,7 @@ func (p *policyAuditPublisher) CreatePolicy(ctx context.Context, policy *authzmo
 
 func (p *policyAuditPublisher) UpdatePolicy(ctx context.Context, policy *authzmodels.Policy) (err error) {
 	defer func() {
-		ctx := baudit.WithSubject(ctx, baudit.SubjectOf(authzmodels.PolicySubject, policy.ID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(authzmodels.PolicySubject, policy.ID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventUpdatePolicyKey, policy, err, policy)
 	}()
 	return p.next.UpdatePolicy(ctx, policy)
@@ -48,7 +46,7 @@ func (p *policyAuditPublisher) UpdatePolicy(ctx context.Context, policy *authzmo
 
 func (p *policyAuditPublisher) DeletePolicy(ctx context.Context, policyID string) (err error) {
 	defer func() {
-		ctx := baudit.WithSubject(ctx, baudit.SubjectOf(authzmodels.PolicySubject, policyID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(authzmodels.PolicySubject, policyID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventDeletePolicyKey, map[string]string{"id": policyID}, err, nil)
 	}()
 	return p.next.DeletePolicy(ctx, policyID)

@@ -1,13 +1,36 @@
 package server
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/gin-gonic/gin"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGinContextFallsBackToRequestContext(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	type contextKey struct{}
+	router := NewGinEngine(logrus.NewEntry(logrus.New()), Options{})
+	router.GET("/", func(c *gin.Context) {
+		require.Equal(t, "value", c.Value(contextKey{}))
+	})
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req = req.WithContext(context.WithValue(req.Context(), contextKey{}, "value"))
+	router.ServeHTTP(httptest.NewRecorder(), req)
+}
+
+func TestRunHTTPRouterRejectsInvalidTimeout(t *testing.T) {
+	cfg := cconfig.HttpServer{ReadTimeout: time.Nanosecond}
+	_, _, err := RunHTTPRouterWithShutdown(logrus.NewEntry(logrus.New()), http.NewServeMux(), cfg, models.APIServiceInfo{}, nil, Options{})
+	require.ErrorContains(t, err, "server.read_timeout")
+}
 
 func TestMTLSStartupLog(t *testing.T) {
 	tests := []struct {

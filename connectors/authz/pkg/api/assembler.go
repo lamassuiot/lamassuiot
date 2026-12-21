@@ -7,9 +7,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
-	beventpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
 	authzconfig "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/engine"
 	authzmw_audit "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/middlewares/audit"
