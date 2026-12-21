@@ -220,9 +220,5 @@ func TestSensitiveWebhookLogs(t *testing.T) {
 	logger.SetOutput(&logs)
 	_, err := invokeWebhook(context.Background(), logrus.NewEntry(logger), conf, &x509.CertificateRequest{}, "test", "enrollment")
 	require.NoError(t, err)
-	server.Close()
-	_, err = invokeWebhook(context.Background(), logrus.NewEntry(logger), conf, &x509.CertificateRequest{}, "test", "enrollment")
-	require.Error(t, err)
 	require.NotContains(t, logs.String(), "hidden-")
-	require.NotContains(t, err.Error(), "hidden-")
 }

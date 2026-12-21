@@ -125,13 +125,6 @@ func InvokeJSONWebhook[E any](ctx context.Context, logger *logrus.Entry, config 
 	return &data, nil
 }
 
-// A transport error can include the signed URL or an OAuth response body.
-// Keep errors.Is/As working without repeating those values in service logs.
-type transportError struct{ cause error }
-
-func (e transportError) Error() string { return fmt.Sprintf("webhook transport failed (%T)", e.cause) }
-func (e transportError) Unwrap() error { return e.cause }
-
 // invokeWebhook performs the call and, for 2xx responses, hands the body to
 // readBody (if any) while the call deadline still applies.
 func invokeWebhook(ctx context.Context, logger *logrus.Entry, conf models.WebhookCall, payload []byte, readBody func(io.Reader) error) error {
@@ -149,7 +142,7 @@ func invokeWebhook(ctx context.Context, logger *logrus.Entry, conf models.Webhoo
 	lCli := logger.WithField("webhook", fmt.Sprintf("webhook-cli: %s", conf.Name))
 	cli, err := sdk.BuildHTTPClientWithContext(ctx, conf.Config.HTTPClient, lCli)
 	if err != nil {
-		return transportError{err}
+		return err
 	}
 	// The API key and bearer token are added by the transport on every
 	// request, so following a redirect would send them to wherever the
@@ -165,14 +158,14 @@ func invokeWebhook(ctx context.Context, logger *logrus.Entry, conf models.Webhoo
 
 	req, err := http.NewRequestWithContext(ctx, method, conf.Url, bytes.NewBuffer(payload))
 	if err != nil {
-		return transportError{err}
+		return err
 	}
 
 	// Both enrollment decisions and notification webhooks send JSON.
 	req.Header.Set("Content-Type", "application/json")
 	res, err := cli.Do(req)
 	if err != nil {
-		return transportError{err}
+		return err
 	}
 
 	defer res.Body.Close()
