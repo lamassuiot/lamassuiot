@@ -141,11 +141,11 @@ EOF
 VA_CONFIG_FILE=/tmp/va-config-poc-services.yml \
 DOCKER_NETWORK=lamassu-poc \
 VA_ENV_FILE=/tmp/va-poc.env \
-IMAGE=lamassu-va-scratch-poc:local \
+IMAGE="lamassu-va-scratch-poc:${COMMIT}" \
 ./ci/va-scratch-runtime-smoke.sh
 ```
 
-Repeat with `IMAGE=lamassu-va-distroless-poc:local`. The configuration must
+Repeat with `IMAGE="lamassu-va-distroless-poc:${COMMIT}"`. The configuration must
 refer to the dependency containers on that network (for example
 `lamassu-postgres` and `lamassu-rabbitmq`); the smoke script does not infer or
 rewrite service hostnames. `VA_ENV_FILE` is optional for configurations that
