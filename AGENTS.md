@@ -334,7 +334,7 @@ Repositories in `engines/storage/postgres/` implement interfaces from `core/pkg/
 
 5. **Wire in Assembler** (`backend/pkg/assemblers/{service}.go`)
    ```go
-   httpEngine := routes.NewGinEngine(logger)
+   httpEngine := httpserver.NewGinEngine(logger, httpserver.Options{}) // core/pkg/http/server
    httpGrp := httpEngine.Group("/")
    routes.NewCAHTTPLayer(httpGrp, svc)
    ```

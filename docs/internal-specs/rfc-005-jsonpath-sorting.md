@@ -144,7 +144,7 @@ qp := &resources.QueryParameters{
 
 #### 1. Query Parameter Parsing
 
-Modify `backend/pkg/controllers/utils.go` in the `FilterQuery` function:
+Modify `core/pkg/query/query.go` in the `FilterQuery` function:
 
 ```go
 case "sort_by":
@@ -338,7 +338,7 @@ The implementation includes multiple layers of protection against SQL injection:
 **Layer 1: Controller Validation**
 
 ```go
-// In backend/pkg/controllers/utils.go
+// In core/pkg/query/query.go
 func isValidJsonPath(jsonPath string) bool {
     // Must start with $. or $[
     if !strings.HasPrefix(jsonPath, "$.") && !strings.HasPrefix(jsonPath, "$[") {
@@ -626,7 +626,7 @@ All SQL injection attempts are rejected:
 
 ### Phase 1: Backend Implementation (Week 1-2)
 1. Update `core/pkg/resources/query.go` (add `JsonPathExpr` field)
-2. Implement parsing in `backend/pkg/controllers/utils.go`
+2. Implement parsing in `core/pkg/query/query.go`
 3. Implement PostgreSQL query generation in `engines/storage/postgres/utils.go`
 4. Add unit tests for parsing and conversion
 
@@ -868,7 +868,7 @@ LIMIT 10;
 
 ### Code Changes
 - [x] Update `core/pkg/resources/query.go` - add `JsonPathExpr` field
-- [x] Update `backend/pkg/controllers/utils.go` - parse JSONPath syntax
+- [x] Update `core/pkg/query/query.go` - parse JSONPath syntax
 - [x] Update `engines/storage/postgres/utils.go` - generate JSONPath ORDER BY
 - [x] Add `convertJsonPathToPostgresPath()` helper function
 - [x] Add `buildJsonPathOrderClause()` helper function with type-aware CASE expression
@@ -934,8 +934,8 @@ This section provides a detailed, step-by-step implementation plan designed for 
 
 ### Step 2: Query Parameter Parsing
 **Goal:** Update the controller logic to parse the `[jsonpath]` syntax from query parameters.
-*   **Action:** Edit `backend/pkg/controllers/utils.go`.
-*   **Target Function:** `FilterQuery` (or the function responsible for parsing separate `sort_by` params).
+*   **Action:** Edit `core/pkg/query/query.go`.
+*   **Target Function:** `FilterQuery`, which delegates `sort_by` parsing to `applySortParameter`.
 *   **Changes:**
     *   Implement the logic to detect `[jsonpath]` in the `sort_by` parameter value.
     *   Split the string to extract the field name and the JSONPath expression.
@@ -1009,7 +1009,7 @@ This RFC proposed a natural extension to Lamassu's existing JSONPath filtering c
 
 **Files Modified:**
 - [core/pkg/resources/query.go](core/pkg/resources/query.go) - Added `JsonPathExpr` field
-- [backend/pkg/controllers/utils.go](backend/pkg/controllers/utils.go) - Parse `[jsonpath]` syntax
+- [core/pkg/query/query.go](core/pkg/query/query.go) - Parse `[jsonpath]` syntax
 - [backend/pkg/controllers/utils_test.go](backend/pkg/controllers/utils_test.go) - Unit test
 - [engines/storage/postgres/utils.go](engines/storage/postgres/utils.go) - PostgreSQL query generation
 - [engines/storage/postgres/test/device_sort_jsonpath_test.go](engines/storage/postgres/test/device_sort_jsonpath_test.go) - Integration tests (4 test cases)
