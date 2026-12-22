@@ -149,7 +149,11 @@ func (m *PrincipalManager) GetTenantPrincipals(ctx context.Context, tenantID str
 // NewIdentityResolver creates an IdentityResolver wired to this manager's store and
 // match service.
 func (m *PrincipalManager) NewIdentityResolver(policies *PolicyManager) *IdentityResolver {
-	return NewIdentityResolver(m.matchService, m.store, policies)
+	resolver := NewIdentityResolver(m.matchService, m.store, policies)
+	if m.tenantCatalog != nil {
+		resolver.SetTenantPrincipalChecker(NewTenantAccessChecker(m.tenantCatalog, m.store))
+	}
+	return resolver
 }
 
 // --- Auth matching ---

@@ -17,6 +17,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/testutil"
+	"github.com/lamassuiot/lamassuiot/v4/core"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/stretchr/testify/assert"
@@ -492,4 +493,26 @@ func TestPrincipalManager_DisassociatePrincipal(t *testing.T) {
 	assert.Empty(t, associations)
 
 	assert.ErrorIs(t, pm.DisassociatePrincipal(ctx, "tenant-active", "user-1"), store.ErrAssociationNotFound)
+}
+
+func TestPrincipalManager_NewIdentityResolverChecksTenantAccess(t *testing.T) {
+	ctx := context.Background()
+	pm := newAssociationTestManager(t)
+	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-1", "admin"))
+	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-suspended", "user-1", "admin"))
+
+	resolver := pm.NewIdentityResolver(nil)
+	assert.NoError(t, resolver.CheckPrincipalInTenant(core.WithTenantID(ctx, "tenant-active"), "user-1"))
+	assert.ErrorIs(t, resolver.CheckPrincipalInTenant(core.WithTenantID(ctx, "tenant-suspended"), "user-1"), ErrTenantAccessDenied)
+	assert.ErrorIs(t, resolver.CheckPrincipalInTenant(core.WithTenantID(ctx, "tenant-missing"), "user-1"), ErrTenantAccessDenied)
+}
+
+func TestPrincipalManager_NewIdentityResolverWithoutCatalog(t *testing.T) {
+	db := setupDBWithAuthzMigrations(t, "../../examples/iot/migrations.sql")
+	pm, err := NewPrincipalManager(db, "", true)
+	require.NoError(t, err)
+
+	resolver := pm.NewIdentityResolver(nil)
+	assert.ErrorIs(t, resolver.CheckPrincipalInTenant(core.WithTenantID(context.Background(), "tenant-active"), "user-1"), ErrTenantCheckUnavailable)
+	assert.NoError(t, resolver.CheckPrincipalInTenant(context.Background(), "user-1"))
 }
