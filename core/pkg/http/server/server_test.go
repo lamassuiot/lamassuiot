@@ -83,6 +83,18 @@ func TestRunHTTPRouterRejectsInvalidClientCA(t *testing.T) {
 
 func ptrString(s string) *string { return &s }
 
+func TestServerTLSConfigRequestModeDoesNotRequireClientCA(t *testing.T) {
+	auth := cconfig.HttpServerAuthentication{}
+	auth.MutualTLS.Enabled = true
+	auth.MutualTLS.ValidationMode = cconfig.Request
+
+	tlsConfig, err := ServerTLSConfig(logrus.NewEntry(logrus.New()), auth)
+
+	require.NoError(t, err)
+	require.Equal(t, tls.RequestClientCert, tlsConfig.ClientAuth)
+	require.Nil(t, tlsConfig.ClientCAs)
+}
+
 func TestGinContextFallsBackToRequestContext(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	type contextKey struct{}

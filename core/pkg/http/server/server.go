@@ -61,23 +61,17 @@ func ServerTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuth
 		return nil, nil
 	}
 
-	clientCAs := x509.NewCertPool()
-	caCert, err := helpers.ReadCertificateFromFile(authentication.MutualTLS.CACertificateFile)
-	if err != nil {
-		return nil, fmt.Errorf("load mTLS client CA certificate: %w", err)
-	}
-	clientCAs.AddCert(caCert)
-	logger.Debugf("mTLS requests will be accepted when client presents a certificate issued by CA with subject '%s'", caCert.Subject.String())
-
 	clientAuth := tls.RequireAndVerifyClientCert
 	switch authentication.MutualTLS.ValidationMode {
 	case cconfig.Any:
 		clientAuth = tls.RequireAnyClientCert
 	case cconfig.Request:
-		clientAuth = tls.RequestClientCert
 		// Request mode leaves certificate validation to the application. Do not
-		// advertise a CA list that would suppress other client certificates.
-		clientCAs = nil
+		// load or advertise a CA list that would suppress other client certificates.
+		return &tls.Config{
+			ClientAuth: tls.RequestClientCert,
+			MaxVersion: tls.VersionTLS12,
+		}, nil
 	case cconfig.Strict, "":
 		if authentication.MutualTLS.ValidationMode == "" {
 			logger.Warnf("mutual TLS validation mode is empty. Defaulting to 'strict' validation")
@@ -85,6 +79,14 @@ func ServerTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuth
 	default:
 		logger.Warnf("mutual TLS validation mode not recognized. Defaulting to 'strict' validation")
 	}
+
+	clientCAs := x509.NewCertPool()
+	caCert, err := helpers.ReadCertificateFromFile(authentication.MutualTLS.CACertificateFile)
+	if err != nil {
+		return nil, fmt.Errorf("load mTLS client CA certificate: %w", err)
+	}
+	clientCAs.AddCert(caCert)
+	logger.Debugf("mTLS requests will be accepted when client presents a certificate issued by CA with subject '%s'", caCert.Subject.String())
 
 	return &tls.Config{
 		ClientAuth: clientAuth,
