@@ -1,4 +1,4 @@
-package controllers
+package query
 
 import (
 	"fmt"
@@ -20,73 +20,67 @@ func FilterQuery(r *http.Request, filterFieldMap map[string]resources.FilterFiel
 
 	if len(r.URL.RawQuery) > 0 {
 		values := r.URL.Query()
-		for k, v := range values {
-			switch k {
-			case "sort_by":
-				value := v[len(v)-1] //only get last
-				sortQueryParam := value
-				sortField := strings.Trim(sortQueryParam, " ")
-
-				if before, after, ok := strings.Cut(sortField, "[jsonpath]"); ok {
-					fieldName := before
-					jsonPathExpr := after
-
-					if fieldType, exists := filterFieldMap[fieldName]; exists && fieldType == resources.JsonFilterFieldType {
-						// Validate JSONPath expression to prevent SQL injection
-						// If invalid, silently ignore the sort parameter (security measure)
-						if isValidJsonPath(jsonPathExpr) {
-							// Additional check for sorting: Only allow simple dot-separated paths
-							// Complex expressions with filters, comparisons, etc. are not supported for sorting
-							if isSimpleJsonPath(jsonPathExpr) {
-								queryParams.Sort.SortField = fieldName
-								queryParams.Sort.JsonPathExpr = jsonPathExpr
-							}
-						}
-					}
-				} else {
-					_, exists := filterFieldMap[sortField]
-					if exists {
-						queryParams.Sort.SortField = sortField
-					}
-				}
-
-			case "sort_mode":
-				value := v[len(v)-1] //only get last
-				sortQueryParam := value
-				sortMode := resources.SortModeAsc
-
-				if sortQueryParam == "desc" {
-					sortMode = resources.SortModeDesc
-				}
-
-				queryParams.Sort.SortMode = sortMode
-
-			case "page_size":
-				value := v[len(v)-1] //only get last
-				pageS, err := strconv.Atoi(value)
-				if err == nil {
-					queryParams.PageSize = min(pageS, resources.MaxPageSize)
-				}
-
-			case "bookmark":
-				value := v[len(v)-1] //only get last
-				queryParams.NextBookmark = value
-
-			case "filter":
-				for _, value := range v {
-					filter, err := parseFilterValue(value, filterFieldMap)
-					if err != nil {
-						return nil, err
-					}
-					if filter != nil {
-						queryParams.Filters = append(queryParams.Filters, *filter)
-					}
-				}
+		for key, values := range values {
+			if err := applyQueryParameter(&queryParams, key, values, filterFieldMap); err != nil {
+				return nil, err
 			}
 		}
 	}
 
 	return &queryParams, nil
+}
+
+func applyQueryParameter(queryParams *resources.QueryParameters, key string, values []string, filterFieldMap map[string]resources.FilterFieldType) error {
+	value := values[len(values)-1]
+	switch key {
+	case "sort_by":
+		applySortParameter(&queryParams.Sort, value, filterFieldMap)
+	case "sort_mode":
+		queryParams.Sort.SortMode = resources.SortModeAsc
+		if value == "desc" {
+			queryParams.Sort.SortMode = resources.SortModeDesc
+		}
+	case "page_size":
+		if pageSize, err := strconv.Atoi(value); err == nil {
+			queryParams.PageSize = min(pageSize, resources.MaxPageSize)
+		}
+	case "bookmark":
+		queryParams.NextBookmark = value
+	case "filter":
+		return appendFilterParameters(queryParams, values, filterFieldMap)
+	}
+	return nil
+}
+
+func applySortParameter(sort *resources.SortOptions, value string, filterFieldMap map[string]resources.FilterFieldType) {
+	sortField := strings.Trim(value, " ")
+	fieldName, jsonPathExpr, hasJSONPath := strings.Cut(sortField, "[jsonpath]")
+	if !hasJSONPath {
+		if _, exists := filterFieldMap[sortField]; exists {
+			sort.SortField = sortField
+		}
+		return
+	}
+	fieldType, exists := filterFieldMap[fieldName]
+	if !exists || fieldType != resources.JsonFilterFieldType ||
+		!isValidJsonPath(jsonPathExpr) || !isSimpleJsonPath(jsonPathExpr) {
+		return
+	}
+	sort.SortField = fieldName
+	sort.JsonPathExpr = jsonPathExpr
+}
+
+func appendFilterParameters(queryParams *resources.QueryParameters, values []string, filterFieldMap map[string]resources.FilterFieldType) error {
+	for _, value := range values {
+		filter, err := parseFilterValue(value, filterFieldMap)
+		if err != nil {
+			return err
+		}
+		if filter != nil {
+			queryParams.Filters = append(queryParams.Filters, *filter)
+		}
+	}
+	return nil
 }
 
 // isValidJsonPath validates a JSONPath expression to prevent SQL injection
@@ -305,17 +299,13 @@ func parseFilterValue(value string, filterFieldMap map[string]resources.FilterFi
 	}, nil
 }
 
-// FilterQueryWithPrefix parses filter query parameters with a specific key prefix.
-// For example, with prefix "ca_filter", it looks for query parameters named "ca_filter"
-// instead of the default "filter" parameter name.
 func FilterQueryWithPrefix(r *http.Request, filterFieldMap map[string]resources.FilterFieldType, prefix string) (*resources.QueryParameters, error) {
 	if len(r.URL.RawQuery) == 0 {
 		return nil, nil
 	}
 
-	values := r.URL.Query()
-	filterValues, exists := values[prefix]
-	if !exists || len(filterValues) == 0 {
+	filterValues := r.URL.Query()[prefix]
+	if len(filterValues) == 0 {
 		return nil, nil
 	}
 
@@ -324,7 +314,6 @@ func FilterQueryWithPrefix(r *http.Request, filterFieldMap map[string]resources.
 		Filters:      []resources.FilterOption{},
 		PageSize:     resources.DefaultPageSize,
 	}
-
 	for _, value := range filterValues {
 		filter, err := parseFilterValue(value, filterFieldMap)
 		if err != nil {
@@ -334,47 +323,36 @@ func FilterQueryWithPrefix(r *http.Request, filterFieldMap map[string]resources.
 			queryParams.Filters = append(queryParams.Filters, *filter)
 		}
 	}
-
 	if len(queryParams.Filters) == 0 {
 		return nil, nil
 	}
-
 	return &queryParams, nil
 }
 
-// ConvertDeviceGroupCriteria converts API request criteria (with operand names) to model criteria (with FilterOperation enums).
-// This strictly validates all criteria fields and operands, returning errors for invalid values.
 func ConvertDeviceGroupCriteria(requestCriteria []resources.DeviceGroupFilterOptionRequest, filterFieldMap map[string]resources.FilterFieldType) ([]models.DeviceGroupFilterOption, error) {
 	if len(requestCriteria) == 0 {
 		return []models.DeviceGroupFilterOption{}, nil
 	}
 
 	modelCriteria := make([]models.DeviceGroupFilterOption, 0, len(requestCriteria))
-
 	for i, criteria := range requestCriteria {
-		// Strictly validate that the field is allowed
 		fieldType, exists := filterFieldMap[criteria.Field]
 		if !exists {
 			return nil, &InvalidFilterFieldError{Field: criteria.Field, Index: i}
 		}
-
-		// Parse the operand name to FilterOperation
 		filterOp := resources.ParseOperandName(criteria.Operand, fieldType)
 		if filterOp == resources.UnspecifiedFilter {
 			return nil, &InvalidOperandError{Field: criteria.Field, Operand: criteria.Operand, FieldType: fieldType, Index: i}
 		}
-
 		modelCriteria = append(modelCriteria, models.DeviceGroupFilterOption{
 			Field:           criteria.Field,
 			FilterOperation: int(filterOp),
 			Value:           criteria.Value,
 		})
 	}
-
 	return modelCriteria, nil
 }
 
-// InvalidFilterFieldError indicates that a filter field is not allowed for device filtering.
 type InvalidFilterFieldError struct {
 	Field string
 	Index int
@@ -384,7 +362,6 @@ func (e *InvalidFilterFieldError) Error() string {
 	return "invalid filter field '" + e.Field + "' at criteria index " + strconv.Itoa(e.Index)
 }
 
-// InvalidOperandError indicates that an operand is not valid for the given field type.
 type InvalidOperandError struct {
 	Field     string
 	Operand   string
@@ -396,19 +373,13 @@ func (e *InvalidOperandError) Error() string {
 	return "invalid operand '" + e.Operand + "' for field '" + e.Field + "' at criteria index " + strconv.Itoa(e.Index)
 }
 
-// ConvertDeviceGroupToResponse converts a device group model (with FilterOperation integers) to an API response format (with operand names).
-// The group model is expected to have all criteria (inherited + own) in the Criteria field.
-// This function separates them into inherited_criteria and criteria fields for the API response.
 func ConvertDeviceGroupToResponse(group *models.DeviceGroup, ownCriteriaCount int) map[string]any {
 	if group == nil {
 		return nil
 	}
 
-	// Separate inherited criteria from own criteria
 	totalCriteria := len(group.Criteria)
 	inheritedCount := max(totalCriteria-ownCriteriaCount, 0)
-
-	// Convert inherited criteria
 	inheritedCriteria := make([]resources.DeviceGroupFilterOptionRequest, 0, inheritedCount)
 	for i := range inheritedCount {
 		criterion := group.Criteria[i]
@@ -416,15 +387,11 @@ func ConvertDeviceGroupToResponse(group *models.DeviceGroup, ownCriteriaCount in
 		if !exists {
 			continue
 		}
-		operand := resources.FormatOperandName(resources.FilterOperation(criterion.FilterOperation), fieldType)
 		inheritedCriteria = append(inheritedCriteria, resources.DeviceGroupFilterOptionRequest{
-			Field:   criterion.Field,
-			Operand: operand,
-			Value:   criterion.Value,
+			Field: criterion.Field, Operand: resources.FormatOperandName(resources.FilterOperation(criterion.FilterOperation), fieldType), Value: criterion.Value,
 		})
 	}
 
-	// Convert own criteria
 	ownCriteria := make([]resources.DeviceGroupFilterOptionRequest, 0, ownCriteriaCount)
 	for i := inheritedCount; i < totalCriteria; i++ {
 		criterion := group.Criteria[i]
@@ -432,29 +399,18 @@ func ConvertDeviceGroupToResponse(group *models.DeviceGroup, ownCriteriaCount in
 		if !exists {
 			continue
 		}
-		operand := resources.FormatOperandName(resources.FilterOperation(criterion.FilterOperation), fieldType)
 		ownCriteria = append(ownCriteria, resources.DeviceGroupFilterOptionRequest{
-			Field:   criterion.Field,
-			Operand: operand,
-			Value:   criterion.Value,
+			Field: criterion.Field, Operand: resources.FormatOperandName(resources.FilterOperation(criterion.FilterOperation), fieldType), Value: criterion.Value,
 		})
 	}
 
-	// Build response map with separated criteria
 	response := map[string]any{
-		"id":                 group.ID,
-		"name":               group.Name,
-		"description":        group.Description,
-		"criteria":           ownCriteria,
-		"inherited_criteria": inheritedCriteria,
-		"created_at":         group.CreatedAt,
-		"updated_at":         group.UpdatedAt,
+		"id": group.ID, "name": group.Name, "description": group.Description,
+		"criteria": ownCriteria, "inherited_criteria": inheritedCriteria,
+		"created_at": group.CreatedAt, "updated_at": group.UpdatedAt,
 	}
-
-	// Include parent_id if set
 	if group.ParentID != nil {
 		response["parent_id"] = *group.ParentID
 	}
-
 	return response
 }

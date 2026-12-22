@@ -349,3 +349,12 @@ func TestEphemeralSubscriberRemovesOrphanQueues(t *testing.T) {
 	time.Sleep(3 * time.Second)
 	assert.Equal(t, []string{"device-manager-device-_", ownQueue}, subscribedQueues())
 }
+
+func TestPanicHandling(t *testing.T) {
+	eventbus.TestPanicHandling(t, eventbus.EventBusTestInput{
+		SetupEventBus: func() (func() error, message.Publisher, func(serviceID string) message.Subscriber) {
+			cleanup, publisher, subFunc := prepareEventBusForTest(t)
+			return cleanup, publisher, subFunc
+		},
+	})
+}

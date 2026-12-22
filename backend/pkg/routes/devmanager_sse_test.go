@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/controllers"
 	authzcore "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/core"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services/mock"
@@ -29,7 +30,7 @@ func (allowAllEngine) MatchAndAuthorize(context.Context, string, string, string,
 	return true, nil, nil
 }
 
-// TestDeviceSSEThroughGinEngineOutlivesWriteTimeout streams through NewGinEngine (otel, logger and gindump
+// TestDeviceSSEThroughGinEngineOutlivesWriteTimeout streams through NewGinEngine (otel and logger
 // wrappers around the response writer) behind a server whose WriteTimeout is far shorter than the stream. It
 // fails if any wrapper hides the underlying net/http writer from http.ResponseController, because the
 // handler's per-write deadline can then no longer replace the server's.
@@ -41,7 +42,7 @@ func TestDeviceSSEThroughGinEngineOutlivesWriteTimeout(t *testing.T) {
 	svc.On("GetDeviceByID", tmock.Anything, tmock.MatchedBy(func(in services.GetDeviceByIDInput) bool { return in.ID == "dev-1" })).
 		Return(&models.Device{ID: "dev-1"}, nil)
 
-	engine := NewGinEngine(logger)
+	engine := httpserver.NewGinEngine(logger, httpserver.Options{})
 	engine.Use(func(c *gin.Context) {
 		c.Set("lamassu.io/ctx/auth-type", "jwt")
 		c.Set("lamassu.io/ctx/auth-credential-string", "test-credential")

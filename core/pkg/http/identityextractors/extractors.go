@@ -19,12 +19,23 @@ type HttpAuthReqExtractor interface {
 }
 
 func RequestMetadataToContextMiddleware(logger *logrus.Entry) gin.HandlerFunc {
+	// Precedence, first match wins:
+	//  1. Client certificate forwarded by a TLS-terminating gateway (header):
+	//     the end client's certificate, as the authz connector also prefers
+	//     XFCC over a bearer token.
+	//  2. Bearer JWT: a user request relayed by a gateway.
+	//  3. Certificate of the TLS connection: behind a gateway this is the
+	//     gateway's own mTLS certificate, so it must not shadow 1 or 2.
 	authExtractors := []HttpAuthReqExtractor{
 		ClientCertificateExtractor{
 			logger: logger,
 		},
 
 		JWTExtractor{
+			logger: logger,
+		},
+
+		PeerCertificateExtractor{
 			logger: logger,
 		},
 	}

@@ -5,15 +5,18 @@ import (
 	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	auditpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/storage/builder"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -29,7 +32,7 @@ func AssembleDMSManagerServiceWithHTTPServer(conf config.DMSconfig, caService se
 
 	lHttp := chelpers.SetupLogger(conf.Server.LogLevel, "DMS Manager", "HTTP Server")
 
-	httpEngine := routes.NewGinEngine(lHttp)
+	httpEngine := httpserver.NewGinEngine(lHttp, httpserver.Options{})
 	httpGrp := httpEngine.Group("/")
 	routes.NewDMSManagerHTTPLayer(lHttp, httpGrp, *service, conf.AuthzClient)
 
@@ -38,7 +41,7 @@ func AssembleDMSManagerServiceWithHTTPServer(conf config.DMSconfig, caService se
 		openApiContent = specs.DMSManager
 	}
 
-	port, err := routes.RunHttpRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent)
+	port, err := httpserver.RunHTTPRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent, httpserver.Options{})
 	if err != nil {
 		return nil, -1, fmt.Errorf("could not run DMS Manager http server: %s", err)
 	}
@@ -86,17 +89,17 @@ func AssembleDMSManagerService(conf config.DMSconfig, caService services.CAServi
 
 	if conf.PublisherEventBus.Enabled {
 		log.Infof("Event Bus is enabled")
-		pub, err := eventbus.NewEventBusPublisher(conf.PublisherEventBus, "dms-manager", lMessaging)
+		pub, err := coreeventbus.NewEventBusPublisher(conf.PublisherEventBus, "dms-manager", lMessaging)
 		if err != nil {
 			return nil, fmt.Errorf("could not create Event Bus publisher: %s", err)
 		}
 
-		svc = eventpub.NewDMSEventPublisher(&eventpub.CloudEventPublisher{
+		svc = eventpub.NewDMSEventPublisher(&coreeventpub.CloudEventPublisher{
 			Publisher: pub,
 			ServiceID: "dms-manager",
 			Logger:    lMessaging,
 		})(svc)
-		svc = auditpub.NewDmsAuditEventPublisher(*auditpub.NewAuditPublisher(&eventpub.CloudEventPublisher{
+		svc = auditpub.NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(&coreeventpub.CloudEventPublisher{
 			Publisher: pub,
 			ServiceID: "dms-manager",
 			Logger:    lMessaging,

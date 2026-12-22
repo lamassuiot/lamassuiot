@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 )
@@ -18,7 +19,7 @@ type fallbackTestKey struct{}
 // filter), otherwise they silently disappear on the way to the storage layer.
 func TestGinEngineResolvesRequestContextValuesThroughGinContext(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	engine := NewGinEngine(logrus.NewEntry(logrus.New()))
+	engine := httpserver.NewGinEngine(logrus.NewEntry(logrus.New()), httpserver.Options{})
 	engine.Use(func(c *gin.Context) {
 		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), fallbackTestKey{}, "from-request"))
 		c.Next()

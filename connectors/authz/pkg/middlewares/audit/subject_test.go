@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	baudit "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,10 +47,10 @@ func (generatingPolicies) DeletePolicy(context.Context, string) error         { 
 func TestAuthzAuditRecordsNameTheirResource(t *testing.T) {
 	enclosing := context.WithValue(context.Background(), core.LamassuContextKeyEventSubject, "dms/enclosing-operation")
 	newPrincipals := func(c *subjectCapture) service.PrincipalService {
-		return NewPrincipalAuditPublisher(*baudit.NewAuditPublisher(c))(generatingPrincipals{})
+		return NewPrincipalAuditPublisher(*coreaudit.NewAuditPublisher(c))(generatingPrincipals{})
 	}
 	newPolicies := func(c *subjectCapture) service.PolicyService {
-		return NewPolicyAuditPublisher(*baudit.NewAuditPublisher(c))(generatingPolicies{})
+		return NewPolicyAuditPublisher(*coreaudit.NewAuditPublisher(c))(generatingPolicies{})
 	}
 	for _, test := range []struct {
 		name string
@@ -97,10 +97,10 @@ func (failingPolicies) CreatePolicy(context.Context, *models.Policy) error {
 func TestAuthzAuditRecordsWithoutIDNameNoResource(t *testing.T) {
 	ctx := context.Background()
 	principals := func(c *subjectCapture, next service.PrincipalService) service.PrincipalService {
-		return NewPrincipalAuditPublisher(*baudit.NewAuditPublisher(c))(next)
+		return NewPrincipalAuditPublisher(*coreaudit.NewAuditPublisher(c))(next)
 	}
 	policies := func(c *subjectCapture, next service.PolicyService) service.PolicyService {
-		return NewPolicyAuditPublisher(*baudit.NewAuditPublisher(c))(next)
+		return NewPolicyAuditPublisher(*coreaudit.NewAuditPublisher(c))(next)
 	}
 	for name, call := range map[string]func(*subjectCapture){
 		"CreatePrincipal failed": func(c *subjectCapture) {

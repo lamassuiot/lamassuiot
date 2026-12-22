@@ -327,7 +327,7 @@ func (svc *CAServiceBackend) ImportCA(ctx context.Context, input services.Import
 		return nil, errs.ErrCANotCA
 	}
 
-	skid, err := helpers.GetSubjectKeyID(ctx, lFunc, caCertX509)
+	skid, err := chelpers.GetSubjectKeyID(ctx, lFunc, caCertX509)
 	if err != nil {
 		lFunc.Errorf("could not get Subject Key Identifier for certificate: %s: %s", caCertX509.Subject.CommonName, err)
 		return nil, err
@@ -1822,13 +1822,13 @@ func (svc *CAServiceBackend) signCertificate(ctx context.Context, input services
 		return nil, err
 	}
 
-	ski, err := helpers.GetSubjectKeyID(ctx, lFunc, x509Cert)
+	ski, err := chelpers.GetSubjectKeyID(ctx, lFunc, x509Cert)
 	if err != nil {
 		lFunc.Errorf("could not get Subject Key Identifier for certificate: %s: %s", x509Cert.Subject.CommonName, err)
 		return nil, err
 	}
 
-	aki, err := helpers.GetSubjectKeyID(ctx, lFunc, caCert)
+	aki, err := chelpers.GetSubjectKeyID(ctx, lFunc, caCert)
 	if err != nil {
 		lFunc.Errorf("could not get Authority Key Identifier for CA: %s: %s", caCert.Subject.CommonName, err)
 		return nil, err
@@ -1883,7 +1883,7 @@ func (svc *CAServiceBackend) ImportCertificate(ctx context.Context, input servic
 		status = models.StatusExpired
 	}
 
-	skid, err := helpers.GetSubjectKeyID(ctx, lFunc, x509Cert)
+	skid, err := chelpers.GetSubjectKeyID(ctx, lFunc, x509Cert)
 	if err != nil {
 		lFunc.Errorf("could not get Subject Key Identifier for certificate: %s: %s", x509Cert.Subject.CommonName, err)
 		return nil, err

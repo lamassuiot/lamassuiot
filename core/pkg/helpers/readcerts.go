@@ -32,6 +32,9 @@ func ReadCertificateFromFile(filePath string) (*x509.Certificate, error) {
 
 func ParseCertificate(cert string) (*x509.Certificate, error) {
 	certDERBlock, _ := pem.Decode([]byte(cert))
+	if certDERBlock == nil {
+		return nil, errors.New("certificate is not PEM encoded")
+	}
 	return x509.ParseCertificate(certDERBlock.Bytes)
 }
 

@@ -35,10 +35,11 @@ func bootstrapPrincipal(ctx context.Context, pm *service.PrincipalManager, entry
 			name = entry.PrincipalID
 		}
 		p := &authzmodels.Principal{
-			ID:     entry.PrincipalID,
-			Name:   name,
-			Type:   entry.PrincipalType,
-			Active: true,
+			ID:          entry.PrincipalID,
+			Name:        name,
+			Description: entry.Description,
+			Type:        entry.PrincipalType,
+			Active:      true,
 		}
 		if len(entry.AuthConfig) > 0 {
 			p.AuthConfig = authzmodels.AuthConfig(entry.AuthConfig)

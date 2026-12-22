@@ -11,8 +11,9 @@ import (
 
 	"github.com/ThreeDotsLabs/watermill/message"
 	bhelpers "github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -24,12 +25,12 @@ import (
 
 type captureAudit struct {
 	ctx  context.Context
-	body AuditBody
+	body coreaudit.AuditBody
 }
 
 func (c *captureAudit) PublishCloudEvent(ctx context.Context, payload any) {
 	c.ctx = ctx
-	c.body = payload.(AuditBody)
+	c.body = payload.(coreaudit.AuditBody)
 }
 
 func TestAuditAlwaysIdentifiesActor(t *testing.T) {
@@ -48,7 +49,7 @@ func TestAuditAlwaysIdentifiesActor(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &captureAudit{}
-			NewAuditPublisher(c).HandleServiceOutputAndPublishAuditRecord(tt.ctx, models.EventCreateCAKey, nil, nil, nil)
+			coreaudit.NewAuditPublisher(c).HandleServiceOutputAndPublishAuditRecord(tt.ctx, models.EventCreateCAKey, nil, nil, nil)
 			require.Equal(t, tt.principals, c.body.Principals)
 			encoded, err := json.Marshal(c.body)
 			require.NoError(t, err)
@@ -59,7 +60,7 @@ func TestAuditAlwaysIdentifiesActor(t *testing.T) {
 
 func TestAuditFailureRetainsAuditPrefix(t *testing.T) {
 	c := &captureAudit{}
-	NewAuditPublisher(c).HandleServiceOutputAndPublishAuditRecord(context.Background(), models.EventCreateCAKey, nil, errors.New("failed"), nil)
+	coreaudit.NewAuditPublisher(c).HandleServiceOutputAndPublishAuditRecord(context.Background(), models.EventCreateCAKey, nil, errors.New("failed"), nil)
 	require.Equal(t, "audit.ca.create.error", c.ctx.Value(core.LamassuContextKeyEventType))
 }
 
@@ -85,14 +86,14 @@ func TestAuditMiddlewareSerializesUserAndJobActors(t *testing.T) {
 			pub := &eventpub.CloudEventPublisher{Publisher: messages, Logger: logrus.NewEntry(logrus.New())}
 			next := &svcmock.MockCAService{}
 			next.On("CreateCA", mock.Anything, mock.Anything).Return(&models.CACertificate{}, nil)
-			svc := NewCAAuditEventBusPublisher(*NewAuditPublisher(pub))(next)
+			svc := NewCAAuditEventBusPublisher(*coreaudit.NewAuditPublisher(pub))(next)
 			_, err := svc.CreateCA(tc.ctx, services.CreateCAInput{})
 			require.NoError(t, err)
 			require.Len(t, messages.messages, 1)
 			event, err := helpers.ParseCloudEvent(messages.messages[0].Payload)
 			require.NoError(t, err)
 			require.Equal(t, "audit.ca.create", event.Type())
-			var body AuditBody
+			var body coreaudit.AuditBody
 			require.NoError(t, event.DataAs(&body))
 			require.Equal(t, []string{tc.principal}, body.Principals)
 			require.NotContains(t, string(event.Data()), "actor_type")
@@ -106,7 +107,7 @@ func TestServerKeyGenAuditsWithoutPublishingPrivateKey(t *testing.T) {
 	cert := &x509.Certificate{SerialNumber: big.NewInt(7)}
 	secret := "private-key-must-not-be-in-audit"
 	next.On("ServerKeyGen", mock.Anything, mock.Anything, "dms1").Return(cert, secret, nil)
-	svc := NewDmsAuditEventPublisher(*NewAuditPublisher(c))(next)
+	svc := NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next)
 	_, _, err := svc.ServerKeyGen(context.Background(), &x509.CertificateRequest{}, "dms1")
 	require.NoError(t, err)
 	require.Equal(t, "audit.dms.server-keygen", c.ctx.Value(core.LamassuContextKeyEventType))
@@ -127,10 +128,10 @@ func TestServerKeyGenAuditHasTheShapeOfTheEnrollAudit(t *testing.T) {
 	next.On("ServerKeyGen", mock.Anything, csr, "dms1").Return(cert, "private-key", nil)
 
 	enroll := &captureAudit{}
-	_, err := NewDmsAuditEventPublisher(*NewAuditPublisher(enroll))(next).Enroll(context.Background(), csr, "dms1")
+	_, err := NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(enroll))(next).Enroll(context.Background(), csr, "dms1")
 	require.NoError(t, err)
 	keygen := &captureAudit{}
-	_, _, err = NewDmsAuditEventPublisher(*NewAuditPublisher(keygen))(next).ServerKeyGen(context.Background(), csr, "dms1")
+	_, _, err = NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(keygen))(next).ServerKeyGen(context.Background(), csr, "dms1")
 	require.NoError(t, err)
 
 	encode := func(v any) string {
@@ -157,7 +158,7 @@ func TestDMSAuditRecordsTheSettingsOfTheDMS(t *testing.T) {
 			c := &captureAudit{}
 			next := &svcmock.MockDMSManagerService{}
 			next.On(method, mock.Anything, mock.Anything).Return(dms, nil)
-			svc := NewDmsAuditEventPublisher(*NewAuditPublisher(c))(next)
+			svc := NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next)
 			var err error
 			if method == "CreateDMS" {
 				_, err = svc.CreateDMS(context.Background(), services.CreateDMSInput{ID: "dms1", Settings: settings})
@@ -186,7 +187,7 @@ func TestESTAuditUsesThePrincipalsAuthenticatedByTheService(t *testing.T) {
 				helpers.AddAuthenticatedPrincipal(args.Get(0).(context.Context), "webhook:corp-auth")
 			}
 			cert := &x509.Certificate{SerialNumber: big.NewInt(1)}
-			svc := NewDmsAuditEventPublisher(*NewAuditPublisher(c))(next)
+			svc := NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next)
 			var err error
 			switch method {
 			case "Enroll":
@@ -208,7 +209,7 @@ func TestESTAuditUsesThePrincipalsAuthenticatedByTheService(t *testing.T) {
 type auditsByType map[string][]string
 
 func (a auditsByType) PublishCloudEvent(ctx context.Context, payload any) {
-	a[ctx.Value(core.LamassuContextKeyEventType).(string)] = payload.(AuditBody).Principals
+	a[ctx.Value(core.LamassuContextKeyEventType).(string)] = payload.(coreaudit.AuditBody).Principals
 }
 
 // EST operations bind the issued certificate to the device through the
@@ -219,7 +220,7 @@ func TestBindIdentityAuditUsesThePrincipalAuthenticatedByTheESTOperation(t *test
 		t.Run(method, func(t *testing.T) {
 			audits := auditsByType{}
 			next := &svcmock.MockDMSManagerService{}
-			svc := NewDmsAuditEventPublisher(*NewAuditPublisher(audits))(next)
+			svc := NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(audits))(next)
 			next.On("BindIdentityToDevice", mock.Anything, mock.Anything).Return(&models.BindIdentityToDeviceOutput{}, nil)
 			authenticateAndBind := func(args mock.Arguments) {
 				ctx := args.Get(0).(context.Context)
@@ -255,7 +256,7 @@ func TestBindIdentityAuditKeepsTheAuthzPrincipalsOutsideEST(t *testing.T) {
 	c := &captureAudit{}
 	next := &svcmock.MockDMSManagerService{}
 	next.On("BindIdentityToDevice", mock.Anything, mock.Anything).Return(&models.BindIdentityToDeviceOutput{}, nil)
-	svc := NewDmsAuditEventPublisher(*NewAuditPublisher(c))(next)
+	svc := NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next)
 
 	_, err := svc.BindIdentityToDevice(ctx, services.BindIdentityToDeviceInput{DeviceID: "boot-01"})
 
@@ -279,7 +280,7 @@ func TestESTAuditAttributesFailedAuthenticationToThePresentedCertificate(t *test
 			c := &captureAudit{}
 			next := &svcmock.MockDMSManagerService{}
 			next.On("Enroll", mock.Anything, mock.Anything, "dms1").Return((*x509.Certificate)(nil), errors.New("untrusted bootstrap certificate"))
-			svc := NewDmsAuditEventPublisher(*NewAuditPublisher(c))(next)
+			svc := NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next)
 
 			_, err := svc.Enroll(test.ctx, &x509.CertificateRequest{}, "dms1")
 
