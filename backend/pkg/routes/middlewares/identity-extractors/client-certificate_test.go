@@ -104,7 +104,7 @@ func TestClientCertificateIdentityExtractorHeaderAwsALB(t *testing.T) {
 	}
 }
 
-func TestClientCertificateIdentityExtractorPeerTLS(t *testing.T) {
+func TestPeerCertificateIdentityExtractor(t *testing.T) {
 	req, _ := http.NewRequest("GET", "http://localhost", nil)
 	req.TLS = &tls.ConnectionState{
 		PeerCertificates: []*x509.Certificate{
@@ -118,7 +118,7 @@ func TestClientCertificateIdentityExtractorPeerTLS(t *testing.T) {
 
 	logger := logrus.New().WithField("test", "test")
 
-	extractor := ClientCertificateExtractor{
+	extractor := PeerCertificateExtractor{
 		logger: logger,
 	}
 
