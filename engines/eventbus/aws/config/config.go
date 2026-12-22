@@ -23,7 +23,6 @@ const (
 	// DefaultHeartbeatTimeout matches the x-expires of the AMQP ephemeral queues.
 	DefaultHeartbeatTimeout = time.Hour
 	DefaultSweepInterval    = 15 * time.Minute
-	DefaultLegacyMinAge     = 24 * time.Hour
 
 	// MinMessageRetention and MaxMessageRetention are the bounds SQS accepts for MessageRetentionPeriod.
 	MinMessageRetention = time.Minute
@@ -44,11 +43,6 @@ type EphemeralQueues struct {
 	HeartbeatTimeout time.Duration `mapstructure:"heartbeat_timeout"`
 	// SweepInterval is how often each process looks for orphaned queues, besides once at startup.
 	SweepInterval time.Duration `mapstructure:"sweep_interval"`
-	// LegacyCleanup also deletes untagged queues from older versions. Enable it only once no process of an older
-	// version is left in the AWS account and region: their live queues look the same.
-	LegacyCleanup bool `mapstructure:"legacy_cleanup"`
-	// LegacyMinAge is the minimum age of an untagged queue before LegacyCleanup deletes it.
-	LegacyMinAge time.Duration `mapstructure:"legacy_min_age"`
 }
 
 // Effective returns the settings with defaults applied, or an error naming the first invalid setting.
@@ -62,7 +56,6 @@ func (c EphemeralQueues) Effective() (EphemeralQueues, error) {
 		{"heartbeat_interval", c.HeartbeatInterval},
 		{"heartbeat_timeout", c.HeartbeatTimeout},
 		{"sweep_interval", c.SweepInterval},
-		{"legacy_min_age", c.LegacyMinAge},
 	} {
 		if err := cconfig.CheckDuration(prefix+d.key, d.value); err != nil {
 			return EphemeralQueues{}, err
@@ -82,9 +75,6 @@ func (c EphemeralQueues) Effective() (EphemeralQueues, error) {
 	if out.SweepInterval == 0 {
 		out.SweepInterval = DefaultSweepInterval
 	}
-	if out.LegacyMinAge == 0 {
-		out.LegacyMinAge = max(DefaultLegacyMinAge, out.HeartbeatTimeout)
-	}
 
 	if out.MessageRetention < MinMessageRetention || out.MessageRetention > MaxMessageRetention {
 		return EphemeralQueues{}, fmt.Errorf("%smessage_retention must be between %s and %s (SQS limits), got %s",
@@ -97,10 +87,6 @@ func (c EphemeralQueues) Effective() (EphemeralQueues, error) {
 	if out.HeartbeatTimeout < 2*out.HeartbeatInterval {
 		return EphemeralQueues{}, fmt.Errorf("%sheartbeat_timeout (%s) must be at least twice %sheartbeat_interval (%s), so that one late heartbeat does not get a live queue deleted",
 			prefix, out.HeartbeatTimeout, prefix, out.HeartbeatInterval)
-	}
-	if out.LegacyMinAge < out.HeartbeatTimeout {
-		return EphemeralQueues{}, fmt.Errorf("%slegacy_min_age (%s) must not be shorter than %sheartbeat_timeout (%s)",
-			prefix, out.LegacyMinAge, prefix, out.HeartbeatTimeout)
 	}
 
 	return out, nil

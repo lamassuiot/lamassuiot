@@ -102,44 +102,27 @@ func (s *ephemeralSubscriber) staleness(ctx context.Context, url string, now tim
 		if age <= timeout {
 			return "", "", nil
 		}
-		attrs, err := s.queueAttributes(ctx, url)
+		arn, err = s.queueARN(ctx, url)
 		if err != nil {
 			return "", "", err
 		}
-		return attrs[string(sqstypes.QueueAttributeNameQueueArn)], "heartbeat " + age.Truncate(time.Second).String() + " old", nil
+		return arn, "heartbeat " + age.Truncate(time.Second).String() + " old", nil
 	}
 
-	// No heartbeat: a queue from a version that did not tag its queues.
-	if !s.conf.LegacyCleanup {
-		return "", "", nil
-	}
-	attrs, err := s.queueAttributes(ctx, url)
-	if err != nil {
-		return "", "", err
-	}
-	created, perr := strconv.ParseInt(attrs[string(sqstypes.QueueAttributeNameCreatedTimestamp)], 10, 64)
-	if perr != nil {
-		return "", "", nil
-	}
-	if age := now.Sub(time.Unix(created, 0)); age > s.conf.LegacyMinAge {
-		return attrs[string(sqstypes.QueueAttributeNameQueueArn)], "untagged, created " + age.Truncate(time.Second).String() + " ago", nil
-	}
+	// No heartbeat: not a queue of this version, so it is not ours to judge.
 	return "", "", nil
 }
 
-// queueAttributes returns the ARN and the creation time of a queue.
-func (s *ephemeralSubscriber) queueAttributes(ctx context.Context, url string) (map[string]string, error) {
+// queueARN returns the ARN of a queue.
+func (s *ephemeralSubscriber) queueARN(ctx context.Context, url string) (string, error) {
 	out, err := s.sqs.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
-		QueueUrl: aws.String(url),
-		AttributeNames: []sqstypes.QueueAttributeName{
-			sqstypes.QueueAttributeNameQueueArn,
-			sqstypes.QueueAttributeNameCreatedTimestamp,
-		},
+		QueueUrl:       aws.String(url),
+		AttributeNames: []sqstypes.QueueAttributeName{sqstypes.QueueAttributeNameQueueArn},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("reading the queue attributes: %w", err)
+		return "", fmt.Errorf("reading the queue attributes: %w", err)
 	}
-	return out.Attributes, nil
+	return out.Attributes[string(sqstypes.QueueAttributeNameQueueArn)], nil
 }
 
 // deleteQueue removes the subscriptions first, so a failure never leaves one pointing to a missing queue. A queue left

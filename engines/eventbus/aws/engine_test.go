@@ -135,8 +135,6 @@ func TestEphemeralQueuesLoadedFromYAMLConfigFile(t *testing.T) {
     heartbeat_interval: 5m
     heartbeat_timeout: 20m
     sweep_interval: 30s
-    legacy_cleanup: true
-    legacy_min_age: 48h
 `)
 		engine, err := NewAWSEngine(bus.Config, "device-manager-sse-"+watermill.NewUUID(), logger)
 		require.NoError(t, err)
@@ -146,8 +144,6 @@ func TestEphemeralQueuesLoadedFromYAMLConfigFile(t *testing.T) {
 			HeartbeatInterval: 5 * time.Minute,
 			HeartbeatTimeout:  20 * time.Minute,
 			SweepInterval:     30 * time.Second,
-			LegacyCleanup:     true,
-			LegacyMinAge:      48 * time.Hour,
 		}, engine.(*AwsEngine).config.EphemeralQueues)
 		assert.Equal(t, "eu-west-1", engine.(*AwsEngine).config.Region, "the SDK settings stay at the top level of the block")
 	})
@@ -202,8 +198,6 @@ func TestEphemeralSubscriberRemovesOrphanQueues(t *testing.T) {
 		"heartbeat_interval": "1s",
 		"heartbeat_timeout":  "3s",
 		"sweep_interval":     "1s",
-		"legacy_cleanup":     true,
-		"legacy_min_age":     "3s",
 	}
 	newEphemeral := func(serviceID string) message.Subscriber {
 		engine, err := NewAWSEngine(engineConf, serviceID, logger)
@@ -221,12 +215,6 @@ func TestEphemeralSubscriberRemovesOrphanQueues(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, sub.Close())
 	}
-	// A process of an earlier version, which did not tag its queue.
-	legacy, err := NewAwsSqsSub(*sdkConf, "device-manager-sse-"+watermill.NewUUID(), logger)
-	require.NoError(t, err)
-	_, err = legacy.Subscribe(ctx, topic)
-	require.NoError(t, err)
-	require.NoError(t, legacy.Close())
 	// The durable queue of the Device Manager, shared by its replicas, is not ephemeral and must survive.
 	durable, err := NewAwsSqsSub(*sdkConf, "device-manager", logger)
 	require.NoError(t, err)
@@ -258,10 +246,10 @@ func TestEphemeralSubscriberRemovesOrphanQueues(t *testing.T) {
 		slices.Sort(names)
 		return names
 	}
-	require.Len(t, sseQueues(), 3, "setup should leave three orphan SSE queues")
-	require.Len(t, subscribedQueues(), 4)
+	require.Len(t, sseQueues(), 2, "setup should leave two orphan SSE queues")
+	require.Len(t, subscribedQueues(), 3)
 
-	// Let the heartbeats age past heartbeat_timeout and the untagged queue past legacy_min_age.
+	// Let the heartbeats age past heartbeat_timeout.
 	time.Sleep(4 * time.Second)
 
 	ownID := "device-manager-sse-" + watermill.NewUUID()

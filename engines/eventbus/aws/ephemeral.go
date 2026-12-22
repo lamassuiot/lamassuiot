@@ -135,9 +135,6 @@ func (s *ephemeralSubscriber) subscribe(ctx context.Context, topic string) (<-ch
 		s.logger.Warnf("SNS refused the subscription of %s because the topic is at its subscription limit; removing orphan subscriptions and retrying once: %s", s.serviceID, err)
 		s.sweepOrphans(ctx) // without the heartbeat check of sweep: this is what keeps the process alive
 		ch, err = s.inner.Subscribe(ctx, topic)
-		if isSubscriptionLimit(err) && !s.conf.LegacyCleanup {
-			err = fmt.Errorf("%w (the topic may be full of subscriptions left by versions without heartbeats: set subscriber_event_bus.ephemeral_queues.legacy_cleanup to remove them)", err)
-		}
 	}
 	if err != nil {
 		s.discard(ctx, sqsQueueName(s.serviceID, topic))

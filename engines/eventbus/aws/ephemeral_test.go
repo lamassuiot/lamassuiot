@@ -206,7 +206,7 @@ func TestEphemeralHeartbeatWarnsOncePerFailureStreak(t *testing.T) {
 func TestEphemeralSweepIsReadOnlyWhileOwnHeartbeatFails(t *testing.T) {
 	fx := newEphemeralFixture()
 	fx.sqs.tagErr = errors.New("AccessDenied: sqs:TagQueue")
-	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{LegacyCleanup: true})
+	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{})
 
 	// A missing permission must not stop the service from starting.
 	_, err := s.subscribe(context.Background(), sseTopic)
@@ -270,34 +270,6 @@ func TestEphemeralSubscribeAtLimitSweepsAndRetries(t *testing.T) {
 	assert.False(t, fx.sqs.has(dead))
 	assert.True(t, fx.sqs.has(peer), "the rescue sweep must still keep live queues")
 	assert.Contains(t, fx.sqs.tags(sseQueue(ownUUID)), heartbeatTagKey)
-}
-
-func TestEphemeralSubscribeAtLimitExplainsLegacyCleanup(t *testing.T) {
-	fx := newEphemeralFixture()
-	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{})
-	legacy := fx.orphan(deadUUID, testNow.Add(-30*24*time.Hour), nil) // untagged: only legacy_cleanup removes it
-	fx.inner.limit = 1
-	fx.inner.subscribeErrs = []error{&snstypes.FilterPolicyLimitExceededException{}, &snstypes.FilterPolicyLimitExceededException{}}
-
-	_, err := s.subscribe(context.Background(), sseTopic)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "ephemeral_queues.legacy_cleanup")
-	assert.True(t, fx.sqs.has(legacy))
-	assert.False(t, fx.sqs.has(sseQueue(ownUUID)))
-}
-
-func TestEphemeralSubscribeAtLimitWithLegacyCleanupRecovers(t *testing.T) {
-	fx := newEphemeralFixture()
-	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{LegacyCleanup: true})
-	legacy := fx.orphan(deadUUID, testNow.Add(-30*24*time.Hour), nil)
-	fx.inner.limit = 1
-	fx.inner.subscribeErrs = []error{&snstypes.FilterPolicyLimitExceededException{}, &snstypes.FilterPolicyLimitExceededException{}}
-
-	_, err := s.subscribe(context.Background(), sseTopic)
-
-	require.NoError(t, err)
-	assert.False(t, fx.sqs.has(legacy))
 }
 
 // --- Lifecycle ---
@@ -503,36 +475,22 @@ func TestEphemeralSweepRespectsLongerTimeoutDeclaredByOwner(t *testing.T) {
 	assert.False(t, fx.sqs.has(quick))
 }
 
-func TestEphemeralSweepLegacyQueues(t *testing.T) {
-	tests := []struct {
-		name       string
-		conf       awsconfig.EphemeralQueues
-		created    time.Time
-		wantDelete bool
-	}{
-		{"kept when legacy cleanup is off", awsconfig.EphemeralQueues{}, testNow.Add(-30 * 24 * time.Hour), false},
-		{"kept when younger than legacy_min_age", awsconfig.EphemeralQueues{LegacyCleanup: true}, testNow.Add(-23 * time.Hour), false},
-		{"deleted when older than legacy_min_age", awsconfig.EphemeralQueues{LegacyCleanup: true}, testNow.Add(-25 * time.Hour), true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			fx := newEphemeralFixture()
-			s := fx.subscriber(t, ownServiceID, tt.conf)
-			_, err := s.subscribe(context.Background(), sseTopic)
-			require.NoError(t, err)
-			legacy := fx.orphan(deadUUID, tt.created, nil)
+func TestEphemeralSweepLeavesUntaggedQueuesAlone(t *testing.T) {
+	fx := newEphemeralFixture()
+	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{})
+	_, err := s.subscribe(context.Background(), sseTopic)
+	require.NoError(t, err)
+	untagged := fx.orphan(deadUUID, testNow.Add(-30*24*time.Hour), nil)
 
-			s.sweep(context.Background())
+	s.sweep(context.Background())
 
-			assert.Equal(t, !tt.wantDelete, fx.sqs.has(legacy))
-			assert.Equal(t, !tt.wantDelete, slices.Contains(fx.sns.endpoints(), queueARN(legacy)))
-		})
-	}
+	assert.True(t, fx.sqs.has(untagged), "a queue without a heartbeat is not one of this version's: it may be alive")
+	assert.Contains(t, fx.sns.endpoints(), queueARN(untagged))
 }
 
 func TestEphemeralSweepIgnoresQueuesOutsideItsPattern(t *testing.T) {
 	fx := newEphemeralFixture()
-	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{LegacyCleanup: true})
+	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{})
 	_, err := s.subscribe(context.Background(), sseTopic)
 	require.NoError(t, err)
 
@@ -657,7 +615,7 @@ func TestEphemeralSweepFollowsQueueListingPages(t *testing.T) {
 }
 
 // With thousands of leftover queues, the calls per queue bound the sweep: the attributes call is only made to delete
-// a queue or to age an untagged one.
+// a queue.
 func TestEphemeralSweepInspectsQueuesWithTheFewestCalls(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -667,7 +625,7 @@ func TestEphemeralSweepInspectsQueuesWithTheFewestCalls(t *testing.T) {
 		wantAttrCalls int
 	}{
 		{
-			name: "untagged queues are only listed when legacy cleanup is off",
+			name: "untagged queues are only listed",
 			conf: awsconfig.EphemeralQueues{},
 			queues: func(fx *ephemeralFixture) {
 				fx.orphan(peerUUID, testNow.Add(-time.Hour), ago(time.Minute))
@@ -678,20 +636,11 @@ func TestEphemeralSweepInspectsQueuesWithTheFewestCalls(t *testing.T) {
 		},
 		{
 			name: "a live queue needs no attributes",
-			conf: awsconfig.EphemeralQueues{LegacyCleanup: true},
+			conf: awsconfig.EphemeralQueues{},
 			queues: func(fx *ephemeralFixture) {
 				fx.orphan(peerUUID, testNow.Add(-time.Hour), ago(time.Minute))
 			},
 			wantTagCalls: 1,
-		},
-		{
-			name: "an untagged queue is aged by its creation time when legacy cleanup is on",
-			conf: awsconfig.EphemeralQueues{LegacyCleanup: true},
-			queues: func(fx *ephemeralFixture) {
-				fx.orphan(deadUUID, testNow.Add(-time.Hour), nil)
-			},
-			wantTagCalls:  1,
-			wantAttrCalls: 1,
 		},
 		{
 			name: "a stale queue needs its ARN to find its subscription",
@@ -722,7 +671,7 @@ func TestEphemeralSweepInspectsQueuesWithTheFewestCalls(t *testing.T) {
 
 func TestEphemeralWithoutUUIDServiceIDOnlyBeats(t *testing.T) {
 	fx := newEphemeralFixture()
-	s := fx.subscriber(t, "device-manager-sse", awsconfig.EphemeralQueues{LegacyCleanup: true})
+	s := fx.subscriber(t, "device-manager-sse", awsconfig.EphemeralQueues{})
 	_, err := s.subscribe(context.Background(), sseTopic)
 	require.NoError(t, err)
 
@@ -1196,8 +1145,8 @@ func (fx *ephemeralFixture) build(t *testing.T, inner *fakeInner, serviceID stri
 	}, helpers.SetupLogger(cconfig.Debug, "test", "ephemeral"))
 }
 
-// orphan creates a peer queue and its subscription with the given heartbeat (nil: untagged, as left by older
-// versions) and creation time.
+// orphan creates a peer queue and its subscription with the given heartbeat (nil: untagged)
+// and creation time.
 func (fx *ephemeralFixture) orphan(uuid string, created time.Time, heartbeat *time.Time) string {
 	name := sseQueue(uuid)
 	fx.sqs.add(name, created, heartbeat)

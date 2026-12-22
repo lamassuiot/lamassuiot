@@ -87,10 +87,6 @@ func (e *AwsEngine) EphemeralSubscriber() (message.Subscriber, error) {
 
 	e.logger.Infof("ephemeral queues: retention %s, heartbeat every %s, orphaned after %s, swept every %s; an orphan queue lives at most %s",
 		conf.MessageRetention, conf.HeartbeatInterval, conf.HeartbeatTimeout, conf.SweepInterval, conf.MaxOrphanLifetime())
-	if conf.LegacyCleanup {
-		e.logger.Warnf("ephemeral_queues.legacy_cleanup is on: untagged queues older than %s are deleted, including the live queue of any process still running a version without heartbeats; turn it off again once the old queues are gone",
-			conf.LegacyMinAge)
-	}
 
 	return newEphemeralSubscriber(inner, e.serviceID, conf, ephemeralDeps{
 		sqs:      sqs.NewFromConfig(*awsConf),

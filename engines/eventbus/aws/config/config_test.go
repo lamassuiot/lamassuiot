@@ -18,8 +18,6 @@ func TestDecodeKeepsSDKSettingsAndReadsEphemeralQueues(t *testing.T) {
 			"heartbeat_interval": "1m",
 			"heartbeat_timeout":  "4m",
 			"sweep_interval":     "10m",
-			"legacy_cleanup":     true,
-			"legacy_min_age":     "48h",
 		},
 	})
 	require.NoError(t, err)
@@ -31,8 +29,6 @@ func TestDecodeKeepsSDKSettingsAndReadsEphemeralQueues(t *testing.T) {
 		HeartbeatInterval: time.Minute,
 		HeartbeatTimeout:  4 * time.Minute,
 		SweepInterval:     10 * time.Minute,
-		LegacyCleanup:     true,
-		LegacyMinAge:      48 * time.Hour,
 	}, conf.EphemeralQueues)
 }
 
@@ -45,8 +41,6 @@ func TestEffectiveAppliesDefaults(t *testing.T) {
 		HeartbeatInterval: DefaultHeartbeatInterval,
 		HeartbeatTimeout:  DefaultHeartbeatTimeout,
 		SweepInterval:     DefaultSweepInterval,
-		LegacyCleanup:     false,
-		LegacyMinAge:      DefaultLegacyMinAge,
 	}, got)
 }
 
@@ -69,12 +63,6 @@ func TestEffectiveRaisesDefaultTimeoutForLongIntervals(t *testing.T) {
 	assert.Equal(t, 90*time.Minute, got.HeartbeatTimeout, "a fixed 1 h default would be shorter than two heartbeats")
 }
 
-func TestEffectiveRaisesDefaultLegacyMinAgeToTimeout(t *testing.T) {
-	got, err := EphemeralQueues{HeartbeatInterval: 12 * time.Hour}.Effective()
-	require.NoError(t, err)
-	assert.Equal(t, 36*time.Hour, got.LegacyMinAge)
-}
-
 func TestEffectiveRejectsInvalidSettings(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -89,7 +77,6 @@ func TestEffectiveRejectsInvalidSettings(t *testing.T) {
 		{"unitless interval", EphemeralQueues{HeartbeatInterval: 60}, "ephemeral_queues.heartbeat_interval"},
 		{"negative sweep", EphemeralQueues{SweepInterval: -time.Minute}, "ephemeral_queues.sweep_interval must not be negative"},
 		{"timeout shorter than two beats", EphemeralQueues{HeartbeatInterval: time.Minute, HeartbeatTimeout: 90 * time.Second}, "at least twice ephemeral_queues.heartbeat_interval"},
-		{"legacy age shorter than timeout", EphemeralQueues{HeartbeatTimeout: time.Hour, LegacyMinAge: 30 * time.Minute}, "ephemeral_queues.legacy_min_age (30m0s) must not be shorter than ephemeral_queues.heartbeat_timeout (1h0m0s)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
