@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,6 +15,35 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRunHTTPRouterRejectsInvalidClientCA(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		contents *string
+	}{
+		{name: "missing"},
+		{name: "malformed", contents: ptrString("not a certificate")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "client-ca.pem")
+			if tc.contents != nil {
+				require.NoError(t, os.WriteFile(path, []byte(*tc.contents), 0600))
+			}
+			cfg := cconfig.HttpServer{Protocol: cconfig.HTTPS}
+			cfg.Authentication.MutualTLS.Enabled = true
+			cfg.Authentication.MutualTLS.CACertificateFile = path
+			port, shutdown, err := RunHTTPRouterWithShutdown(logrus.NewEntry(logrus.New()), http.NewServeMux(), cfg, models.APIServiceInfo{}, nil, Options{})
+			if shutdown != nil {
+				t.Cleanup(shutdown)
+			}
+			require.ErrorContains(t, err, "load mTLS client CA certificate")
+			require.Equal(t, -1, port)
+			require.Nil(t, shutdown)
+		})
+	}
+}
+
+func ptrString(s string) *string { return &s }
 
 func TestGinContextFallsBackToRequestContext(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -61,7 +92,7 @@ func TestNewHTTPServerDoesNotBuildTLSForHTTP(t *testing.T) {
 	authentication.MutualTLS.Enabled = true
 	authentication.MutualTLS.CACertificateFile = t.TempDir() + "/missing-ca.pem"
 
-	server := NewHTTPServer(
+	server, err := NewHTTPServer(
 		logrus.NewEntry(logrus.New()),
 		":0",
 		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
@@ -70,5 +101,6 @@ func TestNewHTTPServerDoesNotBuildTLSForHTTP(t *testing.T) {
 		Options{},
 	)
 
+	require.NoError(t, err)
 	require.Nil(t, server.TLSConfig)
 }

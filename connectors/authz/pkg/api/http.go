@@ -23,11 +23,11 @@ func newGinEngine(logger *logrus.Entry) *gin.Engine {
 	return httpserver.NewGinEngine(logger, authzHTTPOptions)
 }
 
-func serverTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuthentication) *tls.Config {
+func serverTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuthentication) (*tls.Config, error) {
 	return httpserver.ServerTLSConfig(logger, authentication)
 }
 
-func newHTTPServer(logger *logrus.Entry, addr string, handler http.Handler, authentication cconfig.HttpServerAuthentication) *http.Server {
+func newHTTPServer(logger *logrus.Entry, addr string, handler http.Handler, authentication cconfig.HttpServerAuthentication) (*http.Server, error) {
 	return httpserver.NewHTTPServer(logger, addr, handler, cconfig.HTTP, authentication, authzHTTPOptions)
 }
 

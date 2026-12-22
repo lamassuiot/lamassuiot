@@ -3,10 +3,13 @@ package api
 import (
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/pem"
 
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -64,6 +67,10 @@ func TestNewGinEnginePropagatesSourceHeader(t *testing.T) {
 
 func TestServerTLSConfigPreservesMutualTLSModes(t *testing.T) {
 	logger := logrus.NewEntry(logrus.New())
+	testServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(testServer.Close)
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: testServer.Certificate().Raw}), 0600))
 
 	tests := []struct {
 		name string
@@ -81,28 +88,36 @@ func TestServerTLSConfigPreservesMutualTLSModes(t *testing.T) {
 			cfg := cconfig.HttpServerAuthentication{}
 			cfg.MutualTLS.Enabled = true
 			cfg.MutualTLS.ValidationMode = cconfig.MutualTLSMode(tt.mode)
+			cfg.MutualTLS.CACertificateFile = caPath
 
-			tlsConfig := serverTLSConfig(logger, cfg)
+			tlsConfig, err := serverTLSConfig(logger, cfg)
 
+			require.NoError(t, err)
 			require.NotNil(t, tlsConfig)
 			require.Equal(t, tt.auth, tlsConfig.ClientAuth)
 			require.NotNil(t, tlsConfig.ClientCAs)
+			require.Len(t, tlsConfig.ClientCAs.Subjects(), 1)
 			require.Equal(t, uint16(tls.VersionTLS12), tlsConfig.MaxVersion)
 		})
 	}
 
-	require.Nil(t, serverTLSConfig(logger, cconfig.HttpServerAuthentication{}))
+	disabled, err := serverTLSConfig(logger, cconfig.HttpServerAuthentication{})
+	require.NoError(t, err)
+	require.Nil(t, disabled)
 
 	cfg := cconfig.HttpServerAuthentication{}
 	cfg.MutualTLS.Enabled = true
 	cfg.MutualTLS.ValidationMode = "unsupported"
-	cfg.MutualTLS.CACertificateFile = t.TempDir() + "/missing-ca.pem"
-	require.Equal(t, tls.RequireAndVerifyClientCert, serverTLSConfig(logger, cfg).ClientAuth)
+	cfg.MutualTLS.CACertificateFile = caPath
+	tlsConfig, err := serverTLSConfig(logger, cfg)
+	require.NoError(t, err)
+	require.Equal(t, tls.RequireAndVerifyClientCert, tlsConfig.ClientAuth)
 }
 
 func TestNewHTTPServerUsesBoundedTimeouts(t *testing.T) {
-	server := newHTTPServer(logrus.NewEntry(logrus.New()), ":0", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), cconfig.HttpServerAuthentication{})
+	server, err := newHTTPServer(logrus.NewEntry(logrus.New()), ":0", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), cconfig.HttpServerAuthentication{})
 
+	require.NoError(t, err)
 	require.Equal(t, 10*time.Second, server.ReadTimeout)
 	require.Equal(t, 10*time.Second, server.ReadHeaderTimeout)
 	require.Equal(t, 10*time.Second, server.WriteTimeout)

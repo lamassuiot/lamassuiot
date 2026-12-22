@@ -56,19 +56,18 @@ func NewGinEngine(logger *logrus.Entry, options Options) *gin.Engine {
 	return router
 }
 
-func ServerTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuthentication) *tls.Config {
+func ServerTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuthentication) (*tls.Config, error) {
 	if !authentication.MutualTLS.Enabled {
-		return nil
+		return nil, nil
 	}
 
 	clientCAs := x509.NewCertPool()
 	caCert, err := helpers.ReadCertificateFromFile(authentication.MutualTLS.CACertificateFile)
 	if err != nil {
-		logger.Warnf("could not load CA cert used while validating mTLS requests: %s", err)
-	} else {
-		clientCAs.AddCert(caCert)
-		logger.Debugf("mTLS requests will be accepted when client presents a certificate issued by CA with subject '%s'", caCert.Subject.String())
+		return nil, fmt.Errorf("load mTLS client CA certificate: %w", err)
 	}
+	clientCAs.AddCert(caCert)
+	logger.Debugf("mTLS requests will be accepted when client presents a certificate issued by CA with subject '%s'", caCert.Subject.String())
 
 	clientAuth := tls.RequireAndVerifyClientCert
 	switch authentication.MutualTLS.ValidationMode {
@@ -88,13 +87,17 @@ func ServerTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuth
 		ClientAuth: clientAuth,
 		ClientCAs:  clientCAs,
 		MaxVersion: tls.VersionTLS12,
-	}
+	}, nil
 }
 
-func NewHTTPServer(logger *logrus.Entry, addr string, handler nethttp.Handler, protocol cconfig.HTTPProtocol, authentication cconfig.HttpServerAuthentication, options Options) *nethttp.Server {
+func NewHTTPServer(logger *logrus.Entry, addr string, handler nethttp.Handler, protocol cconfig.HTTPProtocol, authentication cconfig.HttpServerAuthentication, options Options) (*nethttp.Server, error) {
 	var tlsConfig *tls.Config
 	if protocol == cconfig.HTTPS {
-		tlsConfig = ServerTLSConfig(logger, authentication)
+		var err error
+		tlsConfig, err = ServerTLSConfig(logger, authentication)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return &nethttp.Server{
@@ -104,7 +107,7 @@ func NewHTTPServer(logger *logrus.Entry, addr string, handler nethttp.Handler, p
 		ReadHeaderTimeout: options.ReadHeaderTimeout,
 		WriteTimeout:      10 * time.Second,
 		TLSConfig:         tlsConfig,
-	}
+	}, nil
 }
 
 func HealthGinHandler(info models.APIServiceInfo) gin.HandlerFunc {
@@ -177,7 +180,10 @@ func RunHTTPRouterWithShutdown(logger *logrus.Entry, router nethttp.Handler, cfg
 	if err != nil {
 		return -1, nil, err
 	}
-	httpServer := NewHTTPServer(logger, addr, mux, cfg.Protocol, cfg.Authentication, options)
+	httpServer, err := NewHTTPServer(logger, addr, mux, cfg.Protocol, cfg.Authentication, options)
+	if err != nil {
+		return -1, nil, err
+	}
 	httpServer.ReadTimeout = readTimeout
 	httpServer.WriteTimeout = writeTimeout
 	if cfg.Protocol == cconfig.HTTPS {
