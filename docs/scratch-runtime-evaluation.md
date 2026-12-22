@@ -65,11 +65,11 @@ change or an additional filesystem tree is justified.
 Run from the repository root with Docker Buildx and the required vendor tree:
 
 ```sh
-git rev-parse HEAD
+COMMIT="$(git rev-parse --short HEAD)"
 docker version
 docker buildx version
 
-IMAGE=lamassu-va-scratch-poc:<commit> \
+IMAGE="lamassu-va-scratch-poc:${COMMIT}" \
 SHA1VER="$(git rev-parse HEAD)" \
 VERSION=scratch-poc \
 ./ci/va-scratch-poc.sh
@@ -78,7 +78,7 @@ VERSION=scratch-poc \
 For a second architecture, repeat with:
 
 ```sh
-PLATFORM=linux/arm64 IMAGE=lamassu-va-scratch-poc:<commit>-arm64 \
+PLATFORM=linux/arm64 IMAGE="lamassu-va-scratch-poc:${COMMIT}-arm64" \
 ./ci/va-scratch-poc.sh
 ```
 
@@ -91,7 +91,7 @@ docker buildx build --load --platform linux/amd64 \
   --build-arg SHA1VER="$(git rev-parse HEAD)" \
   --build-arg VERSION=scratch-poc \
   -f ci/va.dockerfile \
-  -t lamassu-va-distroless-poc:<commit> .
+  -t "lamassu-va-distroless-poc:${COMMIT}" .
 ```
 
 Record the image digest, size, architecture, and base image digest for both
@@ -105,20 +105,52 @@ provide it to:
 
 ```sh
 VA_CONFIG_FILE=/path/to/config.yml \
-IMAGE=lamassu-va-scratch-poc:<commit> \
+IMAGE="lamassu-va-scratch-poc:${COMMIT}" \
 ./ci/va-scratch-runtime-smoke.sh
 ```
 
 The test runs read-only, as UID/GID 65532, with a writable `/tmp`. It fails
-on missing loader/binary, permission, or startup errors. Run the same command
-with the distroless image and compare:
+when the container exits with a non-zero status because of a missing
+loader/binary, permission, or other startup error. It does not classify
+application log warnings as failures, because some missing optional runtime
+files (such as an AMQP CA file when TLS is not enabled) are intentionally
+tolerated by VA. Run the same command with the distroless image. This script
+only proves the basic non-root startup and configuration-loading path; it does
+not retain successful logs or prove dependency connectivity, storage writes, or
+TLS behavior. Perform those comparisons with the manual Docker run sequence
+documented below:
 
-* effective identity;
-* configuration loading;
-* startup logs;
+* effective identity and startup logs;
+* PostgreSQL and AMQP connectivity;
 * writes to the configured VA storage volume;
 * successful outbound HTTPS to the representative CA/KMS endpoints;
 * successful HTTPS using a custom CA configured through `ca_cert_file`.
+
+When the dependencies run on a user-defined Docker network, pass that network
+and the credential environment through the smoke-test inputs. Keep the env
+file outside the repository:
+
+```sh
+cat > /tmp/va-poc.env <<'EOF'
+LAMASSU_POSTGRES_USERNAME=lamassu
+LAMASSU_POSTGRES_PASSWORD=<local-password>
+LAMASSU_AMQP_USERNAME=lamassu
+LAMASSU_AMQP_PASSWORD=<local-password>
+EOF
+
+VA_CONFIG_FILE=/tmp/va-config-poc-services.yml \
+DOCKER_NETWORK=lamassu-poc \
+VA_ENV_FILE=/tmp/va-poc.env \
+IMAGE=lamassu-va-scratch-poc:local \
+./ci/va-scratch-runtime-smoke.sh
+```
+
+Repeat with `IMAGE=lamassu-va-distroless-poc:local`. The configuration must
+refer to the dependency containers on that network (for example
+`lamassu-postgres` and `lamassu-rabbitmq`); the smoke script does not infer or
+rewrite service hostnames. `VA_ENV_FILE` is optional for configurations that
+do not require credentials, but is required for the local PostgreSQL/RabbitMQ
+setup described here.
 
 The HTTPS endpoints must be local deterministic test services with a known
 certificate, not public endpoints or production services. A passing startup
@@ -130,7 +162,7 @@ The first runtime attempt exposed an important identity dependency: without
 `passwd` and `group` files so this implicit runtime input is tested explicitly.
 Repeat the startup and database checks after rebuilding the image.
 
-## Observed POC results
+### Initial POC attempt (before dependency setup)
 
 On 2026-12-22, the VA scratch image was rebuilt for `linux/amd64` with the
 vendored dependencies and the same commit/build arguments as the distroless
@@ -170,7 +202,7 @@ trivy image \
   --severity MEDIUM,HIGH,CRITICAL \
   --format json \
   -o va-distroless-os.json \
-  lamassu-va-distroless-poc:<commit>
+  "lamassu-va-distroless-poc:${COMMIT}"
 
 trivy image \
   --scanners vuln \
@@ -178,7 +210,7 @@ trivy image \
   --severity MEDIUM,HIGH,CRITICAL \
   --format json \
   -o va-scratch-os.json \
-  lamassu-va-scratch-poc:<commit>
+  "lamassu-va-scratch-poc:${COMMIT}"
 ```
 
 Then run the separate application/library comparison with
@@ -200,7 +232,7 @@ timezone behavior. `dmsmanager`, `ca-to-kms-migration`, and
 `lamassu-db-migration` require additional runtime checks. AuthZ remains
 associated with task #929 unless that branch becomes the accepted baseline.
 
-## Observed POC results
+## Current observed POC results
 
 The VA scratch image was rebuilt for `linux/amd64` with the vendored
 dependencies and the same commit/build arguments as the distroless image.
@@ -215,10 +247,11 @@ the client attempted `localhost:5672`. The distroless image produced the same
 event-bus failure. This is an external environment/configuration limitation,
 not a scratch-specific runtime failure.
 
-The next runtime comparison must provide PostgreSQL and AMQP on the same
-Docker network, pass the corresponding credential environment variables, and
-use the same network options for both images. CA/KMS endpoints must also be
-reachable before TLS behavior can be assessed.
+An intermediate run still used empty AMQP hostnames and therefore did not
+complete application startup. The final comparison below provides PostgreSQL
+and AMQP on the same Docker network, passes the corresponding credential
+environment variables, and uses the same network options for both images.
+CA/KMS endpoints must also be reachable before TLS behavior can be assessed.
 
 With PostgreSQL and RabbitMQ running on the same Docker network, the scratch
 image subsequently connected to AMQP, registered both VA event handlers, and
@@ -230,12 +263,10 @@ HTTP server ready to accept requests
 ```
 
 The process was then interrupted manually with `Ctrl-C` and performed its
-shutdown sequence. This validates non-root startup, configuration loading,
+shutdown sequence. This validated non-root startup, configuration loading,
 PostgreSQL initialization, AMQP connectivity, handler registration, and the
-read-only-root/tmpfs runtime setup for scratch. It does not yet validate
-outbound CA/KMS TLS because those configured endpoints were not exercised.
-Repeat the same command with the distroless image and query `/health` on both
-containers before recording runtime parity as complete.
+read-only-root/tmpfs runtime setup for scratch. It did not validate outbound
+CA/KMS TLS because those configured endpoints were not exercised.
 
 The completed local runtime comparison used this sequence:
 

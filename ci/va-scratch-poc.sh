@@ -42,4 +42,5 @@ echo "architecture: $architecture"
 echo "user: $user"
 echo
 echo "Run the runtime smoke test with a rendered VA config:"
-echo "  VA_CONFIG_FILE=/path/to/config.yml IMAGE=$IMAGE ./ci/va-scratch-runtime-smoke.sh"
+echo "  VA_CONFIG_FILE=/path/to/config.yml DOCKER_NETWORK=lamassu-poc \\"
+echo "  VA_ENV_FILE=/path/to/va-poc.env IMAGE=$IMAGE ./ci/va-scratch-runtime-smoke.sh"
