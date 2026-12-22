@@ -98,11 +98,8 @@ func NewMessageRouter(logger *logrus.Entry, dlqPub message.Publisher) (*message.
 
 	router.AddPlugin(plugin.SignalsHandler)
 
-	//mw are applied in order they are added. So the first one is the outermost one (recovery wraps all the others for example)
+	//mw are applied in order they are added. So the first one is the outermost one.
 	router.AddMiddleware(
-		// Recoverer handles panics from handlers.
-		middleware.Recoverer,
-
 		// Dead letter queue middleware will move messages that have been Nacked more than MaxRetries to a separate topic.
 		dlqMw,
 
@@ -121,6 +118,10 @@ func NewMessageRouter(logger *logrus.Entry, dlqPub message.Publisher) (*message.
 			Multiplier:      3,
 			Logger:          lEventBus,
 		}.Middleware,
+
+		// Recoverer turns a handler panic into an error. It has to sit inside Retry and the dead letter queue: further
+		// out, a panic skips both and the Nack makes the broker redeliver the same message forever.
+		middleware.Recoverer,
 	)
 
 	return router, nil
