@@ -13,6 +13,7 @@ import (
 	snstypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	awsconfig "github.com/lamassuiot/lamassuiot/v4/engines/eventbus/aws/config"
 )
 
 // discardTimeout bounds the cleanup of a queue whose subscription failed (see discard).
@@ -96,7 +97,10 @@ func (s *ephemeralSubscriber) staleness(ctx context.Context, url string, now tim
 		}
 		age := now.Sub(time.Unix(secs, 0))
 		timeout := s.conf.HeartbeatTimeout
+		// The tag outlives the config that wrote it: cap it, so a dead queue is never protected for longer than any
+		// valid config allows. Capping the seconds first also keeps the product from overflowing.
 		if declared, derr := strconv.ParseInt(tags.Tags[heartbeatTimeoutTagKey], 10, 64); derr == nil {
+			declared = min(declared, int64(awsconfig.MaxHeartbeatTimeout/time.Second))
 			timeout = max(timeout, time.Duration(declared)*time.Second)
 		}
 		if age <= timeout {

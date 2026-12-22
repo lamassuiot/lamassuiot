@@ -495,6 +495,35 @@ func TestEphemeralSweepRespectsLongerTimeoutDeclaredByOwner(t *testing.T) {
 	assert.False(t, fx.sqs.has(quick))
 }
 
+// A timeout tag outlives the config that wrote it: an orphan tagged with a huge one must still go once its heartbeat
+// is older than the maximum timeout.
+func TestEphemeralSweepCapsTimeoutDeclaredByOwner(t *testing.T) {
+	tests := []struct {
+		name     string
+		declared string
+	}{
+		{"above the maximum", "72000000"},               // 20000h
+		{"overflowing a duration", "99999999999999999"}, // × time.Second overflows int64
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newEphemeralFixture()
+			s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{})
+			_, err := s.subscribe(context.Background(), sseTopic)
+			require.NoError(t, err)
+			young := fx.orphan(peerUUID, testNow.Add(-48*time.Hour), ago(awsconfig.MaxHeartbeatTimeout-time.Hour))
+			fx.sqs.setTag(young, heartbeatTimeoutTagKey, tt.declared)
+			old := fx.orphan(deadUUID, testNow.Add(-48*time.Hour), ago(awsconfig.MaxHeartbeatTimeout+time.Hour))
+			fx.sqs.setTag(old, heartbeatTimeoutTagKey, tt.declared)
+
+			s.sweep(context.Background())
+
+			assert.True(t, fx.sqs.has(young), "a declared timeout up to the maximum is still honored")
+			assert.False(t, fx.sqs.has(old), "a declared timeout above the maximum must not protect an orphan for good")
+		})
+	}
+}
+
 func TestEphemeralSweepLeavesUntaggedQueuesAlone(t *testing.T) {
 	fx := newEphemeralFixture()
 	s := fx.subscriber(t, ownServiceID, awsconfig.EphemeralQueues{})

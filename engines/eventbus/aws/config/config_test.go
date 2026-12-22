@@ -63,6 +63,12 @@ func TestEffectiveRaisesDefaultTimeoutForLongIntervals(t *testing.T) {
 	assert.Equal(t, 90*time.Minute, got.HeartbeatTimeout, "a fixed 1 h default would be shorter than two heartbeats")
 }
 
+func TestEffectiveCapsDefaultTimeout(t *testing.T) {
+	got, err := EphemeralQueues{HeartbeatInterval: 12 * time.Hour}.Effective()
+	require.NoError(t, err)
+	assert.Equal(t, MaxHeartbeatTimeout, got.HeartbeatTimeout, "3 × 12h would exceed the maximum; 2 × 12h still fits")
+}
+
 func TestEffectiveRejectsInvalidSettings(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -76,6 +82,11 @@ func TestEffectiveRejectsInvalidSettings(t *testing.T) {
 		{"retention with fractional seconds", EphemeralQueues{MessageRetention: 90*time.Second + 500*time.Millisecond}, "whole number of seconds"},
 		{"unitless interval", EphemeralQueues{HeartbeatInterval: 60}, "ephemeral_queues.heartbeat_interval"},
 		{"negative sweep", EphemeralQueues{SweepInterval: -time.Minute}, "ephemeral_queues.sweep_interval must not be negative"},
+		{"interval too long for the maximum timeout", EphemeralQueues{HeartbeatInterval: 13 * time.Hour}, "ephemeral_queues.heartbeat_interval must not exceed 12h0m0s"},
+		// About 148 years: 2 × and 3 × this interval overflow int64.
+		{"interval that overflows", EphemeralQueues{HeartbeatInterval: 1300000 * time.Hour}, "ephemeral_queues.heartbeat_interval must not exceed 12h0m0s"},
+		{"timeout above the maximum", EphemeralQueues{HeartbeatTimeout: 25 * time.Hour}, "ephemeral_queues.heartbeat_timeout must not exceed 24h0m0s"},
+		{"sweep above the maximum", EphemeralQueues{SweepInterval: 25 * time.Hour}, "ephemeral_queues.sweep_interval must not exceed 24h0m0s"},
 		{"timeout shorter than two beats", EphemeralQueues{HeartbeatInterval: time.Minute, HeartbeatTimeout: 90 * time.Second}, "at least twice ephemeral_queues.heartbeat_interval"},
 	}
 	for _, tt := range tests {

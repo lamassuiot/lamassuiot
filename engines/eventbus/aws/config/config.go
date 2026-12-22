@@ -28,6 +28,12 @@ const (
 	MinMessageRetention = time.Minute
 	MaxMessageRetention = 14 * 24 * time.Hour
 
+	// MaxHeartbeatTimeout bounds how long any queue, including one tagged with the timeout of an older config, is
+	// protected after its last heartbeat. It also keeps the derived durations far from overflowing.
+	MaxHeartbeatTimeout = 24 * time.Hour
+	// MaxSweepInterval keeps MaxOrphanLifetime bounded.
+	MaxSweepInterval = 24 * time.Hour
+
 	// heartbeatTimeoutFactor keeps the default timeout at 3 intervals or more: one missed heartbeat plus clock skew.
 	heartbeatTimeoutFactor = 3
 )
@@ -39,7 +45,8 @@ type EphemeralQueues struct {
 	MessageRetention time.Duration `mapstructure:"message_retention"`
 	// HeartbeatInterval is how often a live process refreshes the heartbeat tag of its queue.
 	HeartbeatInterval time.Duration `mapstructure:"heartbeat_interval"`
-	// HeartbeatTimeout is the heartbeat age after which a queue is orphaned (default: max(1h, 3 × HeartbeatInterval)).
+	// HeartbeatTimeout is the heartbeat age after which a queue is orphaned (default: max(1h, 3 × HeartbeatInterval),
+	// capped at MaxHeartbeatTimeout).
 	HeartbeatTimeout time.Duration `mapstructure:"heartbeat_timeout"`
 	// SweepInterval is how often each process looks for orphaned queues, besides once at startup.
 	SweepInterval time.Duration `mapstructure:"sweep_interval"`
@@ -62,6 +69,12 @@ func (c EphemeralQueues) Effective() (EphemeralQueues, error) {
 		}
 	}
 
+	// Checked before the default timeout is derived from it, which multiplies it.
+	if maxInterval := MaxHeartbeatTimeout / 2; c.HeartbeatInterval > maxInterval {
+		return EphemeralQueues{}, fmt.Errorf("%sheartbeat_interval must not exceed %s (half of the maximum heartbeat_timeout), got %s",
+			prefix, maxInterval, c.HeartbeatInterval)
+	}
+
 	out := c
 	if out.MessageRetention == 0 {
 		out.MessageRetention = DefaultMessageRetention
@@ -70,7 +83,7 @@ func (c EphemeralQueues) Effective() (EphemeralQueues, error) {
 		out.HeartbeatInterval = DefaultHeartbeatInterval
 	}
 	if out.HeartbeatTimeout == 0 {
-		out.HeartbeatTimeout = max(DefaultHeartbeatTimeout, heartbeatTimeoutFactor*out.HeartbeatInterval)
+		out.HeartbeatTimeout = min(max(DefaultHeartbeatTimeout, heartbeatTimeoutFactor*out.HeartbeatInterval), MaxHeartbeatTimeout)
 	}
 	if out.SweepInterval == 0 {
 		out.SweepInterval = DefaultSweepInterval
@@ -83,6 +96,12 @@ func (c EphemeralQueues) Effective() (EphemeralQueues, error) {
 	if out.MessageRetention%time.Second != 0 {
 		return EphemeralQueues{}, fmt.Errorf("%smessage_retention must be a whole number of seconds, got %s",
 			prefix, out.MessageRetention)
+	}
+	if out.HeartbeatTimeout > MaxHeartbeatTimeout {
+		return EphemeralQueues{}, fmt.Errorf("%sheartbeat_timeout must not exceed %s, got %s", prefix, MaxHeartbeatTimeout, out.HeartbeatTimeout)
+	}
+	if out.SweepInterval > MaxSweepInterval {
+		return EphemeralQueues{}, fmt.Errorf("%ssweep_interval must not exceed %s, got %s", prefix, MaxSweepInterval, out.SweepInterval)
 	}
 	if out.HeartbeatTimeout < 2*out.HeartbeatInterval {
 		return EphemeralQueues{}, fmt.Errorf("%sheartbeat_timeout (%s) must be at least twice %sheartbeat_interval (%s), so that one late heartbeat does not get a live queue deleted",
