@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	wsqs "github.com/ThreeDotsLabs/watermill-aws/sqs"
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
@@ -36,6 +37,25 @@ func TestQueueNameFromURLAndARN(t *testing.T) {
 }
 
 // --- Heartbeat ---
+
+// A queue must never exist without a heartbeat: a process that dies between creating it and its first beat would
+// leave a queue that no sweep can age.
+func TestEphemeralQueueIsCreatedWithItsHeartbeat(t *testing.T) {
+	conf, err := awsconfig.EphemeralQueues{MessageRetention: 2 * time.Minute, HeartbeatTimeout: 20 * time.Minute}.Effective()
+	require.NoError(t, err)
+	generate := ephemeralCreateQueueInput(conf, func() time.Time { return testNow })
+
+	input, err := generate(context.Background(), "device-manager-sse-"+ownUUID+"-device-_",
+		wsqs.QueueConfigAttributes{MessageRetentionPeriod: "120"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "device-manager-sse-"+ownUUID+"-device-_", aws.ToString(input.QueueName))
+	assert.Equal(t, "120", input.Attributes[string(sqstypes.QueueAttributeNameMessageRetentionPeriod)])
+	assert.Equal(t, map[string]string{
+		heartbeatTagKey:        strconv.FormatInt(testNow.Unix(), 10),
+		heartbeatTimeoutTagKey: "1200",
+	}, input.Tags)
+}
 
 func TestEphemeralSubscribeTagsOwnQueueWithHeartbeat(t *testing.T) {
 	fx := newEphemeralFixture()

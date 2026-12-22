@@ -193,7 +193,7 @@ func (s *ephemeralSubscriber) listSubscriptions(ctx context.Context) (map[string
 }
 
 // discard deletes an own queue whose subscription failed, ignoring the cancellation of ctx (which may be why it
-// failed): with no heartbeat, no sweep would ever claim it.
+// failed): its heartbeat is never renewed, so it would only linger until another process sweeps it.
 func (s *ephemeralSubscriber) discard(ctx context.Context, name string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardTimeout)
 	defer cancel()

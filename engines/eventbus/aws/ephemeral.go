@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	wsqs "github.com/ThreeDotsLabs/watermill-aws/sqs"
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
@@ -127,8 +128,8 @@ func (s *ephemeralSubscriber) Subscribe(ctx context.Context, topic string) (<-ch
 	return ch, nil
 }
 
-// subscribe creates the subscription and tags its queue. On a full topic it sweeps and retries once, so a saturated
-// deployment does not crash-loop; on failure it deletes the queue it created, which would have no heartbeat.
+// subscribe creates the subscription; the queue is born tagged (ephemeralCreateQueueInput). On a full topic it sweeps and retries once, so a saturated
+// deployment does not crash-loop; on failure it deletes the queue it created, whose heartbeat nobody would renew.
 func (s *ephemeralSubscriber) subscribe(ctx context.Context, topic string) (<-chan *message.Message, error) {
 	ch, err := s.inner.Subscribe(ctx, topic)
 	if isSubscriptionLimit(err) && s.candidate != nil {
@@ -173,17 +174,33 @@ func (s *ephemeralSubscriber) tag(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("resolving the queue URL: %w", err)
 	}
-	_, err = s.sqs.TagQueue(ctx, &sqs.TagQueueInput{
-		QueueUrl: out.QueueUrl,
-		Tags: map[string]string{
-			heartbeatTagKey:        strconv.FormatInt(s.now().Unix(), 10),
-			heartbeatTimeoutTagKey: strconv.FormatInt(int64(s.conf.HeartbeatTimeout/time.Second), 10),
-		},
-	})
+	_, err = s.sqs.TagQueue(ctx, &sqs.TagQueueInput{QueueUrl: out.QueueUrl, Tags: heartbeatTags(s.conf, s.now())})
 	if err != nil {
 		return fmt.Errorf("tagging the queue: %w", err)
 	}
 	return nil
+}
+
+// heartbeatTags are the tags that mark a queue as alive at now.
+func heartbeatTags(conf awsconfig.EphemeralQueues, now time.Time) map[string]string {
+	return map[string]string{
+		heartbeatTagKey:        strconv.FormatInt(now.Unix(), 10),
+		heartbeatTimeoutTagKey: strconv.FormatInt(int64(conf.HeartbeatTimeout/time.Second), 10),
+	}
+}
+
+// ephemeralCreateQueueInput creates the queues already tagged, so that no queue exists without a heartbeat: a
+// process that died between creating its queue and its first beat would leave one that no sweep ages. The beat only
+// renews the tags.
+func ephemeralCreateQueueInput(conf awsconfig.EphemeralQueues, now func() time.Time) wsqs.GenerateCreateQueueInputFunc {
+	return func(ctx context.Context, name wsqs.QueueName, attrs wsqs.QueueConfigAttributes) (*sqs.CreateQueueInput, error) {
+		input, err := wsqs.GenerateCreateQueueInputDefault(ctx, name, attrs)
+		if err != nil {
+			return nil, err
+		}
+		input.Tags = heartbeatTags(conf, now())
+		return input, nil
+	}
 }
 
 // setBeatResult records the outcome of a heartbeat, warning only when a failure streak starts.

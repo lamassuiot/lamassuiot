@@ -75,6 +75,7 @@ func (e *AwsEngine) EphemeralSubscriber() (message.Subscriber, error) {
 		QueueConfigAttributes: wsqs.QueueConfigAttributes{
 			MessageRetentionPeriod: strconv.FormatInt(int64(conf.MessageRetention/time.Second), 10),
 		},
+		GenerateCreateQueueInput: ephemeralCreateQueueInput(conf, time.Now),
 		// The default resolver caches URLs, so a deleted queue would never be created again.
 		QueueUrlResolver: wsqs.NewGetQueueUrlByNameUrlResolver(wsqs.GetQueueUrlByNameUrlResolverConfig{DoNotCacheQueues: true}),
 	}
