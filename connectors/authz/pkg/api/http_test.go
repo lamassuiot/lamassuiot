@@ -18,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
@@ -90,7 +91,7 @@ func TestServerTLSConfigPreservesMutualTLSModes(t *testing.T) {
 			cfg.MutualTLS.ValidationMode = cconfig.MutualTLSMode(tt.mode)
 			cfg.MutualTLS.CACertificateFile = caPath
 
-			tlsConfig, err := serverTLSConfig(logger, cfg)
+			tlsConfig, err := httpserver.ServerTLSConfig(logger, cfg)
 
 			require.NoError(t, err)
 			require.NotNil(t, tlsConfig)
@@ -101,7 +102,7 @@ func TestServerTLSConfigPreservesMutualTLSModes(t *testing.T) {
 		})
 	}
 
-	disabled, err := serverTLSConfig(logger, cconfig.HttpServerAuthentication{})
+	disabled, err := httpserver.ServerTLSConfig(logger, cconfig.HttpServerAuthentication{})
 	require.NoError(t, err)
 	require.Nil(t, disabled)
 
@@ -109,13 +110,13 @@ func TestServerTLSConfigPreservesMutualTLSModes(t *testing.T) {
 	cfg.MutualTLS.Enabled = true
 	cfg.MutualTLS.ValidationMode = "unsupported"
 	cfg.MutualTLS.CACertificateFile = caPath
-	tlsConfig, err := serverTLSConfig(logger, cfg)
+	tlsConfig, err := httpserver.ServerTLSConfig(logger, cfg)
 	require.NoError(t, err)
 	require.Equal(t, tls.RequireAndVerifyClientCert, tlsConfig.ClientAuth)
 }
 
-func TestNewHTTPServerUsesBoundedTimeouts(t *testing.T) {
-	server, err := newHTTPServer(logrus.NewEntry(logrus.New()), ":0", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), cconfig.HttpServerAuthentication{})
+func TestNewHTTPServerUsesDefaultTimeoutsAndAuthzHeaderTimeout(t *testing.T) {
+	server, err := httpserver.NewHTTPServer(logrus.NewEntry(logrus.New()), ":0", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), cconfig.HTTP, cconfig.HttpServerAuthentication{}, authzHTTPOptions)
 
 	require.NoError(t, err)
 	require.Equal(t, 10*time.Second, server.ReadTimeout)
@@ -126,7 +127,7 @@ func TestNewHTTPServerUsesBoundedTimeouts(t *testing.T) {
 func TestHealthGinHandlerUsesAuthzHTTPMiddleware(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := newGinEngine(logrus.NewEntry(logrus.New()))
-	router.GET("/health", healthGinHandler(models.APIServiceInfo{Version: "v4.2.1"}))
+	router.GET("/health", httpserver.HealthGinHandler(models.APIServiceInfo{Version: "v4.2.1"}))
 
 	request := httptest.NewRequest(http.MethodGet, "/health", nil)
 	request.Header.Set("Origin", "https://dashboard.example")
@@ -142,16 +143,16 @@ func TestHealthGinHandlerUsesAuthzHTTPMiddleware(t *testing.T) {
 func TestInjectVersionIntoOpenAPI(t *testing.T) {
 	openAPI := []byte("openapi: 3.0.0\ninfo:\n  title: Authz\n  version: template\n")
 
-	require.Contains(t, string(injectVersionIntoOpenAPI(openAPI, "v4.2.1")), "version: v4.2.1")
-	require.Contains(t, string(injectVersionIntoOpenAPI(openAPI, "")), "version: template")
-	require.Equal(t, "not yaml: [", string(injectVersionIntoOpenAPI([]byte("not yaml: ["), "v1")))
-	require.Equal(t, "title: Authz\n", string(injectVersionIntoOpenAPI([]byte("title: Authz\n"), "v1")))
+	require.Contains(t, string(httpserver.InjectVersionIntoOpenAPI(openAPI, "v4.2.1")), "version: v4.2.1")
+	require.Contains(t, string(httpserver.InjectVersionIntoOpenAPI(openAPI, "")), "version: template")
+	require.Equal(t, "not yaml: [", string(httpserver.InjectVersionIntoOpenAPI([]byte("not yaml: ["), "v1")))
+	require.Equal(t, "title: Authz\n", string(httpserver.InjectVersionIntoOpenAPI([]byte("title: Authz\n"), "v1")))
 }
 
 func TestOpenAPIGinHandlerServesDocument(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	router.GET("/openapi", openAPIGinHandler([]byte("openapi: 3.0.0\n")))
+	router.GET("/openapi", httpserver.OpenAPIGinHandler([]byte("openapi: 3.0.0\n")))
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/openapi", nil))
 	require.Equal(t, http.StatusOK, response.Code)
@@ -163,7 +164,7 @@ func TestRunHTTPRouterServesHealthAndOpenAPI(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cfg := cconfig.HttpServer{ListenAddress: "127.0.0.1", Port: 0, HealthCheckLogging: false}
 	info := models.APIServiceInfo{Version: "v4.2.1"}
-	port, shutdown, err := runHTTPRouterWithShutdown(logrus.NewEntry(logrus.New()), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), cfg, info, []byte("openapi: 3.0.0\ninfo:\n  version: template\n"))
+	port, shutdown, err := httpserver.RunHTTPRouterWithShutdown(logrus.NewEntry(logrus.New()), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), cfg, info, []byte("openapi: 3.0.0\ninfo:\n  version: template\n"), authzHTTPOptions)
 	require.NoError(t, err)
 	require.Positive(t, port)
 	t.Cleanup(shutdown)

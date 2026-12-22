@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -24,6 +25,10 @@ func (ctrl *PrincipalController) CreatePrincipal(c *gin.Context) {
 	var req dto.CreatePrincipalRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		replyBadRequest(c, err)
+		return
+	}
+	if (req.Type == "oidc" || req.Type == "x509") && (req.AuthConfig == nil || len(*req.AuthConfig) == 0) {
+		replyBadRequest(c, errors.New("auth_config must be a non-empty object for oidc and x509 principals"))
 		return
 	}
 

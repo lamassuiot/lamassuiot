@@ -1,7 +1,6 @@
 package api
 
 import (
-	"crypto/tls"
 	"net/http"
 	"time"
 
@@ -23,31 +22,6 @@ func newGinEngine(logger *logrus.Entry) *gin.Engine {
 	return httpserver.NewGinEngine(logger, authzHTTPOptions)
 }
 
-func serverTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuthentication) (*tls.Config, error) {
-	return httpserver.ServerTLSConfig(logger, authentication)
-}
-
-func newHTTPServer(logger *logrus.Entry, addr string, handler http.Handler, authentication cconfig.HttpServerAuthentication) (*http.Server, error) {
-	return httpserver.NewHTTPServer(logger, addr, handler, cconfig.HTTP, authentication, authzHTTPOptions)
-}
-
-func healthGinHandler(info models.APIServiceInfo) gin.HandlerFunc {
-	return httpserver.HealthGinHandler(info)
-}
-
-func openAPIGinHandler(openAPI []byte) gin.HandlerFunc {
-	return httpserver.OpenAPIGinHandler(openAPI)
-}
-
-func injectVersionIntoOpenAPI(openAPI []byte, version string) []byte {
-	return httpserver.InjectVersionIntoOpenAPI(openAPI, version)
-}
-
 func runHTTPRouter(logger *logrus.Entry, router http.Handler, cfg cconfig.HttpServer, info models.APIServiceInfo, openAPI []byte) (int, error) {
-	port, _, err := runHTTPRouterWithShutdown(logger, router, cfg, info, openAPI)
-	return port, err
-}
-
-func runHTTPRouterWithShutdown(logger *logrus.Entry, router http.Handler, cfg cconfig.HttpServer, info models.APIServiceInfo, openAPI []byte) (int, func(), error) {
-	return httpserver.RunHTTPRouterWithShutdown(logger, router, cfg, info, openAPI, authzHTTPOptions)
+	return httpserver.RunHTTPRouter(logger, router, cfg, info, openAPI, authzHTTPOptions)
 }

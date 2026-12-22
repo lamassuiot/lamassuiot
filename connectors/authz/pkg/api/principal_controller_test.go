@@ -26,13 +26,20 @@ func (s *recordingPrincipalService) CreatePrincipal(_ context.Context, principal
 func TestCreatePrincipalAuthConfig(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {
-		name string
-		body string
-		want models.AuthConfig
+		name   string
+		body   string
+		want   models.AuthConfig
+		status int
 	}{
-		{name: "omitted", body: `{"name":"John Doe","type":"oidc"}`},
-		{name: "null", body: `{"name":"John Doe","type":"oidc","auth_config":null}`},
-		{name: "provided", body: `{"name":"John Doe","type":"oidc","auth_config":{"issuer":"example"}}`, want: models.AuthConfig{"issuer": "example"}},
+		{name: "oidc omitted", body: `{"name":"John Doe","type":"oidc"}`, status: http.StatusBadRequest},
+		{name: "oidc null", body: `{"name":"John Doe","type":"oidc","auth_config":null}`, status: http.StatusBadRequest},
+		{name: "oidc empty", body: `{"name":"John Doe","type":"oidc","auth_config":{}}`, status: http.StatusBadRequest},
+		{name: "x509 omitted", body: `{"name":"John Doe","type":"x509"}`, status: http.StatusBadRequest},
+		{name: "x509 null", body: `{"name":"John Doe","type":"x509","auth_config":null}`, status: http.StatusBadRequest},
+		{name: "x509 empty", body: `{"name":"John Doe","type":"x509","auth_config":{}}`, status: http.StatusBadRequest},
+		{name: "oidc provided", body: `{"name":"John Doe","type":"oidc","auth_config":{"claims":[]}}`, want: models.AuthConfig{"claims": []any{}}, status: http.StatusCreated},
+		{name: "x509 provided", body: `{"name":"John Doe","type":"x509","auth_config":{"match_mode":"cn","subject_cn":"client"}}`, want: models.AuthConfig{"match_mode": "cn", "subject_cn": "client"}, status: http.StatusCreated},
+		{name: "other type omitted", body: `{"name":"John Doe","type":"custom"}`, status: http.StatusCreated},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &recordingPrincipalService{}
@@ -44,7 +51,12 @@ func TestCreatePrincipalAuthConfig(t *testing.T) {
 
 			router.ServeHTTP(rec, req)
 
-			require.Equal(t, http.StatusCreated, rec.Code)
+			require.Equal(t, tc.status, rec.Code)
+			if tc.status == http.StatusBadRequest {
+				require.Nil(t, svc.created)
+				require.Contains(t, rec.Body.String(), "auth_config")
+				return
+			}
 			require.NotNil(t, svc.created)
 			require.Equal(t, tc.want, svc.created.AuthConfig)
 		})
