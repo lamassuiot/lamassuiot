@@ -21,6 +21,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
 	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
 	sdk "github.com/lamassuiot/lamassuiot/v4/sdk"
@@ -30,6 +31,11 @@ import (
 )
 
 const serviceID = "authz"
+
+var authzHTTPOptions = httpserver.Options{
+	Recovery:          true,
+	ReadHeaderTimeout: 10 * time.Second,
+}
 
 func AssembleAuthzServiceWithHTTPServer(conf authzconfig.AuthzConfig, serviceInfo models.APIServiceInfo) (*service.PrincipalManager, *engine.Engine, *service.PolicyManager, *service.IdentityResolver, int, error) {
 	principalManager, eng, policyManager, resolver, err := AssembleAuthzService(conf, serviceInfo)
@@ -76,7 +82,7 @@ func AssembleAuthzServiceWithHTTPServer(conf authzconfig.AuthzConfig, serviceInf
 		lMessaging.Infof("Event Bus publisher enabled")
 	}
 
-	httpEngine := newGinEngine(lHttp)
+	httpEngine := httpserver.NewGinEngine(lHttp, authzHTTPOptions)
 	httpGrp := httpEngine.Group("/")
 	NewAuthzRoutes(httpGrp, authzEngine, principalSvc, eng, policySvc, resolver, lHttp)
 
@@ -85,7 +91,7 @@ func AssembleAuthzServiceWithHTTPServer(conf authzconfig.AuthzConfig, serviceInf
 		openApiContent = specs.Authz
 	}
 
-	port, err := runHTTPRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent)
+	port, err := httpserver.RunHTTPRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent, authzHTTPOptions)
 	if err != nil {
 		return nil, nil, nil, nil, -1, fmt.Errorf("failed to start Authz HTTP server: %w", err)
 	}
