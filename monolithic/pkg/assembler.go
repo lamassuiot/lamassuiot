@@ -279,17 +279,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 			}
 		}
 
-		corsConfig := cors.DefaultConfig()
-		corsConfig.AllowAllOrigins = true
-		corsConfig.AllowHeaders = []string{"*"}
-
-		engine := gin.New()
-		engine.Use(
-			gin.Recovery(),
-			cors.New(corsConfig),
-			stripIncomingHeaders(),
-			clientCertsToHeaderUsingEnvoyStyle(),
-		)
+		engine := newGatewayEngine()
 
 		routeMaps := make(map[string]func(c *gin.Context))
 		routeList := make([]string, 0)
@@ -620,6 +610,24 @@ func servicesAuthzClient(authzPort int) config.AuthzClient {
 			Hostname: "127.0.0.1", Port: authzPort,
 		},
 	}}
+}
+
+// newGatewayEngine builds the gateway engine. It strips the headers in
+// gatewayStripHeaders before it adds the X-Forwarded-Client-Cert built from the TLS
+// peer certificate, so external clients cannot choose the identity services see.
+func newGatewayEngine() *gin.Engine {
+	corsConfig := cors.DefaultConfig()
+	corsConfig.AllowAllOrigins = true
+	corsConfig.AllowHeaders = []string{"*"}
+
+	engine := gin.New()
+	engine.Use(
+		gin.Recovery(),
+		cors.New(corsConfig),
+		stripIncomingHeaders(),
+		clientCertsToHeaderUsingEnvoyStyle(),
+	)
+	return engine
 }
 
 func stripIncomingHeaders() gin.HandlerFunc {

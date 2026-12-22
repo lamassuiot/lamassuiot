@@ -1,6 +1,8 @@
 package pkg
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -79,6 +81,28 @@ func TestGatewayStripsReservedHeaders(t *testing.T) {
 	for _, h := range reserved {
 		assert.Empty(t, received.Get(h), h)
 	}
+}
+
+// The assembled gateway engine must strip forged identity headers before it adds
+// the X-Forwarded-Client-Cert built from the TLS peer certificate: a forged header
+// must not survive, and only the gateway's own value may reach the services.
+func TestGatewayEngineReplacesForgedIdentityHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	id, err := newInternalIdentity()
+	require.NoError(t, err)
+	peer := []*x509.Certificate{id.cert}
+	engine := newGatewayEngine()
+	var received http.Header
+	engine.GET("/", func(c *gin.Context) { received = c.Request.Header.Clone() })
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.TLS = &tls.ConnectionState{PeerCertificates: peer}
+	req.Header.Set("X-Principal-Id", "forged")
+	req.Header.Set("X-Forwarded-Client-Cert", "forged")
+
+	engine.ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.Empty(t, received.Get("X-Principal-Id"))
+	assert.Equal(t, []string{envoyStyleClientCertHeader(peer)}, received.Values("X-Forwarded-Client-Cert"))
 }
 
 // Services run with authorization disabled only when no authz service runs; with one,
