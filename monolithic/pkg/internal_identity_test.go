@@ -68,7 +68,7 @@ func TestGatewayStripsReservedHeaders(t *testing.T) {
 	var received http.Header
 	router.Use(stripIncomingHeaders())
 	router.GET("/", func(c *gin.Context) { received = c.Request.Header.Clone() })
-	reserved := []string{"X-Principal-Id", "X-Lms-Source", "X-Request-Id", "X-Forwarded-Cert", "X-Forwarded-Client-Cert", "Ssl-Client-Cert", "X-Amzn-Mtls-Clientcert"}
+	reserved := []string{"X-Principal-Id", "X-Lms-Source", "X-Request-Id", "X-Forwarded-Cert", "X-Forwarded-Client-Cert", "Ssl-Client-Cert", "X-Amzn-Mtls-Clientcert", "X-Forwarded-Tls-Client-Cert"}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	for _, h := range reserved {
 		req.Header.Set(h, "forged")

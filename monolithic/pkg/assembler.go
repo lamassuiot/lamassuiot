@@ -600,9 +600,10 @@ var gatewayStripHeaders = []string{
 	"X-Lms-Source",
 	"X-Request-Id", // gateway assigns its own UUID downstream
 	"X-Forwarded-Cert",
-	"X-Forwarded-Client-Cert", // set by gateway after TLS inspection
-	"Ssl-Client-Cert",         // nginx mTLS proxy header
-	"X-Amzn-Mtls-Clientcert",  // AWS ALB mTLS header
+	"X-Forwarded-Client-Cert",     // set by gateway after TLS inspection
+	"Ssl-Client-Cert",             // nginx mTLS proxy header
+	"X-Amzn-Mtls-Clientcert",      // AWS ALB mTLS header
+	"X-Forwarded-Tls-Client-Cert", // Traefik mTLS header
 }
 
 // servicesAuthzClient is the authz client of every service: the authz service
