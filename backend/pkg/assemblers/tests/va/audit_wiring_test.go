@@ -6,8 +6,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
-	audit "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
+	audit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/sirupsen/logrus"
@@ -17,7 +17,7 @@ import (
 func TestAssembledCRLPublishesAuditForJob(t *testing.T) {
 	svc, err := StartVAServiceTestServer(t)
 	require.NoError(t, err)
-	sub, err := eventbus.NewEventBusSubscriber(serverTest.EventBus.Config, uuid.NewV7().String(), logrus.NewEntry(logrus.New()))
+	sub, err := coreeventbus.NewEventBusSubscriber(serverTest.EventBus.Config, uuid.NewV7().String(), logrus.NewEntry(logrus.New()))
 	require.NoError(t, err)
 	defer sub.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

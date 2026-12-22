@@ -6,16 +6,19 @@ import (
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	cebuilder "github.com/lamassuiot/lamassuiot/v4/backend/pkg/cryptoengines/builder"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	auditpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	otel "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/otel"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/storage/builder"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -31,7 +34,7 @@ func AssembleKMSServiceWithHTTPServer(conf config.KMSConfig, serviceInfo models.
 
 	lHttp := helpers.SetupLogger(conf.Server.LogLevel, "KMS", "HTTP Server")
 
-	httpEngine := routes.NewGinEngine(lHttp)
+	httpEngine := httpserver.NewGinEngine(lHttp, httpserver.Options{})
 	httpGrp := httpEngine.Group("/")
 	routes.NewKMSHTTPLayer(httpGrp, *kmsService, conf.AuthzClient, lHttp)
 
@@ -40,7 +43,7 @@ func AssembleKMSServiceWithHTTPServer(conf config.KMSConfig, serviceInfo models.
 		openApiContent = specs.KMS
 	}
 
-	port, err := routes.RunHttpRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent)
+	port, err := httpserver.RunHTTPRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent, httpserver.Options{})
 	if err != nil {
 		return nil, -1, fmt.Errorf("could not run KMS Service http server: %s", err)
 	}
@@ -96,25 +99,25 @@ func AssembleKMSService(conf config.KMSConfig, serviceInfo models.APIServiceInfo
 
 	if conf.PublisherEventBus.Enabled {
 		log.Infof("Event Bus is enabled")
-		pub, err := eventbus.NewEventBusPublisher(conf.PublisherEventBus, "kms", lMessage)
+		pub, err := coreeventbus.NewEventBusPublisher(conf.PublisherEventBus, "kms", lMessage)
 		if err != nil {
 			return nil, fmt.Errorf("could not create Event Bus publisher: %s", err)
 		}
 
-		eventPublisher := &eventpub.CloudEventPublisher{
+		eventPublisher := &coreeventpub.CloudEventPublisher{
 			Publisher: pub,
 			ServiceID: "kms",
 			Logger:    lMessage,
 		}
 
-		auditPublisher := &eventpub.CloudEventPublisher{
+		auditPublisher := &coreeventpub.CloudEventPublisher{
 			Publisher: pub,
 			ServiceID: "kms",
 			Logger:    lAudit,
 		}
 
 		svc = eventpub.NewKMSEventBusPublisher(eventPublisher)(svc)
-		svc = auditpub.NewKMSAuditEventBusPublisher(*auditpub.NewAuditPublisher(auditPublisher))(svc)
+		svc = auditpub.NewKMSAuditEventBusPublisher(*coreaudit.NewAuditPublisher(auditPublisher))(svc)
 	}
 
 	// The tracer goes outermost, so its span encloses the audit middleware too:

@@ -34,6 +34,14 @@ func RegisterEventBusEngine(provider string, builder EventBusBuilder) {
 	engines[provider] = builder
 }
 
+// UnregisterEventBusEngine removes a provider registered with RegisterEventBusEngine.
+func UnregisterEventBusEngine(provider string) {
+	enginesMu.Lock()
+	defer enginesMu.Unlock()
+
+	delete(engines, provider)
+}
+
 func GetEventBusEngine(provider string, config any, serviceId string, logger *logrus.Entry) (EventBusEngine, error) {
 	enginesMu.RLock()
 	builder, ok := engines[provider]

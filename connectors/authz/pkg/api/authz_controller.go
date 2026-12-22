@@ -12,6 +12,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/engine"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
 	lamassu "github.com/lamassuiot/lamassuiot/v4/core"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/sirupsen/logrus"
 )
 
@@ -490,7 +491,7 @@ func enrichContextByAuthMaterial(ctx context.Context, authType string, authMater
 	credential := authMaterial
 	if authType == "oidc" {
 		if tokenStr, ok := authMaterial.(string); ok {
-			if claims, err := decodeJWTPayload(tokenStr); err == nil {
+			if claims, err := helpers.DecodeJWTPayload(tokenStr); err == nil {
 				credential = claims
 			}
 		}

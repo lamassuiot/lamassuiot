@@ -144,7 +144,7 @@ qp := &resources.QueryParameters{
 
 #### 1. Query Parameter Parsing
 
-Modify `backend/pkg/controllers/utils.go` in the `FilterQuery` function:
+Modify `core/pkg/query/query.go` in the `FilterQuery` function:
 
 ```go
 case "sort_by":
@@ -338,7 +338,7 @@ The implementation includes multiple layers of protection against SQL injection:
 **Layer 1: Controller Validation**
 
 ```go
-// In backend/pkg/controllers/utils.go
+// In core/pkg/query/query.go
 func isValidJsonPath(jsonPath string) bool {
     // Must start with $. or $[
     if !strings.HasPrefix(jsonPath, "$.") && !strings.HasPrefix(jsonPath, "$[") {
@@ -626,7 +626,7 @@ All SQL injection attempts are rejected:
 
 ### Phase 1: Backend Implementation (Week 1-2)
 1. Update `core/pkg/resources/query.go` (add `JsonPathExpr` field)
-2. Implement parsing in `backend/pkg/controllers/utils.go`
+2. Implement parsing in `core/pkg/query/query.go`
 3. Implement PostgreSQL query generation in `engines/storage/postgres/utils.go`
 4. Add unit tests for parsing and conversion
 
@@ -868,13 +868,13 @@ LIMIT 10;
 
 ### Code Changes
 - [x] Update `core/pkg/resources/query.go` - add `JsonPathExpr` field
-- [x] Update `backend/pkg/controllers/utils.go` - parse JSONPath syntax
+- [x] Update `core/pkg/query/query.go` - parse JSONPath syntax
 - [x] Update `engines/storage/postgres/utils.go` - generate JSONPath ORDER BY
 - [x] Add `convertJsonPathToPostgresPath()` helper function
 - [x] Add `buildJsonPathOrderClause()` helper function with type-aware CASE expression
 - [x] Update bookmark encoding/decoding logic
 - [x] Add validation for JSONPath expressions in controllers
-- [x] Add unit tests for parsing logic (`backend/pkg/controllers/utils_test.go::TestFilterQuery_JsonPathSort`)
+- [x] Add unit tests for parsing logic (`core/pkg/query/filter_query_test.go::TestFilterQuery_JsonPathSort`)
 - [x] Add integration tests for device manager (`engines/storage/postgres/test/device_sort_jsonpath_test.go`)
   - [x] String sorting (environment field)
   - [x] Numeric sorting (priority field) 
@@ -934,15 +934,15 @@ This section provides a detailed, step-by-step implementation plan designed for 
 
 ### Step 2: Query Parameter Parsing
 **Goal:** Update the controller logic to parse the `[jsonpath]` syntax from query parameters.
-*   **Action:** Edit `backend/pkg/controllers/utils.go`.
-*   **Target Function:** `FilterQuery` (or the function responsible for parsing separate `sort_by` params).
+*   **Action:** Edit `core/pkg/query/query.go`.
+*   **Target Function:** `FilterQuery`, which delegates `sort_by` parsing to `applySortParameter`.
 *   **Changes:**
     *   Implement the logic to detect `[jsonpath]` in the `sort_by` parameter value.
     *   Split the string to extract the field name and the JSONPath expression.
     *   Validate that the field exists in `filterFieldMap` and is of type `resources.JsonFilterFieldType`.
     *   Populate the `SortOptions.JsonPathExpr` field in the query parameters object.
 *   **Validation Logic:** ensure `$.` prefix check is implemented.
-*   **Verification:** Create a unit test in `backend/pkg/controllers/utils_test.go` that passes a `sort_by` string with `[jsonpath]` and asserts the returned `QueryParams` has the correct `JsonPathExpr`.
+*   **Verification:** Create a unit test in `core/pkg/query/filter_query_test.go` that passes a `sort_by` string with `[jsonpath]` and asserts the returned `QueryParams` has the correct `JsonPathExpr`.
 
 ### Step 3: PostgreSQL Query Generation
 **Goal:** Implement the translation from JSONPath to PostgreSQL SQL operators.
@@ -1009,8 +1009,8 @@ This RFC proposed a natural extension to Lamassu's existing JSONPath filtering c
 
 **Files Modified:**
 - [core/pkg/resources/query.go](core/pkg/resources/query.go) - Added `JsonPathExpr` field
-- [backend/pkg/controllers/utils.go](backend/pkg/controllers/utils.go) - Parse `[jsonpath]` syntax
-- [backend/pkg/controllers/utils_test.go](backend/pkg/controllers/utils_test.go) - Unit test
+- [core/pkg/query/query.go](core/pkg/query/query.go) - Parse `[jsonpath]` syntax
+- [core/pkg/query/filter_query_test.go](core/pkg/query/filter_query_test.go) - Unit test
 - [engines/storage/postgres/utils.go](engines/storage/postgres/utils.go) - PostgreSQL query generation
 - [engines/storage/postgres/test/device_sort_jsonpath_test.go](engines/storage/postgres/test/device_sort_jsonpath_test.go) - Integration tests (4 test cases)
 - [docs/internal-specs/rfc-002-filtering.md](rfc-002-filtering.md) - User documentation with examples

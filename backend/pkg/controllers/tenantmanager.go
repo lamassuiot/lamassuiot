@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	corequery "github.com/lamassuiot/lamassuiot/v4/core/pkg/query"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
@@ -21,7 +22,7 @@ func NewTenantManagerHttpRoutes(svc services.TenantManagerService) *tenantManage
 }
 
 func (r *tenantManagerHttpRoutes) GetTenants(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.TenantFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.TenantFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return

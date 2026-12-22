@@ -11,6 +11,7 @@ import (
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -26,7 +27,7 @@ func AssembleTenantManagerServiceWithHTTPServer(conf config.TenantManagerConfig,
 
 	lHttp := helpers.SetupLogger(conf.Server.LogLevel, "Tenant Manager", "HTTP Server")
 
-	httpEngine := routes.NewGinEngine(lHttp)
+	httpEngine := httpserver.NewGinEngine(lHttp, httpserver.Options{})
 	httpGrp := httpEngine.Group("/")
 	routes.NewTenantManagerHTTPLayer(httpGrp, *service, conf.AuthzClient, lHttp)
 
@@ -35,7 +36,7 @@ func AssembleTenantManagerServiceWithHTTPServer(conf config.TenantManagerConfig,
 		openApiContent = specs.TenantManager
 	}
 
-	port, err := routes.RunHttpRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent)
+	port, err := httpserver.RunHTTPRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent, httpserver.Options{})
 	if err != nil {
 		return nil, -1, fmt.Errorf("could not run Tenant Manager http server: %s", err)
 	}

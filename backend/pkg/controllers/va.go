@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	corequery "github.com/lamassuiot/lamassuiot/v4/core/pkg/query"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/sirupsen/logrus"
@@ -125,7 +126,7 @@ func (r *vaHttpRoutes) CRL(ctx *gin.Context) {
 }
 
 func (r *vaHttpRoutes) GetCRLSettingsList(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.CRLSettingsFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.CRLSettingsFilterableFields)
 	if err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"err": err.Error()})
 		return

@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/api/dto"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
 )
@@ -38,12 +37,6 @@ func replyPolicyNotFound(c *gin.Context, err error, policyID string) bool {
 		Details: map[string]string{"policyId": policyID},
 	})
 	return true
-}
-
-// decodeJWTPayload extracts claims from a JWT token for log context enrichment.
-// No signature verification is performed — auth uses OIDCMatcher with full verification.
-func decodeJWTPayload(token string) (map[string]any, error) {
-	return helpers.DecodeJWTPayload(token)
 }
 
 func replyTenantCheckUnavailable(c *gin.Context, err error) bool {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	svcmock "github.com/lamassuiot/lamassuiot/v4/core/pkg/services/mock"
@@ -83,7 +84,7 @@ func withoutID(tc subjectCase) subjectCase {
 func TestCAAuditRecordsNameTheirResource(t *testing.T) {
 	build := func(c *captureAudit) (any, *mock.Mock) {
 		next := new(svcmock.MockCAService)
-		return NewCAAuditEventBusPublisher(*NewAuditPublisher(c))(next), &next.Mock
+		return NewCAAuditEventBusPublisher(*coreaudit.NewAuditPublisher(c))(next), &next.Mock
 	}
 	ca := &models.CACertificate{ID: "ca-1"}
 	crt := &models.Certificate{SerialNumber: "0a0b"}
@@ -116,7 +117,7 @@ func TestCAAuditRecordsNameTheirResource(t *testing.T) {
 func TestKMSAuditRecordsNameTheirResource(t *testing.T) {
 	build := func(c *captureAudit) (any, *mock.Mock) {
 		next := new(svcmock.MockKMSService)
-		return NewKMSAuditEventBusPublisher(*NewAuditPublisher(c))(next), &next.Mock
+		return NewKMSAuditEventBusPublisher(*coreaudit.NewAuditPublisher(c))(next), &next.Mock
 	}
 	// A key may be requested by alias or digest: the record names it by its id
 	// once the service returns it.
@@ -139,7 +140,7 @@ func TestKMSAuditRecordsNameTheirResource(t *testing.T) {
 func TestDeviceManagerAuditRecordsNameTheirResource(t *testing.T) {
 	build := func(c *captureAudit) (any, *mock.Mock) {
 		next := new(svcmock.MockDeviceManagerService)
-		return NewDeviceAuditEventPublisher(*NewAuditPublisher(c))(next), &next.Mock
+		return NewDeviceAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next), &next.Mock
 	}
 	device := &models.Device{ID: "device-1"}
 	group := &models.DeviceGroup{ID: "group-1"}
@@ -159,7 +160,7 @@ func TestDeviceManagerAuditRecordsNameTheirResource(t *testing.T) {
 func TestDMSAuditRecordsNameTheirResource(t *testing.T) {
 	build := func(c *captureAudit) (any, *mock.Mock) {
 		next := new(svcmock.MockDMSManagerService)
-		return NewDmsAuditEventPublisher(*NewAuditPublisher(c))(next), &next.Mock
+		return NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next), &next.Mock
 	}
 	dms := &models.DMS{ID: "dms-1"}
 	crt := &x509.Certificate{SerialNumber: big.NewInt(1)}
@@ -180,7 +181,7 @@ func TestDMSAuditRecordsNameTheirResource(t *testing.T) {
 func TestCRLAuditRecordsNameTheirResource(t *testing.T) {
 	build := func(c *captureAudit) (any, *mock.Mock) {
 		next := new(svcmock.MockVAService)
-		return NewCRLAuditEventPublisher(*NewAuditPublisher(c))(next), &next.Mock
+		return NewCRLAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next), &next.Mock
 	}
 	settings := &models.CRLSettings{}
 	assertAuditSubjects(t, build, []subjectCase{
@@ -200,7 +201,7 @@ func TestNestedBindingAuditNamesTheDeviceAndEnrollNamesTheDMS(t *testing.T) {
 	subjects := map[string]string{}
 	pub := subjectsByType(subjects)
 	next := &svcmock.MockDMSManagerService{}
-	svc := NewDmsAuditEventPublisher(*NewAuditPublisher(pub))(next)
+	svc := NewDmsAuditEventPublisher(*coreaudit.NewAuditPublisher(pub))(next)
 	next.On("BindIdentityToDevice", mock.Anything, mock.Anything).Return(&models.BindIdentityToDeviceOutput{}, nil)
 	next.On("Enroll", mock.Anything, mock.Anything, "dms-1").Run(func(args mock.Arguments) {
 		_, err := svc.BindIdentityToDevice(args.Get(0).(context.Context), services.BindIdentityToDeviceInput{DeviceID: "device-1"})
