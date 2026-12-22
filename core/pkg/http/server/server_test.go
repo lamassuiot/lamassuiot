@@ -83,16 +83,31 @@ func TestRunHTTPRouterRejectsInvalidClientCA(t *testing.T) {
 
 func ptrString(s string) *string { return &s }
 
-func TestServerTLSConfigRequestModeDoesNotRequireClientCA(t *testing.T) {
-	auth := cconfig.HttpServerAuthentication{}
-	auth.MutualTLS.Enabled = true
-	auth.MutualTLS.ValidationMode = cconfig.Request
+// In request and any modes Go never verifies the client certificate against
+// ClientCAs; the list would only stop clients from sending certificates of
+// other issuers. These modes therefore neither need nor advertise a client CA.
+func TestServerTLSConfigUnverifiedModesDoNotUseClientCA(t *testing.T) {
+	for _, tc := range []struct {
+		mode cconfig.MutualTLSMode
+		auth tls.ClientAuthType
+	}{
+		{mode: cconfig.Request, auth: tls.RequestClientCert},
+		{mode: cconfig.Any, auth: tls.RequireAnyClientCert},
+	} {
+		t.Run(string(tc.mode), func(t *testing.T) {
+			auth := cconfig.HttpServerAuthentication{}
+			auth.MutualTLS.Enabled = true
+			auth.MutualTLS.ValidationMode = tc.mode
+			auth.MutualTLS.CACertificateFile = filepath.Join(t.TempDir(), "missing-ca.pem")
 
-	tlsConfig, err := ServerTLSConfig(logrus.NewEntry(logrus.New()), auth)
+			tlsConfig, err := ServerTLSConfig(logrus.NewEntry(logrus.New()), auth)
 
-	require.NoError(t, err)
-	require.Equal(t, tls.RequestClientCert, tlsConfig.ClientAuth)
-	require.Nil(t, tlsConfig.ClientCAs)
+			require.NoError(t, err)
+			require.Equal(t, tc.auth, tlsConfig.ClientAuth)
+			require.Nil(t, tlsConfig.ClientCAs)
+			require.Equal(t, uint16(tls.VersionTLS12), tlsConfig.MaxVersion)
+		})
+	}
 }
 
 // Recovery must also cover the built-in middlewares (extractors, logger), not
@@ -201,7 +216,7 @@ func TestServerTLSConfigPreservesMutualTLSModes(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, tlsConfig)
 			require.Equal(t, tt.auth, tlsConfig.ClientAuth)
-			if tt.auth == tls.RequestClientCert {
+			if tt.auth == tls.RequestClientCert || tt.auth == tls.RequireAnyClientCert {
 				require.Nil(t, tlsConfig.ClientCAs)
 			} else {
 				require.NotNil(t, tlsConfig.ClientCAs)

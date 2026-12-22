@@ -68,15 +68,18 @@ func ServerTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuth
 		return nil, nil
 	}
 
-	clientAuth := tls.RequireAndVerifyClientCert
 	switch authentication.MutualTLS.ValidationMode {
-	case cconfig.Any:
-		clientAuth = tls.RequireAnyClientCert
-	case cconfig.Request:
-		// Request mode leaves certificate validation to the application. Do not
-		// load or advertise a CA list that would suppress other client certificates.
+	case cconfig.Any, cconfig.Request:
+		// These modes leave certificate validation to the application: Go never
+		// checks the client certificate against ClientCAs. Do not load or
+		// advertise a CA list, which would only stop clients from sending
+		// certificates issued by other CAs.
+		clientAuth := tls.RequestClientCert
+		if authentication.MutualTLS.ValidationMode == cconfig.Any {
+			clientAuth = tls.RequireAnyClientCert
+		}
 		return &tls.Config{
-			ClientAuth: tls.RequestClientCert,
+			ClientAuth: clientAuth,
 			MaxVersion: tls.VersionTLS12,
 		}, nil
 	case cconfig.Strict, "":
@@ -96,7 +99,7 @@ func ServerTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuth
 	logger.Debugf("mTLS requests will be accepted when client presents a certificate issued by CA with subject '%s'", caCert.Subject.String())
 
 	return &tls.Config{
-		ClientAuth: clientAuth,
+		ClientAuth: tls.RequireAndVerifyClientCert,
 		ClientCAs:  clientCAs,
 		MaxVersion: tls.VersionTLS12,
 	}, nil
