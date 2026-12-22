@@ -54,6 +54,9 @@ func (ctrl *AuthzController) Authorize(c *gin.Context) {
 			})
 			return
 		}
+		if replyTenantCheckUnavailable(c, err) {
+			return
+		}
 		replyInternalError(c, "Failed to get principal policies", err)
 		return
 	}
@@ -108,6 +111,9 @@ func (ctrl *AuthzController) GetFilter(c *gin.Context) {
 			})
 			return
 		}
+		if replyTenantCheckUnavailable(c, err) {
+			return
+		}
 		replyInternalError(c, "Failed to get principal policies", err)
 		return
 	}
@@ -156,6 +162,9 @@ func (ctrl *AuthzController) MatchAndAuthorize(c *gin.Context) {
 				Error:   "Access denied",
 				Details: map[string]string{"reason": err.Error()},
 			})
+			return
+		}
+		if replyTenantCheckUnavailable(c, err) {
 			return
 		}
 		replyInternalError(c, "Failed to resolve principals", err)
@@ -302,6 +311,9 @@ func (ctrl *AuthzController) MatchAndGetFilter(c *gin.Context) {
 				Error:   "Access denied",
 				Details: map[string]string{"reason": err.Error()},
 			})
+			return
+		}
+		if replyTenantCheckUnavailable(c, err) {
 			return
 		}
 		replyInternalError(c, "Failed to resolve principals", err)

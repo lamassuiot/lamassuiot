@@ -321,3 +321,12 @@ func (s *GormPrincipalStore) ListForTenant(ctx context.Context, tenantID string,
 	}
 	return rows, nextBookmark, nil
 }
+
+func (s *GormPrincipalStore) IsAssociated(ctx context.Context, tenantID, principalID string) (bool, error) {
+	var count int64
+	if err := s.db.WithContext(ctx).Model(&models.TenantPrincipal{}).
+		Where("tenant_id = ? AND principal_id = ?", tenantID, principalID).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("check association: %w", err)
+	}
+	return count > 0, nil
+}

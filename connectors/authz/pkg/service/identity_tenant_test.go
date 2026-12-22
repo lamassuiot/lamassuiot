@@ -117,3 +117,25 @@ func TestIdentityResolverFiltersPrincipalsByTenant(t *testing.T) {
 		assert.True(t, errors.Is(err, ErrNoMatch))
 	})
 }
+
+func TestIdentityResolverRequiresCheckerWhenTenantRequested(t *testing.T) {
+	resolver := NewIdentityResolver(
+		&stubMatcher{principals: []string{"p1"}},
+		&stubGrantStore{grants: map[string][]models.PrincipalPolicy{}},
+		&stubPolicyLoader{policies: map[string]*models.Policy{}},
+	)
+
+	t.Run("without tenant_id resolves as before", func(t *testing.T) {
+		_, principals, err := resolver.Resolve(context.Background(), "jwt", "oidc")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"p1"}, principals)
+	})
+
+	t.Run("with tenant_id and no checker returns ErrTenantCheckUnavailable", func(t *testing.T) {
+		ctx := core.WithTenantID(context.Background(), "tenant-a")
+		_, _, err := resolver.Resolve(ctx, "jwt", "oidc")
+		require.Error(t, err)
+		assert.True(t, errors.Is(err, ErrTenantCheckUnavailable))
+		assert.False(t, errors.Is(err, ErrTenantAccessDenied))
+	})
+}

@@ -1,11 +1,13 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/api/dto"
+	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
 )
 
 // replyBadRequest writes a 400 with a validation error detail. Used for both
@@ -42,4 +44,15 @@ func replyPolicyNotFound(c *gin.Context, err error, policyID string) bool {
 // No signature verification is performed — auth uses OIDCMatcher with full verification.
 func decodeJWTPayload(token string) (map[string]any, error) {
 	return helpers.DecodeJWTPayload(token)
+}
+
+func replyTenantCheckUnavailable(c *gin.Context, err error) bool {
+	if !errors.Is(err, service.ErrTenantCheckUnavailable) {
+		return false
+	}
+	c.JSON(http.StatusServiceUnavailable, dto.ErrorResponse{
+		Error:   "Tenant access could not be verified",
+		Details: map[string]string{"error": err.Error()},
+	})
+	return true
 }

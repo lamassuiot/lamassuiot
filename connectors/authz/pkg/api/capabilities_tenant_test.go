@@ -3,6 +3,8 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -63,4 +65,40 @@ func TestCapabilitiesControllerEnforcesTenantID(t *testing.T) {
 
 		assert.Equal(t, http.StatusForbidden, w.Code)
 	})
+}
+
+type capFailingTenantChecker struct{}
+
+func (capFailingTenantChecker) IsPrincipalInTenant(context.Context, string, string) (bool, error) {
+	return false, fmt.Errorf("%w: %w", service.ErrTenantCheckUnavailable, errors.New("connection refused"))
+}
+
+func TestCapabilitiesControllerReturns503WhenTenantCheckFails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	resolver := service.NewIdentityResolver(&capStubMatcher{principals: []string{"p-tenant-a"}}, nil, nil)
+	resolver.SetTenantPrincipalChecker(capFailingTenantChecker{})
+
+	ctrl := NewCapabilitiesController(nil, nil, nil, resolver, logrus.NewEntry(logrus.New()))
+	router := gin.New()
+	router.POST("/capabilities/global", ctrl.GetGlobalCapabilities)
+	router.POST("/match/capabilities/global", ctrl.MatchAndGetGlobalCapabilities)
+
+	cases := map[string]struct {
+		path string
+		body string
+	}{
+		"by principal_id":  {"/capabilities/global", `{"principal_id":"p-tenant-a","tenant_id":"tenant-a"}`},
+		"by auth material": {"/match/capabilities/global", `{"auth_type":"oidc","auth_material":"jwt-token","tenant_id":"tenant-a"}`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+		})
+	}
 }

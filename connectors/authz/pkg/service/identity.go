@@ -43,6 +43,19 @@ func (tenantAccessDeniedError) Is(target error) bool {
 // but none of them is associated with the tenant_id in ctx.
 var ErrTenantAccessDenied error = tenantAccessDeniedError{}
 
+type tenantCheckUnavailableError struct{}
+
+func (tenantCheckUnavailableError) Error() string {
+	return "tenant access could not be verified"
+}
+func (tenantCheckUnavailableError) HTTPStatusCode() int { return http.StatusServiceUnavailable }
+func (tenantCheckUnavailableError) Is(target error) bool {
+	_, ok := target.(tenantCheckUnavailableError)
+	return ok
+}
+
+var ErrTenantCheckUnavailable error = tenantCheckUnavailableError{}
+
 // TenantPrincipalChecker verifies whether a principal is associated with a tenant.
 type TenantPrincipalChecker interface {
 	IsPrincipalInTenant(ctx context.Context, tenantID, principalID string) (bool, error)
@@ -64,12 +77,12 @@ func (r *IdentityResolver) SetTenantPrincipalChecker(checker TenantPrincipalChec
 }
 
 func (r *IdentityResolver) filterPrincipalsByTenant(ctx context.Context, principalIDs []string) ([]string, error) {
-	if r.tenantChecker == nil {
-		return principalIDs, nil
-	}
 	tenantID, ok := core.TenantIDFromContext(ctx)
 	if !ok {
 		return principalIDs, nil
+	}
+	if r.tenantChecker == nil {
+		return nil, ErrTenantCheckUnavailable
 	}
 
 	filtered := make([]string, 0, len(principalIDs))
@@ -229,6 +242,10 @@ func (r *IdentityResolver) ResolveSubjects(ctx context.Context, authMaterial any
 
 	if len(subjects) == 0 {
 		return nil, nil, ErrNoMatch
+	}
+
+	if _, ok := core.TenantIDFromContext(ctx); ok && r.tenantChecker == nil {
+		return nil, nil, ErrTenantCheckUnavailable
 	}
 
 	if r.tenantChecker != nil {

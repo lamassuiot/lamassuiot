@@ -78,3 +78,25 @@ func TestGormPrincipalStore_ListForTenant(t *testing.T) {
 	require.Len(t, associations, 1)
 	assert.Equal(t, "user-1", associations[0].PrincipalID)
 }
+
+func TestGormPrincipalStore_IsAssociated(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx := context.Background()
+	require.NoError(t, s.Create(ctx, &models.Principal{
+		ID:         "user-1",
+		Name:       "John Doe",
+		Type:       "oidc",
+		AuthConfig: models.AuthConfig{"claims": []any{}},
+		Active:     true,
+	}))
+	require.NoError(t, s.Associate(ctx, "tenant-1", "user-1", "admin"))
+
+	associated, err := s.IsAssociated(ctx, "tenant-1", "user-1")
+	require.NoError(t, err)
+	assert.True(t, associated)
+
+	associated, err = s.IsAssociated(ctx, "tenant-2", "user-1")
+	require.NoError(t, err)
+	assert.False(t, associated)
+}

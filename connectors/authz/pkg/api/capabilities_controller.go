@@ -60,6 +60,9 @@ func (c *CapabilitiesController) GetGlobalCapabilities(ctx *gin.Context) {
 				ctx.JSON(http.StatusForbidden, dto.ErrorResponse{Error: err.Error()})
 				return
 			}
+			if replyTenantCheckUnavailable(ctx, err) {
+				return
+			}
 			log.WithFields(logrus.Fields{"error": err}).Error("tenant check failed")
 			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{Error: "Failed to check tenant access: " + err.Error()})
 			return
@@ -99,6 +102,9 @@ func (c *CapabilitiesController) MatchAndGetGlobalCapabilities(ctx *gin.Context)
 	if err != nil {
 		if errors.Is(err, service.ErrTenantAccessDenied) {
 			ctx.JSON(http.StatusForbidden, dto.ErrorResponse{Error: err.Error()})
+			return
+		}
+		if replyTenantCheckUnavailable(ctx, err) {
 			return
 		}
 		log.WithFields(logrus.Fields{"auth_type": req.AuthType, "error": err}).Error("match principals failed")
@@ -150,6 +156,9 @@ func (c *CapabilitiesController) GetEntityCapabilities(ctx *gin.Context) {
 				ctx.JSON(http.StatusForbidden, dto.ErrorResponse{Error: err.Error()})
 				return
 			}
+			if replyTenantCheckUnavailable(ctx, err) {
+				return
+			}
 			log.WithFields(logrus.Fields{"error": err}).Error("tenant check failed")
 			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{Error: "Failed to check tenant access: " + err.Error()})
 			return
@@ -194,6 +203,9 @@ func (c *CapabilitiesController) MatchAndGetEntityCapabilities(ctx *gin.Context)
 	if err != nil {
 		if errors.Is(err, service.ErrTenantAccessDenied) {
 			ctx.JSON(http.StatusForbidden, dto.ErrorResponse{Error: err.Error()})
+			return
+		}
+		if replyTenantCheckUnavailable(ctx, err) {
 			return
 		}
 		log.WithFields(logrus.Fields{"auth_type": req.AuthType, "error": err}).Error("match principals failed")
