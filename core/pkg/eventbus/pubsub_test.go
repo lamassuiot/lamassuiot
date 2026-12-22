@@ -1,6 +1,7 @@
 package eventbus
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -54,38 +55,76 @@ func TestOtelPublisherDecorator(t *testing.T) {
 	require.EqualError(t, failing.Publish("topic", msg), "publish failed")
 }
 
-func TestEventBusConstructorsUseRegisteredEngine(t *testing.T) {
-	coreeventbus.RegisterEventBusEngine("test-pubsub", func(string, any, string, *logrus.Entry) (coreeventbus.EventBusEngine, error) {
-		return &testEngine{}, nil
+func registerTestEngine(t *testing.T, provider string, engine coreeventbus.EventBusEngine) cconfig.EventBusEngine {
+	t.Helper()
+	coreeventbus.RegisterEventBusEngine(provider, func(string, any, string, *logrus.Entry) (coreeventbus.EventBusEngine, error) {
+		return engine, nil
 	})
-	conf := cconfig.EventBusEngine{Provider: "test-pubsub"}
-	subscriber, err := NewEventBusSubscriber(conf, "service", logrus.NewEntry(logrus.New()))
+	t.Cleanup(func() { coreeventbus.UnregisterEventBusEngine(provider) })
+	return cconfig.EventBusEngine{Provider: cconfig.EventBusProvider(provider)}
+}
+
+func TestEventBusConstructorsUseRegisteredEngine(t *testing.T) {
+	logger := logrus.NewEntry(logrus.New())
+	conf := registerTestEngine(t, "test-pubsub", &testEngine{})
+	subscriber, err := NewEventBusSubscriber(conf, "service", logger)
 	require.NoError(t, err)
-	require.Nil(t, subscriber)
-	publisher, err := NewEventBusPublisher(conf, "service", logrus.NewEntry(logrus.New()))
+	require.NotNil(t, subscriber)
+	publisher, err := NewEventBusPublisher(conf, "service", logger)
 	require.NoError(t, err)
 	require.NotNil(t, publisher)
 
-	coreeventbus.RegisterEventBusEngine("test-pubsub-error", func(string, any, string, *logrus.Entry) (coreeventbus.EventBusEngine, error) {
-		return &errorEngine{}, nil
-	})
-	errorConf := cconfig.EventBusEngine{Provider: "test-pubsub-error"}
-	_, err = NewEventBusSubscriber(errorConf, "service", logrus.NewEntry(logrus.New()))
+	errorConf := registerTestEngine(t, "test-pubsub-error", &errorEngine{})
+	_, err = NewEventBusSubscriber(errorConf, "service", logger)
 	require.Error(t, err)
-	_, err = NewEventBusPublisher(errorConf, "service", logrus.NewEntry(logrus.New()))
+	_, err = NewEventBusPublisher(errorConf, "service", logger)
 	require.Error(t, err)
 
 	unknownConf := cconfig.EventBusEngine{Provider: "unregistered"}
-	_, err = NewEventBusSubscriber(unknownConf, "service", logrus.NewEntry(logrus.New()))
+	_, err = NewEventBusSubscriber(unknownConf, "service", logger)
 	require.EqualError(t, err, `event bus provider "unregistered" is not registered`)
-	_, err = NewEventBusPublisher(unknownConf, "service", logrus.NewEntry(logrus.New()))
+	_, err = NewEventBusPublisher(unknownConf, "service", logger)
 	require.EqualError(t, err, `event bus provider "unregistered" is not registered`)
+}
+
+// Callers use the returned subscriber or publisher without a nil check, so an
+// engine that returns (nil, nil) must surface as an error, not a nil value.
+func TestEventBusConstructorsRejectNilFromEngine(t *testing.T) {
+	logger := logrus.NewEntry(logrus.New())
+	conf := registerTestEngine(t, "test-pubsub-nil", &nilEngine{})
+
+	subscriber, err := NewEventBusSubscriber(conf, "service", logger)
+	require.EqualError(t, err, `event bus provider "test-pubsub-nil" returned no subscriber`)
+	require.Nil(t, subscriber)
+	publisher, err := NewEventBusPublisher(conf, "service", logger)
+	require.EqualError(t, err, `event bus provider "test-pubsub-nil" returned no publisher`)
+	require.Nil(t, publisher)
+}
+
+func TestUnregisterEventBusEngine(t *testing.T) {
+	conf := registerTestEngine(t, "test-pubsub-unregister", &testEngine{})
+	coreeventbus.UnregisterEventBusEngine("test-pubsub-unregister")
+
+	_, err := NewEventBusPublisher(conf, "service", logrus.NewEntry(logrus.New()))
+	require.EqualError(t, err, `event bus provider "test-pubsub-unregister" is not registered`)
 }
 
 type testEngine struct{}
 
-func (*testEngine) Subscriber() (message.Subscriber, error) { return nil, nil }
+func (*testEngine) Subscriber() (message.Subscriber, error) { return &testSubscriber{}, nil }
 func (*testEngine) Publisher() (message.Publisher, error)   { return &testPublisher{}, nil }
+
+type testSubscriber struct{}
+
+func (*testSubscriber) Subscribe(context.Context, string) (<-chan *message.Message, error) {
+	return nil, nil
+}
+func (*testSubscriber) Close() error { return nil }
+
+type nilEngine struct{}
+
+func (*nilEngine) Subscriber() (message.Subscriber, error) { return nil, nil }
+func (*nilEngine) Publisher() (message.Publisher, error)   { return nil, nil }
 
 type errorEngine struct{}
 

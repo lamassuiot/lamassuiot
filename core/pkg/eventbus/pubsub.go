@@ -25,7 +25,17 @@ func NewEventBusSubscriber(conf cconfig.EventBusEngine, serviceID string, logger
 		return nil, err
 	}
 
-	return engine.Subscriber()
+	sub, err := engine.Subscriber()
+	if err != nil {
+		return nil, err
+	}
+	if sub == nil {
+		err := fmt.Errorf("event bus provider %q returned no subscriber", conf.Provider)
+		logger.Error(err)
+		return nil, err
+	}
+
+	return sub, nil
 }
 
 func NewEventBusPublisher(conf cconfig.EventBusEngine, serviceID string, logger *logrus.Entry) (message.Publisher, error) {
@@ -43,6 +53,11 @@ func NewEventBusPublisher(conf cconfig.EventBusEngine, serviceID string, logger 
 	pub, err := engine.Publisher()
 	if err != nil {
 		logger.Errorf("could not generate Event Bus Publisher: %s", err)
+		return nil, err
+	}
+	if pub == nil {
+		err := fmt.Errorf("event bus provider %q returned no publisher", conf.Provider)
+		logger.Error(err)
 		return nil, err
 	}
 
