@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	authzmodels "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
 	middleware "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk/gin-middleware"
@@ -55,6 +56,29 @@ func TestInternalIdentityWrapSendsCertificateAsForwardedClientCert(t *testing.T)
 	certs := clientcertificateextractor.NewEnvoyClientCertificateExtractor(logrus.NewEntry(logrus.New())).ExtractCertificate(received)
 	require.Len(t, certs, 1)
 	assert.True(t, certs[0].Equal(id.cert))
+}
+
+// The gateway strips the identity, routing and forwarded client-certificate headers
+// that only it or internal services may set: otherwise an external client could
+// choose the identity the services see. The list is literal on purpose, so dropping
+// a header from gatewayStripHeaders fails this test.
+func TestGatewayStripsReservedHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	var received http.Header
+	router.Use(stripIncomingHeaders())
+	router.GET("/", func(c *gin.Context) { received = c.Request.Header.Clone() })
+	reserved := []string{"X-Principal-Id", "X-Lms-Source", "X-Request-Id", "X-Forwarded-Cert", "X-Forwarded-Client-Cert", "Ssl-Client-Cert", "X-Amzn-Mtls-Clientcert"}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	for _, h := range reserved {
+		req.Header.Set(h, "forged")
+	}
+
+	router.ServeHTTP(httptest.NewRecorder(), req)
+
+	for _, h := range reserved {
+		assert.Empty(t, received.Get(h), h)
+	}
 }
 
 // Services run with authorization disabled only when no authz service runs; with one,
