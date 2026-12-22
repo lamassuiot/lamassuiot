@@ -125,9 +125,6 @@ func main() {
 	if *awsIoTManager {
 		ai := *awsIoTManagerID
 		fmt.Printf("AWS IoT Manager ConnectorID: %s\n", ai)
-		fmt.Printf("AWS IoT Manager AccessKey: %s\n", *awsIoTManagerAKID)
-		fmt.Printf("AWS IoT Manager SecretAccessKey: %s\n", *awsIoTManagerSAK)
-		fmt.Printf("AWS IoT Manager SessionToken: %s\n", *awsIoTManagerST)
 		fmt.Printf("AWS IoT Manager Region: %s\n", *awsIoTManagerRegion)
 	}
 
@@ -252,13 +249,11 @@ func main() {
 
 	fmt.Printf(" 	-- postgres port: %d\n", storageConfig.Config["port"].(int))
 	fmt.Printf(" 	-- postgres user: %s\n", storageConfig.Config["username"].(string))
-	fmt.Printf(" 	-- postgres pass: %s\n", storageConfig.Config["password"].(cconfig.Password))
 
 	storageConfig.LogLevel = cconfig.Trace
 	fmt.Println("Crypto Engines")
 
 	var vaultCryptoEngine cconfig.CryptoEngineConfig
-	rootToken := ""
 	if _, ok := cryptoengineOptionsMap[Vault]; ok {
 		fmt.Println(">> launching docker: Hashicorp Vault ...")
 		vaultSubsystem, err := subsystems.GetSubsystemBuilder[subsystems.Subsystem](subsystems.Vault).Run(*standardDockerPorts)
@@ -269,10 +264,8 @@ func main() {
 		vaultCryptoEngine := vaultSubsystem.Config.(cconfig.CryptoEngineConfig)
 
 		port := (vaultCryptoEngine.Config)["port"].(int)
-		rootToken = (*vaultSubsystem.Extra)["rootToken"].(string)
 
 		fmt.Printf(" 	-- vault port: %d\n", port)
-		fmt.Printf(" 	-- vault root token: %s\n", rootToken)
 	}
 
 	_, awsSecretsEnabled := cryptoengineOptionsMap[AwsSecretsManager]
@@ -358,7 +351,6 @@ func main() {
 		fmt.Printf(" 	-- rabbitmq UI port: %d\n", adminPort)
 		fmt.Printf(" 	-- rabbitmq amqp port: %d\n", eventBus.Config["port"].(int))
 		fmt.Printf(" 	-- rabbitmq user: %s\n", basicAuth["username"].(string))
-		fmt.Printf(" 	-- rabbitmq pass: %s\n", basicAuth["password"].(cconfig.Password))
 	} else if !*disableEventbus && *useAwsEventbus {
 		fmt.Println(">> using AWS Eventbus")
 		internalConfig := awsBaseCryptoEngine.Config

@@ -90,6 +90,10 @@ func RegisterGORMPlugin(p gorm.Plugin) {
 	registeredPlugins = append(registeredPlugins, p)
 }
 
+func newSQLTracingPlugin(opts ...tracing.Option) gorm.Plugin {
+	return tracing.NewPlugin(append(opts, tracing.WithoutQueryVariables())...)
+}
+
 func CreatePostgresDBConnection(logger *logrus.Entry, cfg lconfig.PostgresPSEConfig, schema string) (*gorm.DB, error) {
 	dbLogger := &GormLogger{
 		logger: logger,
@@ -109,7 +113,7 @@ func CreatePostgresDBConnection(logger *logrus.Entry, cfg lconfig.PostgresPSECon
 	db.Exec(fmt.Sprintf("SET search_path TO %s", schema))
 
 	// Add OTel Tracing
-	if err = db.Use(tracing.NewPlugin()); err != nil {
+	if err = db.Use(newSQLTracingPlugin()); err != nil {
 		return nil, err
 	}
 
@@ -1064,11 +1068,17 @@ func (l *GormLogger) Error(ctx context.Context, str string, rest ...any) {
 	le.Errorf(str, rest...)
 }
 
+// ParamsFilter keeps GORM from interpolating bound values into diagnostic SQL.
+// The driver still receives the original parameters.
+func (l *GormLogger) ParamsFilter(_ context.Context, sql string, _ ...any) (string, []any) {
+	return sql, nil
+}
+
 func (l *GormLogger) Trace(ctx context.Context, begin time.Time, fc func() (sql string, rowsAffected int64), err error) {
 	le := helpers.ConfigureLogger(ctx, l.logger)
 	sql, rows := fc()
 	if err != nil {
-		le.Errorf("Took: %s, Err:%s, SQL: %s, AffectedRows: %d", time.Since(begin).String(), err, sql, rows)
+		le.Errorf("Took: %s, Err:%T, SQL: %s, AffectedRows: %d", time.Since(begin).String(), err, sql, rows)
 	} else {
 		le.Tracef("Took: %s, SQL: %s, AffectedRows: %d", time.Since(begin).String(), sql, rows)
 	}

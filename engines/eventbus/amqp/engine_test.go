@@ -84,6 +84,15 @@ func TestErrorHandling(t *testing.T) {
 	})
 }
 
+func TestPanicHandling(t *testing.T) {
+	eventbus.TestPanicHandling(t, eventbus.EventBusTestInput{
+		SetupEventBus: func() (func() error, message.Publisher, func(serviceID string) message.Subscriber) {
+			cleanup, publisher, subFunc := prepareEventBusForTest(t)
+			return cleanup, publisher, subFunc
+		},
+	})
+}
+
 // queueInfo is the subset of the RabbitMQ management API queue object these tests assert on.
 type queueInfo struct {
 	Durable    bool           `json:"durable"`

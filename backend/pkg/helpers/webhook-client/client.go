@@ -125,6 +125,23 @@ func InvokeJSONWebhook[E any](ctx context.Context, logger *logrus.Entry, config 
 	return &data, nil
 }
 
+// redactURL keeps only the scheme and host of the URL that net/http repeats in
+// transport errors. A webhook URL can be a credential: MS Teams puts the secret
+// in the path and other receivers sign the query. The cause and the
+// *url.Error type stay, so callers still see why and where the call failed.
+func redactURL(err error) error {
+	urlErr, ok := err.(*url.Error)
+	if !ok {
+		return err
+	}
+	redacted := *urlErr
+	redacted.URL = "[redacted]"
+	if u, perr := url.Parse(urlErr.URL); perr == nil {
+		redacted.URL = (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+	}
+	return &redacted
+}
+
 // invokeWebhook performs the call and, for 2xx responses, hands the body to
 // readBody (if any) while the call deadline still applies.
 func invokeWebhook(ctx context.Context, logger *logrus.Entry, conf models.WebhookCall, payload []byte, readBody func(io.Reader) error) error {
@@ -142,7 +159,7 @@ func invokeWebhook(ctx context.Context, logger *logrus.Entry, conf models.Webhoo
 	lCli := logger.WithField("webhook", fmt.Sprintf("webhook-cli: %s", conf.Name))
 	cli, err := sdk.BuildHTTPClientWithContext(ctx, conf.Config.HTTPClient, lCli)
 	if err != nil {
-		return err
+		return redactURL(err)
 	}
 	// The API key and bearer token are added by the transport on every
 	// request, so following a redirect would send them to wherever the
@@ -165,7 +182,7 @@ func invokeWebhook(ctx context.Context, logger *logrus.Entry, conf models.Webhoo
 	req.Header.Set("Content-Type", "application/json")
 	res, err := cli.Do(req)
 	if err != nil {
-		return err
+		return redactURL(err)
 	}
 
 	defer res.Body.Close()

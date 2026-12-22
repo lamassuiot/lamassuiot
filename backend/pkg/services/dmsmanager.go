@@ -567,8 +567,7 @@ func validateDMSWebhooks(settings models.DMSSettings) error {
 // operation should be "enrollment" or "reenrollment" and is used in log messages and errors.
 func invokeWebhook(ctx context.Context, lFunc *logrus.Entry, webhookConf models.WebhookCall, csr *x509.CertificateRequest, aps string, operation string) (*logrus.Entry, error) {
 	lFunc = lFunc.WithField("auth-status", "verifying")
-	lFunc = lFunc.WithField("auth-uri", webhookConf.Url)
-	lFunc.Infof("verifying %s using external webhook: %s. Calling webhook %s", operation, webhookConf.Name, webhookConf.Url)
+	lFunc.Infof("verifying %s using external webhook %s", operation, webhookConf.Name)
 
 	webhookRequestBodyHeaders := make(map[string]string)
 	requestURL := ""
@@ -613,7 +612,8 @@ func invokeWebhook(ctx context.Context, lFunc *logrus.Entry, webhookConf models.
 			return lFunc, fmt.Errorf("external webhook authorization timed out or was canceled: %w", ctxErr)
 		}
 		lFunc.WithField("auth-status", "failed").Errorf("aborting %s. got error while calling external webhook: %s", operation, err)
-		return lFunc, fmt.Errorf("error while calling external webhook: %s", err)
+		// The EST controller returns this text to an unauthenticated device.
+		return lFunc, errors.New("error while calling external webhook")
 	}
 	lFunc.Debugf("webhook response: %v", resp)
 	if resp == nil {

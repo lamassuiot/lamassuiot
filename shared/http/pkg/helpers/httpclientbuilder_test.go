@@ -116,8 +116,7 @@ func TestBuildHTTPClientWithTracerLogger(t *testing.T) {
 	}
 }
 
-// The trace dump buffers only a bounded prefix of the response body, so the
-// caller must still receive the complete body.
+// Logging must leave even large responses intact.
 func TestLoggingRoundTripperPreservesLargeBodies(t *testing.T) {
 	payload := bytes.Repeat([]byte("a"), 3<<20)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -147,5 +146,48 @@ func TestLoggingRoundTripperPreservesLargeBodies(t *testing.T) {
 		if !bytes.Equal(body, payload) {
 			t.Errorf("body altered at level %s: got %d bytes, want %d", level, len(body), len(payload))
 		}
+	}
+}
+
+func TestSensitiveClientLogs(t *testing.T) {
+	for _, level := range []logrus.Level{logrus.DebugLevel, logrus.TraceLevel} {
+		t.Run(level.String(), func(t *testing.T) {
+			var out bytes.Buffer
+			l := logrus.New()
+			l.SetOutput(&out)
+			l.SetLevel(level)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil || !bytes.Contains(body, []byte("hidden-key")) || r.Header.Get("Authorization") != "hidden-header" {
+					t.Error("request changed")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Set-Cookie", "hidden-cookie")
+				_, _ = w.Write([]byte(`{"token":"hidden-response"}`))
+			}))
+			defer srv.Close()
+			client, err := BuildHTTPClientWithTracerLogger(srv.Client(), logrus.NewEntry(l))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, err := http.NewRequest("POST", srv.URL+"/hidden-path?sig=hidden-query", bytes.NewBufferString(`{"key":"hidden-key"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "hidden-header")
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, err := io.ReadAll(res.Body)
+			if err != nil || !bytes.Contains(b, []byte("hidden-response")) {
+				t.Fatal("response changed")
+			}
+			if bytes.Contains(out.Bytes(), []byte("hidden-")) || !bytes.Contains(out.Bytes(), []byte("POST")) {
+				t.Errorf("unexpected HTTP logs: %s", out.String())
+			}
+		})
 	}
 }
