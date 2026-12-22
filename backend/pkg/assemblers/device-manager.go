@@ -14,10 +14,14 @@ import (
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/services/handlers"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/storage/builder"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	ceventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -33,7 +37,7 @@ func AssembleDeviceManagerServiceWithHTTPServer(conf config.DeviceManagerConfig,
 
 	lHttp := helpers.SetupLogger(conf.Server.LogLevel, "Device Manager", "HTTP Server")
 
-	httpEngine := routes.NewGinEngine(lHttp)
+	httpEngine := httpserver.NewGinEngine(lHttp, httpserver.Options{})
 	httpGrp := httpEngine.Group("/")
 	routes.NewDeviceManagerHTTPLayerWithSSE(httpGrp, *service, sseHub, conf.AuthzClient, lHttp)
 
@@ -42,7 +46,7 @@ func AssembleDeviceManagerServiceWithHTTPServer(conf config.DeviceManagerConfig,
 		openApiContent = specs.DeviceManager
 	}
 
-	port, err := routes.RunHttpRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent)
+	port, err := httpserver.RunHTTPRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent, httpserver.Options{})
 	if err != nil {
 		return nil, -1, fmt.Errorf("could not run Device Manager http server: %s", err)
 	}
@@ -74,20 +78,20 @@ func AssembleDeviceManagerService(conf config.DeviceManagerConfig, caService ser
 	lMessaging.Infof("Publisher Event Bus is enabled")
 
 	if conf.PublisherEventBus.Enabled {
-		pub, err := eventbus.NewEventBusPublisher(conf.PublisherEventBus, serviceID, lMessaging)
+		pub, err := coreeventbus.NewEventBusPublisher(conf.PublisherEventBus, serviceID, lMessaging)
 		if err != nil {
 			return nil, nil, fmt.Errorf("could not create Event Bus publisher: %s", err)
 		}
 
 		lAudit := helpers.SetupLogger(conf.PublisherEventBus.LogLevel, "Device Manager", "Audit Bus")
 
-		svc = eventpub.NewDeviceEventPublisher(&eventpub.CloudEventPublisher{
+		svc = eventpub.NewDeviceEventPublisher(&coreeventpub.CloudEventPublisher{
 			Publisher: pub,
 			ServiceID: serviceID,
 			Logger:    lMessaging,
 		})(svc)
 
-		svc = auditpub.NewDeviceAuditEventPublisher(*auditpub.NewAuditPublisher(&eventpub.CloudEventPublisher{
+		svc = auditpub.NewDeviceAuditEventPublisher(*coreaudit.NewAuditPublisher(&coreeventpub.CloudEventPublisher{
 			Publisher: pub,
 			ServiceID: serviceID,
 			Logger:    lAudit,
@@ -107,7 +111,7 @@ func AssembleDeviceManagerService(conf config.DeviceManagerConfig, caService ser
 		if !conf.SubscriberDLQEventBus.Enabled {
 			lMessaging.Fatalf("Subscriber Event Bus is enabled but DLQ is not enabled. This is not supported. Exiting")
 		} else {
-			dlqPublisher, err := eventbus.NewEventBusPublisher(conf.SubscriberDLQEventBus, serviceID, lMessaging)
+			dlqPublisher, err := coreeventbus.NewEventBusPublisher(conf.SubscriberDLQEventBus, serviceID, lMessaging)
 			if err != nil {
 				return nil, nil, fmt.Errorf("could not create Event Bus publisher: %s", err)
 			}
@@ -115,7 +119,7 @@ func AssembleDeviceManagerService(conf config.DeviceManagerConfig, caService ser
 			lMessaging := helpers.SetupLogger(conf.SubscriberEventBus.LogLevel, "Device Manager", "Event Bus")
 			lMessaging.Infof("Subscriber Event Bus is enabled")
 
-			subscriber, err := eventbus.NewEventBusSubscriber(conf.SubscriberEventBus, serviceID, lMessaging)
+			subscriber, err := coreeventbus.NewEventBusSubscriber(conf.SubscriberEventBus, serviceID, lMessaging)
 			if err != nil {
 				lMessaging.Errorf("could not generate Event Bus Subscriber: %s", err)
 				return nil, nil, err

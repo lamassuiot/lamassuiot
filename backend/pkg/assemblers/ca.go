@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/jobs"
 	auditpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
@@ -13,9 +12,13 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/storage/builder"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -31,7 +34,7 @@ func AssembleCAServiceWithHTTPServer(conf config.CAConfig, kmsSDK services.KMSSe
 
 	lHttp := helpers.SetupLogger(conf.Server.LogLevel, "CA", "HTTP Server")
 
-	httpEngine := routes.NewGinEngine(lHttp)
+	httpEngine := httpserver.NewGinEngine(lHttp, httpserver.Options{})
 	httpGrp := httpEngine.Group("/")
 	routes.NewCAHTTPLayer(httpGrp, *caService, conf.AuthzClient, lHttp)
 
@@ -40,7 +43,7 @@ func AssembleCAServiceWithHTTPServer(conf config.CAConfig, kmsSDK services.KMSSe
 		openApiContent = specs.CA
 	}
 
-	port, err := routes.RunHttpRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent)
+	port, err := httpserver.RunHTTPRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent, httpserver.Options{})
 	if err != nil {
 		return nil, nil, -1, fmt.Errorf("could not run CA Service http server: %s", err)
 	}
@@ -80,25 +83,25 @@ func AssembleCAService(conf config.CAConfig, kmsSDK services.KMSService, service
 
 	if conf.PublisherEventBus.Enabled {
 		log.Infof("Event Bus is enabled")
-		pub, err := eventbus.NewEventBusPublisher(conf.PublisherEventBus, "ca", lMessage)
+		pub, err := coreeventbus.NewEventBusPublisher(conf.PublisherEventBus, "ca", lMessage)
 		if err != nil {
 			return nil, nil, fmt.Errorf("could not create Event Bus publisher: %s", err)
 		}
 
-		eventPublisher := &eventpub.CloudEventPublisher{
+		eventPublisher := &coreeventpub.CloudEventPublisher{
 			Publisher: pub,
 			ServiceID: "ca",
 			Logger:    lMessage,
 		}
 
-		auditPublisher := &eventpub.CloudEventPublisher{
+		auditPublisher := &coreeventpub.CloudEventPublisher{
 			Publisher: pub,
 			ServiceID: "ca",
 			Logger:    lAudit,
 		}
 
 		svc = eventpub.NewCAEventBusPublisher(eventPublisher)(svc)
-		svc = auditpub.NewCAAuditEventBusPublisher(*auditpub.NewAuditPublisher(auditPublisher))(svc)
+		svc = auditpub.NewCAAuditEventBusPublisher(*coreaudit.NewAuditPublisher(auditPublisher))(svc)
 	}
 
 	// The tracer goes outermost, so its span encloses the audit middleware too:

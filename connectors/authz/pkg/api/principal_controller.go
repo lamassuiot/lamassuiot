@@ -1,13 +1,14 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/controllers"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/api/dto"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/query"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 )
 
@@ -19,11 +20,23 @@ func NewPrincipalController(manager service.PrincipalService) *PrincipalControll
 	return &PrincipalController{manager: manager}
 }
 
+var errEmptyAuthConfig = errors.New("auth_config must be a non-empty object for oidc and x509 principals")
+
+// requiresAuthConfig reports whether principals of this type match requests
+// through auth_config, so it cannot be empty.
+func requiresAuthConfig(principalType string) bool {
+	return principalType == "oidc" || principalType == "x509"
+}
+
 // CreatePrincipal godoc
 func (ctrl *PrincipalController) CreatePrincipal(c *gin.Context) {
 	var req dto.CreatePrincipalRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		replyBadRequest(c, err)
+		return
+	}
+	if requiresAuthConfig(req.Type) && (req.AuthConfig == nil || len(*req.AuthConfig) == 0) {
+		replyBadRequest(c, errEmptyAuthConfig)
 		return
 	}
 
@@ -33,11 +46,13 @@ func (ctrl *PrincipalController) CreatePrincipal(c *gin.Context) {
 	}
 
 	principal := &models.Principal{
-		ID:         req.ID,
-		Name:       req.Name,
-		Type:       req.Type,
-		AuthConfig: *req.AuthConfig,
-		Active:     active,
+		ID:     req.ID,
+		Name:   req.Name,
+		Type:   req.Type,
+		Active: active,
+	}
+	if req.AuthConfig != nil {
+		principal.AuthConfig = *req.AuthConfig
 	}
 	if req.Description != nil {
 		principal.Description = *req.Description
@@ -72,7 +87,7 @@ func (ctrl *PrincipalController) GetPrincipal(c *gin.Context) {
 
 // ListPrincipals godoc
 func (ctrl *PrincipalController) ListPrincipals(c *gin.Context) {
-	queryParams, err := controllers.FilterQuery(c.Request, PrincipalFilterableFields)
+	queryParams, err := query.FilterQuery(c.Request, PrincipalFilterableFields)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
 			Error:   "Invalid filter",
@@ -131,6 +146,10 @@ func (ctrl *PrincipalController) UpdatePrincipal(c *gin.Context) {
 	}
 
 	if req.AuthConfig != nil {
+		if requiresAuthConfig(principal.Type) && len(*req.AuthConfig) == 0 {
+			replyBadRequest(c, errEmptyAuthConfig)
+			return
+		}
 		principal.AuthConfig = *req.AuthConfig
 	}
 	if req.Active != nil {
@@ -207,7 +226,7 @@ func (ctrl *PrincipalController) RevokePolicy(c *gin.Context) {
 func (ctrl *PrincipalController) GetPrincipalPolicies(c *gin.Context) {
 	id := c.Param("id")
 
-	queryParams, err := controllers.FilterQuery(c.Request, PrincipalPolicyFilterableFields)
+	queryParams, err := query.FilterQuery(c.Request, PrincipalPolicyFilterableFields)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
 			Error:   "Invalid filter",

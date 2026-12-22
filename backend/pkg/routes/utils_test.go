@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
@@ -74,7 +75,7 @@ func TestInjectVersionIntoOpenAPI(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := InjectVersionIntoOpenAPI(tc.input, tc.version)
+			got := httpserver.InjectVersionIntoOpenAPI(tc.input, tc.version)
 
 			if tc.wantSame {
 				if string(got) != string(tc.input) {
@@ -102,7 +103,7 @@ func TestRunHttpRouterRejectsNegativeWriteTimeout(t *testing.T) {
 	logger := logrus.NewEntry(logrus.New())
 	cfg := cconfig.HttpServer{ListenAddress: "127.0.0.1", Port: 0, Protocol: cconfig.HTTP, WriteTimeout: -time.Second}
 
-	port, err := RunHttpRouter(logger, gin.New(), cfg, models.APIServiceInfo{}, nil)
+	port, err := httpserver.RunHTTPRouter(logger, gin.New(), cfg, models.APIServiceInfo{}, nil, httpserver.Options{})
 	if port != -1 {
 		t.Fatalf("expected port -1. Got %d", port)
 	}

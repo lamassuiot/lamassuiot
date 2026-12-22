@@ -86,7 +86,7 @@ func generateLeafCert(t *testing.T, ca *x509.Certificate, caKey *ecdsa.PrivateKe
 
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(2),
-		Subject:      pkixNameWithCN("test-device"),
+		Subject:      pkix.Name{CommonName: "test-device"},
 		NotBefore:    notBefore,
 		NotAfter:     notAfter,
 	}

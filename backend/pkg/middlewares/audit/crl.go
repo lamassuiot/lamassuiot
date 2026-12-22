@@ -4,22 +4,23 @@ import (
 	"context"
 	"crypto/x509"
 
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	beService "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
 
 type CRLAuditEventPublisher struct {
 	next     services.CRLService
-	auditPub AuditPublisher
+	auditPub coreaudit.AuditPublisher
 }
 
-func NewCRLAuditEventPublisher(audit AuditPublisher) beService.CRLMiddleware {
+func NewCRLAuditEventPublisher(audit coreaudit.AuditPublisher) beService.CRLMiddleware {
 	return func(next services.CRLService) services.CRLService {
 		return &CRLAuditEventPublisher{
 			next: next,
-			auditPub: AuditPublisher{
+			auditPub: coreaudit.AuditPublisher{
 				ICloudEventPublisher: eventpub.NewEventPublisherWithSourceMiddleware(audit, models.VASource),
 			},
 		}
@@ -40,7 +41,7 @@ func (mw *CRLAuditEventPublisher) GetCRLSettingsList(ctx context.Context, input 
 
 func (mw *CRLAuditEventPublisher) UpdateCRLSettings(ctx context.Context, input services.UpdateCRLSettingsInput) (output *models.CRLSettings, err error) {
 	defer func() {
-		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(models.CRLSubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventUpdateCRLSettings, input, err, output)
 	}()
 
@@ -49,7 +50,7 @@ func (mw *CRLAuditEventPublisher) UpdateCRLSettings(ctx context.Context, input s
 
 func (mw *CRLAuditEventPublisher) CalculateCRL(ctx context.Context, input services.CalculateCRLInput) (output *x509.RevocationList, err error) {
 	defer func() {
-		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(models.CRLSubject, input.CAID))
 		// A failed issuance returns no CRL: it is audited all the same, without
 		// a summary.
 		var summary any
@@ -74,7 +75,7 @@ func (mw *CRLAuditEventPublisher) CalculateCRL(ctx context.Context, input servic
 
 func (mw *CRLAuditEventPublisher) InitCRLSettings(ctx context.Context, caID string) (output *models.CRLSettings, err error) {
 	defer func() {
-		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, caID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(models.CRLSubject, caID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventInitCRLSettings, caID, err, output)
 	}()
 
@@ -83,7 +84,7 @@ func (mw *CRLAuditEventPublisher) InitCRLSettings(ctx context.Context, caID stri
 
 func (mw *CRLAuditEventPublisher) FinalizeCRLSettings(ctx context.Context, input services.FinalizeCRLSettingsInput) (output *models.CRLSettings, finalCRL *x509.RevocationList, err error) {
 	defer func() {
-		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(models.CRLSubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventFinalizeCRLSettings, input, err, output)
 	}()
 
@@ -92,7 +93,7 @@ func (mw *CRLAuditEventPublisher) FinalizeCRLSettings(ctx context.Context, input
 
 func (mw *CRLAuditEventPublisher) ArchiveCRLSettings(ctx context.Context, input services.ArchiveCRLSettingsInput) (output *models.CRLSettings, err error) {
 	defer func() {
-		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(models.CRLSubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventArchiveCRLSettings, input, err, output)
 	}()
 
@@ -101,7 +102,7 @@ func (mw *CRLAuditEventPublisher) ArchiveCRLSettings(ctx context.Context, input 
 
 func (mw *CRLAuditEventPublisher) DeleteCRLSettings(ctx context.Context, input services.DeleteCRLSettingsInput) (err error) {
 	defer func() {
-		ctx := WithSubject(ctx, SubjectOf(models.CRLSubject, input.CAID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(models.CRLSubject, input.CAID))
 		mw.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventDeleteCRLSettings, input, err, nil)
 	}()
 

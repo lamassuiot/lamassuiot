@@ -9,6 +9,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	corequery "github.com/lamassuiot/lamassuiot/v4/core/pkg/query"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
@@ -72,7 +73,7 @@ func (r *caHttpRoutes) CreateCA(ctx *gin.Context) {
 }
 
 func (r *caHttpRoutes) GetStats(ctx *gin.Context) {
-	caQueryParams, err := FilterQueryWithPrefix(ctx.Request, resources.CAFilterableFields, "ca_filter")
+	caQueryParams, err := corequery.FilterQueryWithPrefix(ctx.Request, resources.CAFilterableFields, "ca_filter")
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -96,7 +97,7 @@ func (r *caHttpRoutes) GetStats(ctx *gin.Context) {
 }
 
 func (r *caHttpRoutes) GetCertificatesStats(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.CertificateFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.CertificateFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -130,7 +131,7 @@ func (r *caHttpRoutes) GetStatsByCAID(ctx *gin.Context) {
 	}
 
 	// Parse cert_filter query parameter
-	certQueryParams, err := FilterQueryWithPrefix(ctx.Request, resources.CertificateFilterableFields, "cert_filter")
+	certQueryParams, err := corequery.FilterQueryWithPrefix(ctx.Request, resources.CertificateFilterableFields, "cert_filter")
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -232,7 +233,7 @@ func (r *caHttpRoutes) UpdateCAMetadata(ctx *gin.Context) {
 }
 
 func (r *caHttpRoutes) GetCAsByCommonName(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.CAFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.CAFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -277,7 +278,7 @@ func (r *caHttpRoutes) GetCAsByCommonName(ctx *gin.Context) {
 }
 
 func (r *caHttpRoutes) GetAllCAs(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.CAFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.CAFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -575,7 +576,7 @@ func (r *caHttpRoutes) GetCertificateKey(ctx *gin.Context) {
 }
 
 func (r *caHttpRoutes) GetCertificates(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.CertificateFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.CertificateFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -617,7 +618,7 @@ func (r *caHttpRoutes) GetCertificatesByExpirationDate(ctx *gin.Context) {
 		return
 	}
 
-	queryParams, err := FilterQuery(ctx.Request, resources.CertificateFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.CertificateFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -655,7 +656,7 @@ func (r *caHttpRoutes) GetCertificatesByExpirationDate(ctx *gin.Context) {
 }
 
 func (r *caHttpRoutes) GetCertificatesByCA(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.CertificateFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.CertificateFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -781,7 +782,7 @@ func (r *caHttpRoutes) CreateCertificate(ctx *gin.Context) {
 }
 
 func (r *caHttpRoutes) GetCertificatesByCAAndStatus(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.CertificateFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.CertificateFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -836,7 +837,7 @@ func (r *caHttpRoutes) GetCertificatesByCAAndStatus(ctx *gin.Context) {
 }
 
 func (r *caHttpRoutes) GetCertificatesByStatus(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.CertificateFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.CertificateFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -1021,7 +1022,7 @@ func (r *caHttpRoutes) ImportCertificate(ctx *gin.Context) {
 }
 
 func (r *caHttpRoutes) GetIssuanceProfiles(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.IssuanceProfileFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.IssuanceProfileFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return

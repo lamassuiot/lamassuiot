@@ -280,6 +280,7 @@ paths:
         entity_type: principal
         action: create
       summary: Create a principal
+      description: For oidc and x509 principals, auth_config must be a non-empty object containing the type-specific matching configuration.
       operationId: CreatePrincipal
       tags: [Principals]
       requestBody:
@@ -295,6 +296,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Principal'
+        '400':
+          description: Invalid request, including missing or empty auth_config for oidc or x509 principals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /principals/{id}:
     get:
@@ -326,6 +333,7 @@ paths:
         entity_type: principal
         action: update
       summary: Update a principal
+      description: An omitted or null auth_config keeps the current one. For oidc and x509 principals, a provided auth_config must be a non-empty object.
       operationId: UpdatePrincipal
       tags: [Principals]
       parameters:
@@ -347,6 +355,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Principal'
+        '400':
+          description: Invalid request, including an empty auth_config for oidc or x509 principals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       x-authz:
         namespace: authz
