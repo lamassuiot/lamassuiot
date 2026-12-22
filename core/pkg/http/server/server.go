@@ -75,6 +75,9 @@ func ServerTLSConfig(logger *logrus.Entry, authentication cconfig.HttpServerAuth
 		clientAuth = tls.RequireAnyClientCert
 	case cconfig.Request:
 		clientAuth = tls.RequestClientCert
+		// Request mode leaves certificate validation to the application. Do not
+		// advertise a CA list that would suppress other client certificates.
+		clientCAs = nil
 	case cconfig.Strict, "":
 		if authentication.MutualTLS.ValidationMode == "" {
 			logger.Warnf("mutual TLS validation mode is empty. Defaulting to 'strict' validation")

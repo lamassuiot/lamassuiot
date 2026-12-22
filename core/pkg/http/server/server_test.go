@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/elliptic"
 	"crypto/tls"
 	"encoding/pem"
 	"net"
@@ -14,10 +15,44 @@ import (
 
 	"github.com/gin-gonic/gin"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRequestModeAcceptsClientCertificateFromAnotherIssuer(t *testing.T) {
+	key, err := helpers.GenerateECDSAKey(elliptic.P256())
+	require.NoError(t, err)
+	ca, err := helpers.GenerateSelfSignedCertificate(key, "configured-ca")
+	require.NoError(t, err)
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(caPath, []byte(helpers.CertificateToPEM(ca)), 0600))
+	auth := cconfig.HttpServerAuthentication{}
+	auth.MutualTLS.Enabled = true
+	auth.MutualTLS.ValidationMode = cconfig.Request
+	auth.MutualTLS.CACertificateFile = caPath
+	tlsConfig, err := ServerTLSConfig(logrus.NewEntry(logrus.New()), auth)
+	require.NoError(t, err)
+
+	clientCertServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(clientCertServer.Close)
+	clientCert := clientCertServer.TLS.Certificates[0]
+	received := make(chan bool, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- len(r.TLS.PeerCertificates) == 1
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	server.TLS = tlsConfig
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	client := server.Client()
+	client.Transport.(*http.Transport).TLSClientConfig.Certificates = []tls.Certificate{clientCert}
+	resp, err := client.Get(server.URL)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.True(t, <-received, "request mode must allow the application to inspect a client certificate from another issuer")
+}
 
 func TestRunHTTPRouterRejectsInvalidClientCA(t *testing.T) {
 	for _, tc := range []struct {
@@ -138,8 +173,12 @@ func TestServerTLSConfigPreservesMutualTLSModes(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, tlsConfig)
 			require.Equal(t, tt.auth, tlsConfig.ClientAuth)
-			require.NotNil(t, tlsConfig.ClientCAs)
-			require.Len(t, tlsConfig.ClientCAs.Subjects(), 1)
+			if tt.auth == tls.RequestClientCert {
+				require.Nil(t, tlsConfig.ClientCAs)
+			} else {
+				require.NotNil(t, tlsConfig.ClientCAs)
+				require.Len(t, tlsConfig.ClientCAs.Subjects(), 1)
+			}
 			require.Equal(t, uint16(tls.VersionTLS12), tlsConfig.MaxVersion)
 		})
 	}

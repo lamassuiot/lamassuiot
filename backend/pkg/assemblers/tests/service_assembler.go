@@ -491,8 +491,9 @@ func BuildDMSManagerServiceTestServer(storageEngine *TestStorageEngineConfig, ev
 			KeyFile:            downstreamKeyPath,
 			Authentication: cconfig.HttpServerAuthentication{
 				MutualTLS: cconfig.HttpServerMutualTLSAuthentication{
-					Enabled:        true,
-					ValidationMode: cconfig.Request,
+					Enabled:           true,
+					ValidationMode:    cconfig.Request,
+					CACertificateFile: downstreamCertPath,
 				},
 			},
 		},
