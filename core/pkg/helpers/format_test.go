@@ -2,9 +2,9 @@ package helpers
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"math/big"
 	"testing"
 
 	core "github.com/lamassuiot/lamassuiot/v4/core"
@@ -25,17 +25,23 @@ func TestGetSubjectKeyIDUsesCertificateSKI(t *testing.T) {
 	require.Equal(t, "01ab", got)
 }
 
+// The derived SKI is stored in the database, so its value must not change:
+// the hex-encoded SHA-256 digest of the PKIX-encoded public key.
 func TestGetSubjectKeyIDDerivesPublicKeyDigest(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 1024)
-	require.NoError(t, err)
-	cert := &x509.Certificate{PublicKey: &key.PublicKey}
+	cert := &x509.Certificate{PublicKey: &rsa.PublicKey{N: big.NewInt(12345), E: 65537}}
 	got, err := GetSubjectKeyID(context.Background(), logrus.NewEntry(logrus.New()), cert)
 	require.NoError(t, err)
-	require.Len(t, got, 64)
+	require.Equal(t, "ea9584789615e826a85b31d9b6e8a9af1a9ebb0cc3f4ee885b4910387b4556fa", got)
+}
 
-	cert = &x509.Certificate{PublicKey: struct{}{}}
-	_, err = GetSubjectKeyID(context.Background(), logrus.NewEntry(logrus.New()), cert)
-	require.Error(t, err)
+func TestGetSubjectKeyIDRejectsUnencodablePublicKey(t *testing.T) {
+	for name, pub := range map[string]any{"unsupported type": struct{}{}, "nil": nil} {
+		t.Run(name, func(t *testing.T) {
+			got, err := GetSubjectKeyID(context.Background(), logrus.NewEntry(logrus.New()), &x509.Certificate{PublicKey: pub})
+			require.Error(t, err)
+			require.Empty(t, got)
+		})
+	}
 }
 
 func TestGetSubjectKeyIDLogsFailureWithRequestFields(t *testing.T) {
