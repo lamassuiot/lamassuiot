@@ -20,6 +20,14 @@ func NewPrincipalController(manager service.PrincipalService) *PrincipalControll
 	return &PrincipalController{manager: manager}
 }
 
+var errEmptyAuthConfig = errors.New("auth_config must be a non-empty object for oidc and x509 principals")
+
+// requiresAuthConfig reports whether principals of this type match requests
+// through auth_config, so it cannot be empty.
+func requiresAuthConfig(principalType string) bool {
+	return principalType == "oidc" || principalType == "x509"
+}
+
 // CreatePrincipal godoc
 func (ctrl *PrincipalController) CreatePrincipal(c *gin.Context) {
 	var req dto.CreatePrincipalRequest
@@ -27,8 +35,8 @@ func (ctrl *PrincipalController) CreatePrincipal(c *gin.Context) {
 		replyBadRequest(c, err)
 		return
 	}
-	if (req.Type == "oidc" || req.Type == "x509") && (req.AuthConfig == nil || len(*req.AuthConfig) == 0) {
-		replyBadRequest(c, errors.New("auth_config must be a non-empty object for oidc and x509 principals"))
+	if requiresAuthConfig(req.Type) && (req.AuthConfig == nil || len(*req.AuthConfig) == 0) {
+		replyBadRequest(c, errEmptyAuthConfig)
 		return
 	}
 
@@ -138,6 +146,10 @@ func (ctrl *PrincipalController) UpdatePrincipal(c *gin.Context) {
 	}
 
 	if req.AuthConfig != nil {
+		if requiresAuthConfig(principal.Type) && len(*req.AuthConfig) == 0 {
+			replyBadRequest(c, errEmptyAuthConfig)
+			return
+		}
 		principal.AuthConfig = *req.AuthConfig
 	}
 	if req.Active != nil {
