@@ -94,25 +94,38 @@ func testRouterWithAuthzInputs() *gin.Engine {
 }
 
 // The authz-disabled engine admits every request without credentials and attributes
-// it to a system principal, so audit records never fall back to "unknown".
+// it to a system principal, suffixed with the calling service when it declares one,
+// so audit records never fall back to "unknown".
 func TestNoAuthzEngineAdmitsWithoutCredentials(t *testing.T) {
-	router := gin.New()
-	middleware := NewSimpleAuthzMiddleware(NoAuthzEngine{}, "pki", "devicemanager", "device", testLogger())
-	var got [][]string
-	capture := func(c *gin.Context) {
-		principals, _ := c.Request.Context().Value(lamassucore.LamassuContextKeyMatchedPrincipals).([]string)
-		got = append(got, principals)
-		c.Status(http.StatusOK)
-	}
-	router.GET("/devices/:id", middleware.AuthzCheck("read"), capture)
-	router.GET("/devices", middleware.AuthListCheck(), capture)
+	for _, test := range []struct {
+		source string
+		want   []string
+	}{
+		{source: "", want: []string{"system:authz-disabled"}},
+		{source: "service/ca", want: []string{"system:authz-disabled:service/ca"}},
+	} {
+		router := gin.New()
+		middleware := NewSimpleAuthzMiddleware(NoAuthzEngine{}, "pki", "devicemanager", "device", testLogger())
+		var got [][]string
+		capture := func(c *gin.Context) {
+			principals, _ := c.Request.Context().Value(lamassucore.LamassuContextKeyMatchedPrincipals).([]string)
+			got = append(got, principals)
+			c.Status(http.StatusOK)
+		}
+		router.GET("/devices/:id", middleware.AuthzCheck("read"), capture)
+		router.GET("/devices", middleware.AuthListCheck(), capture)
 
-	for _, path := range []string{"/devices/1", "/devices"} {
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		assert.Equal(t, http.StatusOK, rec.Code, path)
+		for _, path := range []string{"/devices/1", "/devices"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			if test.source != "" {
+				req.Header.Set("x-lms-source", test.source)
+			}
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusOK, rec.Code, path)
+		}
+		assert.Equal(t, [][]string{test.want, test.want}, got, test.source)
 	}
-	assert.Equal(t, [][]string{{"system:authz-disabled"}, {"system:authz-disabled"}}, got)
 }
 
 func TestAuthzCheckPropagatesMatchedPrincipalsToRequestContext(t *testing.T) {

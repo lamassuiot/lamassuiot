@@ -13,6 +13,7 @@ import (
 	authzsdk "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk"
 	lamassucore "github.com/lamassuiot/lamassuiot/v4/core"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 )
 
@@ -167,13 +168,18 @@ func (m *AuthzMiddleware) authzDisabled() bool {
 }
 
 // admitAuthzDisabled reports whether the middleware was built with NoAuthzEngine.
-// It then admits the request without credentials and records NoAuthzPrincipal
-// as the caller for audit attribution.
+// It then admits the request without credentials and records NoAuthzPrincipal,
+// suffixed with the claimed x-lms-source service if any, as the caller for audit
+// attribution.
 func (m *AuthzMiddleware) admitAuthzDisabled(c *gin.Context) bool {
 	if !m.authzDisabled() {
 		return false
 	}
-	matchedPrincipals := []string{NoAuthzPrincipal}
+	principal := NoAuthzPrincipal
+	if source := c.GetHeader(models.HttpSourceHeader); source != "" {
+		principal += ":" + source
+	}
+	matchedPrincipals := []string{principal}
 	c.Set("matched_principals", matchedPrincipals)
 	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), lamassucore.LamassuContextKeyMatchedPrincipals, matchedPrincipals))
 	return true

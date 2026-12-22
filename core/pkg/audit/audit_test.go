@@ -35,6 +35,20 @@ func TestAuditPublisherPublishesSuccessAndErrorRecords(t *testing.T) {
 	require.Equal(t, "audit.ca.create.error", publisher.ctx.Value(core.LamassuContextKeyEventType))
 }
 
+// The record names the service that made the call (its x-lms-source), so internal
+// callers that share a principal can still be told apart.
+func TestAuditRecordIncludesCallerSource(t *testing.T) {
+	publisher := &auditPublisher{}
+	audit := NewAuditPublisher(publisher)
+	ctx := context.WithValue(context.Background(), core.LamassuContextKeyMatchedPrincipals, []string{"p1"})
+
+	audit.HandleServiceOutputAndPublishAuditRecord(context.WithValue(ctx, core.LamassuContextKeySource, "service/va"), models.EventCreateCAKey, "input", nil, "output")
+	require.Equal(t, "service/va", publisher.payload.(AuditBody).Source)
+
+	audit.HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateCAKey, "input", requireError{}, nil)
+	require.Empty(t, publisher.payload.(AuditBody).Source)
+}
+
 type requireError struct{}
 
 func (requireError) Error() string { return "failed" }
