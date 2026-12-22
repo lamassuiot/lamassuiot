@@ -21,6 +21,7 @@ import (
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/require"
 )
 
@@ -103,4 +104,23 @@ func TestRemoteAuthzEngineIgnoresTLSSettingsOverHTTP(t *testing.T) {
 
 	require.False(t, exited, "an HTTP authz client must not fail on TLS settings it does not use")
 	require.NotNil(t, engine)
+}
+
+// A client certificate cannot be sent over plain HTTP, so mtls over http must
+// warn like the other unsupported auth modes do.
+func TestRemoteAuthzEngineWarnsAboutMTLSOverHTTP(t *testing.T) {
+	logger, hook := logtest.NewNullLogger()
+
+	authzConf := config.AuthzClient{}
+	authzConf.Protocol = cconfig.HTTP
+	authzConf.Hostname = "localhost"
+	authzConf.Port = 8085
+	authzConf.AuthMode = cconfig.MTLS
+
+	newRemoteAuthzEngine(authzConf, "test", logrus.NewEntry(logger))
+
+	entry := hook.LastEntry()
+	require.NotNil(t, entry, "expected a warning about the unused mTLS credentials")
+	require.Equal(t, logrus.WarnLevel, entry.Level)
+	require.Contains(t, entry.Message, "sent without client credentials")
 }

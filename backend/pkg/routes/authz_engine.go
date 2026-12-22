@@ -31,8 +31,11 @@ func newRemoteAuthzEngine(authzConf config.AuthzClient, source string, logger *l
 		}
 		sdkCfg.TLSConfig = tlsConfig
 	}
-	if authzConf.AuthMode == cconfig.JWT || authzConf.AuthMode == cconfig.ApiKey {
+	switch {
+	case authzConf.AuthMode == cconfig.JWT || authzConf.AuthMode == cconfig.ApiKey:
 		logger.Warnf("authz client auth_mode %q is not supported; requests to authz are sent without client credentials", authzConf.AuthMode)
+	case authzConf.AuthMode == cconfig.MTLS && authzConf.Protocol != cconfig.HTTPS:
+		logger.Warnf("authz client auth_mode mtls has no effect over protocol %q; requests to authz are sent without client credentials", authzConf.Protocol)
 	}
 	client, err := authzSdk.NewClient(sdkCfg)
 	if err != nil {
