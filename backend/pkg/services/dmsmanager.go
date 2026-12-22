@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -828,11 +829,16 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 			return nil, errs.ErrDeviceInvalidStatus
 		}
 
-		if enrollSettings.EnableReplaceableEnrollment {
+		switch {
+		case device.IdentitySlot == nil:
+			// A registered device without identity is enrolling for the first time: there is nothing to replace.
+			lFunc.Debugf("device '%s' has no identity yet. Continuing with its first enrollment", csr.Subject.CommonName)
+		case enrollSettings.EnableReplaceableEnrollment:
 			lFunc.Debugf("DMS allows new enrollments. Continuing enrollment for device '%s'", csr.Subject.CommonName)
+			// The certificate the device uses now is revoked only once the new one is bound to the device.
 			supersededSN = activeIdentitySerial(device)
-		} else {
-			lFunc.Debugf("aborting enrollment. DMS forbids new enrollments. consider switching NewEnrollment option ON in the DMS")
+		default:
+			lFunc.Debugf("aborting enrollment. device '%s' already has an identity and the DMS forbids replacing it. enable enable_replaceable_enrollment in the DMS or renew with simplereenroll", csr.Subject.CommonName)
 			return nil, errs.ErrDMSEnrollmentDenied
 		}
 	}
@@ -895,6 +901,14 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 		return nil, err
 	}
 
+	// The CA cannot take back a certificate it issued, so when it never gets bound to the device it is revoked.
+	bound := false
+	defer func() {
+		if !bound {
+			svc.revokeUnboundCertificate(ctx, lFunc, crt.SerialNumber, device.ID)
+		}
+	}()
+
 	bindMode := models.DeviceEventTypeProvisioned
 	if device.IdentitySlot == nil {
 		bindMode = models.DeviceEventTypeProvisioned
@@ -912,6 +926,7 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 		lFunc.Errorf("could not assign certificate to device '%s': %s", csr.Subject.CommonName, err)
 		return nil, err
 	}
+	bound = true
 
 	lFunc.Infof("certificate signing process completed successfully")
 
@@ -936,6 +951,46 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 	lFunc.Infof("enrollment process completed successfully")
 
 	return (*x509.Certificate)(crt.Certificate), nil
+}
+
+// unboundCertificateCleanupTimeout bounds the cleanup of a certificate that could not be bound. It runs after the
+// request context may be gone, so it gets its own deadline instead of waiting on the CA indefinitely.
+const unboundCertificateCleanupTimeout = 10 * time.Second
+
+// revokeUnboundCertificate revokes a certificate that was issued but whose bind to the device failed, so it is not
+// left valid with no owner. It never fails the enrollment: the caller already returns the bind error, and a problem
+// here is only logged.
+//
+// A failed bind can still have stored the certificate in the device slot, and the Device Manager then marks the slot
+// revoked when its certificate is. So the device is read again and the certificate is kept when the device holds it, or
+// when that cannot be checked. It runs on a context that survives the cancellation of the request, which is often what
+// made the bind fail.
+func (svc DMSManagerServiceBackend) revokeUnboundCertificate(ctx context.Context, lFunc *logrus.Entry, serialNumber string, deviceID string) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unboundCertificateCleanupTimeout)
+	defer cancel()
+
+	device, err := svc.deviceManagerCli.GetDeviceByID(cleanupCtx, services.GetDeviceByIDInput{ID: deviceID})
+	if err != nil {
+		lFunc.Warnf("not revoking certificate %s after a failed bind: could not check whether device '%s' holds it: %s", serialNumber, deviceID, err)
+		return
+	}
+
+	if device.IdentitySlot != nil && slices.Contains(slices.Collect(maps.Values(device.IdentitySlot.Secrets)), serialNumber) {
+		lFunc.Warnf("not revoking certificate %s after a failed bind: device '%s' already holds it in its identity slot", serialNumber, deviceID)
+		return
+	}
+
+	_, err = svc.caClient.UpdateCertificateStatus(cleanupCtx, services.UpdateCertificateStatusInput{
+		SerialNumber:     serialNumber,
+		NewStatus:        models.StatusRevoked,
+		RevocationReason: ocsp.Unspecified,
+	})
+	if err != nil {
+		lFunc.Warnf("could not revoke certificate %s after a failed bind to device '%s': %s", serialNumber, deviceID, err)
+		return
+	}
+
+	lFunc.Infof("revoked certificate %s because it could not be bound to device '%s'", serialNumber, deviceID)
 }
 
 func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.CertificateRequest, aps string) (*x509.Certificate, error) {
