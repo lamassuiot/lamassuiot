@@ -21,12 +21,16 @@ func newRemoteAuthzEngine(authzConf config.AuthzClient, source string, logger *l
 		fmt.Sprintf("%s://%s:%d%s", authzConf.Protocol, authzConf.Hostname, authzConf.Port, authzConf.BasePath),
 		source,
 	)
-	tlsConfig, err := sdk.BuildClientTLSConfig(authzConf.HTTPClient)
-	if err != nil {
-		logger.Fatalf("Failed to load authz client TLS settings: %v", err)
-		return nil // unreachable; Fatalf exits
+	// The CA and client certificate only apply to HTTPS, so do not require
+	// them to be readable for an HTTP client.
+	if authzConf.Protocol == cconfig.HTTPS {
+		tlsConfig, err := sdk.BuildClientTLSConfig(authzConf.HTTPClient)
+		if err != nil {
+			logger.Fatalf("Failed to load authz client TLS settings: %v", err)
+			return nil // unreachable; Fatalf exits
+		}
+		sdkCfg.TLSConfig = tlsConfig
 	}
-	sdkCfg.TLSConfig = tlsConfig
 	if authzConf.AuthMode == cconfig.JWT || authzConf.AuthMode == cconfig.ApiKey {
 		logger.Warnf("authz client auth_mode %q is not supported; requests to authz are sent without client credentials", authzConf.AuthMode)
 	}

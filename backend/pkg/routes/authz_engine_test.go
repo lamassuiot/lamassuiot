@@ -82,3 +82,25 @@ func TestRemoteAuthzEngineUsesConfiguredCAAndClientCertificate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "authz-client", <-peerCN)
 }
+
+// TLS settings only apply to HTTPS, so an HTTP authz client must start even
+// when its CA or client certificate files cannot be read.
+func TestRemoteAuthzEngineIgnoresTLSSettingsOverHTTP(t *testing.T) {
+	logger := logrus.New()
+	exited := false
+	logger.ExitFunc = func(int) { exited = true }
+
+	authzConf := config.AuthzClient{}
+	authzConf.Protocol = cconfig.HTTP
+	authzConf.Hostname = "localhost"
+	authzConf.Port = 8085
+	authzConf.CACertificateFile = filepath.Join(t.TempDir(), "missing-ca.crt")
+	authzConf.AuthMode = cconfig.MTLS
+	authzConf.AuthMTLSOptions.CertFile = filepath.Join(t.TempDir(), "missing.crt")
+	authzConf.AuthMTLSOptions.KeyFile = filepath.Join(t.TempDir(), "missing.key")
+
+	engine := newRemoteAuthzEngine(authzConf, "test", logrus.NewEntry(logger))
+
+	require.False(t, exited, "an HTTP authz client must not fail on TLS settings it does not use")
+	require.NotNil(t, engine)
+}
