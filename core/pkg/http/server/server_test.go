@@ -95,6 +95,22 @@ func TestServerTLSConfigRequestModeDoesNotRequireClientCA(t *testing.T) {
 	require.Nil(t, tlsConfig.ClientCAs)
 }
 
+// Recovery must also cover the built-in middlewares (extractors, logger), not
+// only the route handlers. The panicking middleware is placed just before the
+// last built-in middleware to stand in for a panic inside one of them.
+func TestRecoveryCoversBuiltInMiddlewares(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := NewGinEngine(logrus.NewEntry(logrus.New()), Options{Recovery: true})
+	last := len(router.Handlers) - 1
+	panicking := func(*gin.Context) { panic("malformed client certificate header") }
+	router.Handlers = append(router.Handlers[:last:last], panicking, router.Handlers[last])
+	router.GET("/", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	rec := httptest.NewRecorder()
+
+	require.NotPanics(t, func() { router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil)) })
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+}
+
 func TestGinContextFallsBackToRequestContext(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	type contextKey struct{}

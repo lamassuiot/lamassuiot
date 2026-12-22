@@ -43,6 +43,11 @@ func NewGinEngine(logger *logrus.Entry, options Options) *gin.Engine {
 	// Make the *gin.Context resolve request-context values (e.g. the authz list
 	// filter) when a handler passes it where a context.Context is expected.
 	router.ContextWithFallback = true
+	if options.Recovery {
+		// Outer recovery: turns a panic in the middlewares below (for example
+		// while parsing a forwarded certificate or JWT) into a 500 response.
+		router.Use(gin.Recovery())
+	}
 	router.Use(
 		cors.New(corsConfig),
 		otelgin.Middleware("gin-server"),
@@ -51,6 +56,8 @@ func NewGinEngine(logger *logrus.Entry, options Options) *gin.Engine {
 		basiclogger.UseLogger(logger),
 	)
 	if options.Recovery {
+		// Inner recovery: handler panics become a 500 that the logger and the
+		// otelgin span still record, since they log after c.Next() returns.
 		router.Use(gin.Recovery())
 	}
 	return router
