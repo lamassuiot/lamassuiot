@@ -7,20 +7,21 @@ import (
 
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
 
 type dmsEventPublisher struct {
 	next       services.DMSManagerService
-	eventMWPub ICloudEventPublisher
+	eventMWPub coreeventpub.ICloudEventPublisher
 }
 
-func NewDMSEventPublisher(eventMWPub ICloudEventPublisher) lservices.DMSManagerMiddleware {
+func NewDMSEventPublisher(eventMWPub coreeventpub.ICloudEventPublisher) lservices.DMSManagerMiddleware {
 	return func(next services.DMSManagerService) services.DMSManagerService {
 		return &dmsEventPublisher{
 			next:       next,
-			eventMWPub: NewEventPublisherWithSourceMiddleware(eventMWPub, models.DMSManagerSource),
+			eventMWPub: coreeventpub.NewEventPublisherWithSourceMiddleware(eventMWPub, models.DMSManagerSource),
 		}
 	}
 }

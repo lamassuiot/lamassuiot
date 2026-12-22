@@ -12,9 +12,9 @@ import (
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/cloudevents/sdk-go/v2/event"
 	"github.com/globalsign/est"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	ceventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -499,7 +499,7 @@ func TestBindIDEvent(t *testing.T) {
 	for _, tc := range testcases {
 
 		t.Run(tc.name, func(t *testing.T) {
-			publisher, err := eventbus.NewEventBusPublisher(
+			publisher, err := coreeventbus.NewEventBusPublisher(
 				testServers.EventBus.Config,
 				uuid.NewV7().String(),
 				chelpers.SetupLogger(cconfig.Trace, "Test Case", "pub"),
@@ -516,7 +516,7 @@ func TestBindIDEvent(t *testing.T) {
 				t.Fatalf("could not instantiate a messaging router: %s", err)
 			}
 
-			subscriber, err := eventbus.NewEventBusSubscriber(
+			subscriber, err := coreeventbus.NewEventBusSubscriber(
 				testServers.EventBus.Config,
 				uuid.NewV7().String(),
 				chelpers.SetupLogger(cconfig.Trace, "Test Case", "sub"),

@@ -7,13 +7,8 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus/builder"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
-	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
 	"github.com/sirupsen/logrus"
 )
-
-func NewEventBusSubscriber(conf cconfig.EventBusEngine, serviceID string, logger *logrus.Entry) (message.Subscriber, error) {
-	return coreeventbus.NewEventBusSubscriber(conf, serviceID, logger)
-}
 
 // NewEventBusEphemeralSubscriber builds a subscriber meant for a per-process serviceID, whose
 // broker-side state is removed once the subscriber goes away. Engines that do not implement
@@ -37,8 +32,4 @@ func NewEventBusEphemeralSubscriber(conf cconfig.EventBusEngine, serviceID strin
 
 	logger.Warnf("event bus provider %q does not support ephemeral subscribers; falling back to a regular subscriber (providers that create one durable queue per process, such as AWS SQS/SNS, will leave a queue behind per process)", conf.Provider)
 	return engine.Subscriber()
-}
-
-func NewEventBusPublisher(conf cconfig.EventBusEngine, serviceID string, logger *logrus.Entry) (message.Publisher, error) {
-	return coreeventbus.NewEventBusPublisher(conf, serviceID, logger)
 }

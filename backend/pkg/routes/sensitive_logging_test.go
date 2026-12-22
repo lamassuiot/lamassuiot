@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 )
@@ -22,7 +23,7 @@ func TestSensitiveServerLogs(t *testing.T) {
 			l := logrus.New()
 			l.SetOutput(&out)
 			l.SetLevel(level)
-			r := NewGinEngine(logrus.NewEntry(l))
+			r := httpserver.NewGinEngine(logrus.NewEntry(l), httpserver.Options{})
 			token := "Bearer header." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"visible-caller","private":"hidden-claim"}`)) + ".hidden-signature"
 			r.POST("/import/:id", func(c *gin.Context) {
 				b, err := io.ReadAll(c.Request.Body)

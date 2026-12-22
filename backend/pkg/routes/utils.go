@@ -2,23 +2,11 @@ package routes
 
 import (
 	"bytes"
-	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
-	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 )
-
-func NewGinEngine(logger *logrus.Entry) *gin.Engine {
-	return httpserver.NewGinEngine(logger, httpserver.Options{})
-}
-
-func RunHttpRouter(logger *logrus.Entry, routerEngine http.Handler, httpServerCfg cconfig.HttpServer, apiInfo models.APIServiceInfo, openApiContent []byte) (int, error) {
-	return httpserver.RunHTTPRouter(logger, routerEngine, httpServerCfg, apiInfo, openApiContent, httpserver.Options{})
-}
 
 func LogRequest(logger *logrus.Entry, logResponse bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -51,8 +39,4 @@ type respBodyWriter struct {
 func (w respBodyWriter) Write(b []byte) (int, error) {
 	w.body.Write(b)
 	return w.ResponseWriter.Write(b)
-}
-
-func InjectVersionIntoOpenAPI(openApiContent []byte, version string) []byte {
-	return httpserver.InjectVersionIntoOpenAPI(openApiContent, version)
 }

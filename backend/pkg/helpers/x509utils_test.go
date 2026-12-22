@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"testing"
 
+	corehelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,7 +22,7 @@ func TestGetSubjectKeyID_WithSKIDPresent(t *testing.T) {
 		SubjectKeyId: skid,
 		Subject:      pkixNameWithCN("test-cn"),
 	}
-	result, err := GetSubjectKeyID(context.Background(), logger, cert)
+	result, err := corehelpers.GetSubjectKeyID(context.Background(), logger, cert)
 	require.NoError(t, err)
 	assert.Equal(t, hex.EncodeToString(skid), result)
 }
@@ -35,7 +36,7 @@ func TestGetSubjectKeyID_WithoutSKID_GeneratesFromPublicKey(t *testing.T) {
 		Subject:      pkixNameWithCN("test-cn"),
 		PublicKey:    &rsa.PublicKey{N: big.NewInt(12345), E: 65537},
 	}
-	result, err := GetSubjectKeyID(context.Background(), logger, cert)
+	result, err := corehelpers.GetSubjectKeyID(context.Background(), logger, cert)
 	require.NoError(t, err)
 	assert.Equal(t, expected, result)
 }
@@ -48,7 +49,7 @@ func TestGetSubjectKeyID_WithoutSKIDAndPublicKey(t *testing.T) {
 		Subject:      pkixNameWithCN("test-cn"),
 		PublicKey:    nil,
 	}
-	result, err := GetSubjectKeyID(context.Background(), logger, cert)
+	result, err := corehelpers.GetSubjectKeyID(context.Background(), logger, cert)
 	require.Error(t, err)
 	assert.Empty(t, result)
 }
