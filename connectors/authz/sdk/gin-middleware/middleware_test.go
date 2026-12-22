@@ -93,39 +93,26 @@ func testRouterWithAuthzInputs() *gin.Engine {
 	return router
 }
 
-// The admin-mode bypass skips authorization but must still identify the caller,
-// so the audit records of the request never fall back to "unknown".
-func TestAdminModeBypassIdentifiesCallerInRequestContext(t *testing.T) {
-	for _, test := range []struct {
-		source string
-		want   []string
-	}{
-		{source: "", want: []string{"system:admin-mode"}},
-		{source: "service/ca", want: []string{"system:admin-mode:service/ca"}},
-	} {
-		router := testRouterWithAuthzInputs()
-		middleware := NewSimpleAuthzMiddleware(&fakeEngine{err: fmt.Errorf("engine must not be consulted")}, "pki", "devicemanager", "device", testLogger())
-		var got [][]string
-		capture := func(c *gin.Context) {
-			principals, _ := c.Request.Context().Value(lamassucore.LamassuContextKeyMatchedPrincipals).([]string)
-			got = append(got, principals)
-			c.Status(http.StatusOK)
-		}
-		router.GET("/devices/:id", middleware.AuthzCheck("read"), capture)
-		router.GET("/devices", middleware.AuthListCheck(), capture)
-
-		for _, path := range []string{"/devices/1", "/devices"} {
-			req := httptest.NewRequest(http.MethodGet, path, nil)
-			req.Header.Set("X-Principal-ID", "admin-mode")
-			if test.source != "" {
-				req.Header.Set("x-lms-source", test.source)
-			}
-			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
-			assert.Equal(t, http.StatusOK, rec.Code, path)
-		}
-		assert.Equal(t, [][]string{test.want, test.want}, got, test.source)
+// The authz-disabled engine admits every request without credentials and attributes
+// it to a system principal, so audit records never fall back to "unknown".
+func TestNoAuthzEngineAdmitsWithoutCredentials(t *testing.T) {
+	router := gin.New()
+	middleware := NewSimpleAuthzMiddleware(NoAuthzEngine{}, "pki", "devicemanager", "device", testLogger())
+	var got [][]string
+	capture := func(c *gin.Context) {
+		principals, _ := c.Request.Context().Value(lamassucore.LamassuContextKeyMatchedPrincipals).([]string)
+		got = append(got, principals)
+		c.Status(http.StatusOK)
 	}
+	router.GET("/devices/:id", middleware.AuthzCheck("read"), capture)
+	router.GET("/devices", middleware.AuthListCheck(), capture)
+
+	for _, path := range []string{"/devices/1", "/devices"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		assert.Equal(t, http.StatusOK, rec.Code, path)
+	}
+	assert.Equal(t, [][]string{{"system:authz-disabled"}, {"system:authz-disabled"}}, got)
 }
 
 func TestAuthzCheckPropagatesMatchedPrincipalsToRequestContext(t *testing.T) {
@@ -173,24 +160,20 @@ func testLogger() *logrus.Entry {
 	return logrus.NewEntry(logger)
 }
 
-// Documents the admin-mode bypass: the header skips every guard (the engine is
-// never consulted), so it must be stripped at the trust boundary. If this test
-// starts failing, update the WARNING in docs/specs/authz-openapi.yaml.
-func TestAdminModeHeaderBypassesGuardsWithoutCredentials(t *testing.T) {
-	router := testRouterWithAuthzInputs()
-	middleware := NewSimpleAuthzMiddleware(&fakeEngine{err: fmt.Errorf("engine must not be consulted")}, "pki", "devicemanager", "device", testLogger())
+// The retired admin-mode header is not a credential: a request that carries it and
+// nothing else is rejected before the engine is consulted.
+func TestAdminModeHeaderNoLongerBypassesGuards(t *testing.T) {
+	router := gin.New()
+	middleware := NewSimpleAuthzMiddleware(&fakeEngine{authorized: true}, "pki", "devicemanager", "device", testLogger())
 	router.GET("/devices/:id", middleware.AuthzCheck("read"), func(c *gin.Context) { c.Status(http.StatusOK) })
 	router.GET("/devices", middleware.AuthListCheck(), func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	for _, path := range []string{"/devices/1", "/devices"} {
-		anonymous := httptest.NewRecorder()
-		router.ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, path, nil))
-		assert.NotEqual(t, http.StatusOK, anonymous.Code, path)
-
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Header.Set("X-Principal-ID", "admin-mode")
-		bypass := httptest.NewRecorder()
-		router.ServeHTTP(bypass, req)
-		assert.Equal(t, http.StatusOK, bypass.Code, path)
+		req.Header.Set("x-lms-source", "service/ca")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, path)
 	}
 }

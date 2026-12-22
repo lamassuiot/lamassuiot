@@ -14,9 +14,13 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// newRemoteAuthzEngine constructs an authz RemoteEngine from the given client config.
-// Fatals on startup if the SDK client cannot be created.
+// newRemoteAuthzEngine constructs an authz RemoteEngine from the given client config,
+// unless the config carries an engine injected in code. Fatals on startup if the SDK
+// client cannot be created.
 func newRemoteAuthzEngine(authzConf config.AuthzClient, source string, logger *logrus.Entry) authzcore.AuthzEngine {
+	if authzConf.Engine != nil {
+		return authzConf.Engine
+	}
 	sdkCfg := authzSdk.DefaultConfig(
 		fmt.Sprintf("%s://%s:%d%s", authzConf.Protocol, authzConf.Hostname, authzConf.Port, authzConf.BasePath),
 		source,

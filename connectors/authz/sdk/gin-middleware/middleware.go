@@ -13,7 +13,6 @@ import (
 	authzsdk "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk"
 	lamassucore "github.com/lamassuiot/lamassuiot/v4/core"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
-	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 )
 
@@ -55,7 +54,7 @@ func (m *AuthzMiddleware) AuthzCheckCustom(action string, entityKeyFunc func(*gi
 		panic(fmt.Sprintf("invalid authz declaration: %s.%s.%s action %q; atomic actions: %v; global actions: %v", m.namespace, m.schemaName, m.entityType, action, m.definition.AtomicActions, m.definition.GlobalActions))
 	}
 	return func(c *gin.Context) {
-		if admitAdminMode(c) {
+		if m.admitAuthzDisabled(c) {
 			c.Next()
 			return
 		}
@@ -96,7 +95,7 @@ func (m *AuthzMiddleware) AuthzCheckCustom(action string, entityKeyFunc func(*gi
 // request. entityKeyFunc must not abort the request either.
 func (m *AuthzMiddleware) reauthorizer(action string, entityKeyFunc func(*gin.Context) map[string]string) func(context.Context, *gin.Context) (bool, error) {
 	return func(ctx context.Context, c *gin.Context) (bool, error) {
-		if c.GetHeader("X-Principal-ID") == "admin-mode" {
+		if m.authzDisabled() {
 			return true, nil
 		}
 		authType, authMaterial, err := extractAuthInputs(c)
@@ -130,7 +129,7 @@ func (m *AuthzMiddleware) AuthzCheck(action string) gin.HandlerFunc {
 
 func (s *AuthzMiddleware) AuthListCheck() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if admitAdminMode(c) {
+		if s.admitAuthzDisabled(c) {
 			c.Next()
 			return
 		}
@@ -162,18 +161,19 @@ func (s *AuthzMiddleware) AuthListCheck() gin.HandlerFunc {
 	}
 }
 
-// admitAdminMode reports whether the request carries the admin-mode bypass. The
-// bypass skips authorization, so it records the caller as a system principal
-// (with the claimed x-lms-source service, if any) for audit attribution.
-func admitAdminMode(c *gin.Context) bool {
-	if c.GetHeader("X-Principal-ID") != "admin-mode" {
+func (m *AuthzMiddleware) authzDisabled() bool {
+	_, disabled := m.engine.(NoAuthzEngine)
+	return disabled
+}
+
+// admitAuthzDisabled reports whether the middleware was built with NoAuthzEngine.
+// It then admits the request without credentials and records NoAuthzPrincipal
+// as the caller for audit attribution.
+func (m *AuthzMiddleware) admitAuthzDisabled(c *gin.Context) bool {
+	if !m.authzDisabled() {
 		return false
 	}
-	principal := "system:admin-mode"
-	if source := c.GetHeader(models.HttpSourceHeader); source != "" {
-		principal += ":" + source
-	}
-	matchedPrincipals := []string{principal}
+	matchedPrincipals := []string{NoAuthzPrincipal}
 	c.Set("matched_principals", matchedPrincipals)
 	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), lamassucore.LamassuContextKeyMatchedPrincipals, matchedPrincipals))
 	return true

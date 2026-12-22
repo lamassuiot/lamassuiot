@@ -29,7 +29,7 @@ func TestServiceClientPropagatesTraceContext(t *testing.T) {
 
 	cli, err := BuildHTTPClient(config.HTTPClient{AuthMode: config.NoAuth}, logrus.NewEntry(logrus.New()))
 	require.NoError(t, err)
-	cli = HttpClientWithCustomHeaders(HttpClientWithSourceHeaderInjector(cli, "service/test"), "X-Principal-ID", "admin-mode")
+	cli = HttpClientWithSourceHeaderInjector(cli, "service/test")
 
 	ctx, span := otel.Tracer("test").Start(context.Background(), "caller")
 	defer span.End()
