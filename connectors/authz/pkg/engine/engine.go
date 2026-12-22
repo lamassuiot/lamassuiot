@@ -171,6 +171,15 @@ func (e *Engine) authorizeAtomic(ctx context.Context, policies *PolicyRegistry, 
 		}).Info("authorization decision")
 		return false, nil
 	}
+	if result.Unrestricted {
+		// The principal may act on every entity of this type, so whether this one
+		// exists is for the service to answer (not found), not a reason to deny.
+		log.WithFields(logrus.Fields{
+			"action": action, "entity_type": entityType, "namespace": namespace,
+			"allowed": true, "reason": "allowed: wildcard grant covers every entity",
+		}).Info("authorization decision")
+		return true, nil
+	}
 	log.WithFields(logrus.Fields{
 		"action": action, "entity_type": entityType,
 		"condition_count": len(result.Conditions), "join_count": len(result.Joins),

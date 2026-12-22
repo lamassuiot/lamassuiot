@@ -280,3 +280,82 @@ func TestGenerateListFilter_CascadeColumnFilter_InjectionEscaped(t *testing.T) {
 	assert.Contains(t, whereClause, "tier = 'x''; DROP TABLE devices;--'", "injection payload must be single-quote escaped")
 	assert.NotContains(t, whereClause, "tier = 'x'; DROP TABLE", "raw unescaped payload must not appear")
 }
+
+// wildcardReadDevices grants read on every device.
+func wildcardReadDevices(t *testing.T) *PolicyRegistry {
+	t.Helper()
+	policies := NewPolicyRegistry()
+	require.NoError(t, policies.AddPolicy(&models.Policy{
+		ID:   "read-all-devices",
+		Name: "Read all devices",
+		Rules: []*models.Rule{
+			{
+				Namespace:    "iot",
+				SchemaName:   "public",
+				EntityType:   "device",
+				Actions:      []string{"read"},
+				DirectGrants: []string{"*"},
+			},
+		},
+	}))
+	return policies
+}
+
+// TestAuthorize_WildcardGrantAllowsMissingEntity checks that a wildcard grant
+// authorizes the action without looking the entity up: the principal may act on
+// every entity of that type, so whether this one exists is for the service to
+// answer (not found), not a reason to deny. A caller with such a grant can list
+// every entity anyway, so this reveals nothing.
+func TestAuthorize_WildcardGrantAllowsMissingEntity(t *testing.T) {
+	engine := newIoTEngine(t)
+
+	allowed, err := engine.Authorize(
+		context.Background(), wildcardReadDevices(t),
+		"iot", "public", "read", "device",
+		map[string]string{"device_id": "device-999"},
+	)
+	require.NoError(t, err)
+	assert.True(t, allowed, "a wildcard grant covers any device, registered or not")
+}
+
+// TestAuthorize_WildcardGrantStillValidatesEntityKey checks that skipping the
+// lookup does not skip the entity key validation.
+func TestAuthorize_WildcardGrantStillValidatesEntityKey(t *testing.T) {
+	engine := newIoTEngine(t)
+
+	_, err := engine.Authorize(
+		context.Background(), wildcardReadDevices(t),
+		"iot", "public", "read", "device",
+		map[string]string{"unknown_column": "device-1"},
+	)
+	assert.Error(t, err)
+}
+
+// TestAuthorize_DirectGrantDeniesMissingEntity checks that grants restricted to
+// some entities keep requiring the row: answering "not found" there would tell
+// the caller which IDs exist outside its grant.
+func TestAuthorize_DirectGrantDeniesMissingEntity(t *testing.T) {
+	engine := newIoTEngine(t)
+	policies := NewPolicyRegistry()
+	require.NoError(t, policies.AddPolicy(&models.Policy{
+		ID:   "grant-device-999",
+		Name: "Grant device-999",
+		Rules: []*models.Rule{
+			{
+				Namespace:    "iot",
+				SchemaName:   "public",
+				EntityType:   "device",
+				Actions:      []string{"read"},
+				DirectGrants: []string{"device-999"},
+			},
+		},
+	}))
+
+	allowed, err := engine.Authorize(
+		context.Background(), policies,
+		"iot", "public", "read", "device",
+		map[string]string{"device_id": "device-999"},
+	)
+	require.NoError(t, err)
+	assert.False(t, allowed, "a restricted grant still requires the entity to exist")
+}

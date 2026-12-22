@@ -53,7 +53,7 @@ func main() {
 	}
 
 	kmsSDK := sdk.NewHttpKMSClient(
-		sdk.HttpClientWithCustomHeaders(sdk.HttpClientWithSourceHeaderInjector(kmsHttpCli, models.CASource), "X-Principal-ID", "admin-mode"),
+		sdk.HttpClientWithSourceHeaderInjector(kmsHttpCli, models.CASource),
 		fmt.Sprintf("%s://%s:%d%s", conf.KMSClient.Protocol, conf.KMSClient.Hostname, conf.KMSClient.Port, conf.KMSClient.BasePath),
 	)
 

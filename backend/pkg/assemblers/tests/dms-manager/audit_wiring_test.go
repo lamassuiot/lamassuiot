@@ -50,9 +50,9 @@ func TestAssembledDMSPublishesAuditWithPrincipal(t *testing.T) {
 	}
 }
 
-// A request that bypasses authorization with admin-mode is still attributed in
-// the audit record, never left as "unknown".
-func TestAssembledDMSAuditsAdminModeRequestsAsSystemPrincipal(t *testing.T) {
+// A request admitted with authorization disabled is still attributed in the
+// audit record, never left as "unknown".
+func TestAssembledDMSAuditsAuthzDisabledRequestsAsSystemPrincipal(t *testing.T) {
 	svc, servers, err := StartDMSManagerServiceTestServer(t)
 	require.NoError(t, err)
 	sub, err := coreeventbus.NewEventBusSubscriber(servers.EventBus.Config, uuid.NewV7().String(), logrus.NewEntry(logrus.New()))
@@ -71,7 +71,7 @@ func TestAssembledDMSAuditsAdminModeRequestsAsSystemPrincipal(t *testing.T) {
 		require.NoError(t, err)
 		var body audit.AuditBody
 		require.NoError(t, event.DataAs(&body))
-		require.Equal(t, []string{"system:admin-mode"}, body.Principals)
+		require.Equal(t, []string{"system:authz-disabled"}, body.Principals)
 	case <-ctx.Done():
 		t.Fatal("assembled DMS did not publish an audit event")
 	}
@@ -257,5 +257,5 @@ func TestAssembledDMSEnrollSharesTraceIDWithCASigningAudit(t *testing.T) {
 	require.NotEmpty(t, traceID)
 	require.Equal(t, traceID, signEvent.Extensions()["traceid"])
 	require.Equal(t, []string{"x509:boot-cert/" + bhelpers.SerialNumberToHexString(f.bootCrt.Certificate.SerialNumber)}, enrollBody.Principals)
-	require.Equal(t, []string{"system:admin-mode"}, signBody.Principals)
+	require.Equal(t, []string{"system:authz-disabled"}, signBody.Principals)
 }
