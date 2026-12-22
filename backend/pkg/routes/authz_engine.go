@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	authzschemas "github.com/lamassuiot/lamassuiot/v4/connectors/authz"
 	authzcore "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/core"
 	authzSdk "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk"
 	middleware "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk/gin-middleware"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
+	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/sdk"
 	"github.com/sirupsen/logrus"
 )
 
@@ -19,7 +21,15 @@ func newRemoteAuthzEngine(authzConf config.AuthzClient, source string, logger *l
 		fmt.Sprintf("%s://%s:%d%s", authzConf.Protocol, authzConf.Hostname, authzConf.Port, authzConf.BasePath),
 		source,
 	)
-	sdkCfg.InsecureSkipVerify = authzConf.InsecureSkipVerify
+	tlsConfig, err := sdk.BuildClientTLSConfig(authzConf.HTTPClient)
+	if err != nil {
+		logger.Fatalf("Failed to load authz client TLS settings: %v", err)
+		return nil // unreachable; Fatalf exits
+	}
+	sdkCfg.TLSConfig = tlsConfig
+	if authzConf.AuthMode == cconfig.JWT || authzConf.AuthMode == cconfig.ApiKey {
+		logger.Warnf("authz client auth_mode %q is not supported; requests to authz are sent without client credentials", authzConf.AuthMode)
+	}
 	client, err := authzSdk.NewClient(sdkCfg)
 	if err != nil {
 		logger.Fatalf("Failed to create authz SDK client: %v", err)

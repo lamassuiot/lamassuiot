@@ -1,0 +1,84 @@
+package routes
+
+import (
+	"context"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
+	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/require"
+)
+
+// The authz client must trust ca_cert_file and present its mtls_options
+// certificate, like every other service client built from cconfig.HTTPClient.
+func TestRemoteAuthzEngineUsesConfiguredCAAndClientCertificate(t *testing.T) {
+	dir := t.TempDir()
+	clientKey, err := helpers.GenerateECDSAKey(elliptic.P256())
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "authz-client"},
+		NotBefore:    time.Now().Add(-time.Minute),
+		NotAfter:     time.Now().Add(time.Hour),
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	clientDER, err := x509.CreateCertificate(rand.Reader, template, template, clientKey.Public(), clientKey)
+	require.NoError(t, err)
+	clientCert, err := x509.ParseCertificate(clientDER)
+	require.NoError(t, err)
+	clientKeyPEM, err := helpers.PrivateKeyToPEM(clientKey)
+	require.NoError(t, err)
+	certPath := filepath.Join(dir, "client.crt")
+	keyPath := filepath.Join(dir, "client.key")
+	require.NoError(t, os.WriteFile(certPath, []byte(helpers.CertificateToPEM(clientCert)), 0600))
+	require.NoError(t, os.WriteFile(keyPath, []byte(clientKeyPEM), 0600))
+
+	clientCAs := x509.NewCertPool()
+	clientCAs.AddCert(clientCert)
+	peerCN := make(chan string, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		peerCN <- r.TLS.PeerCertificates[0].Subject.CommonName
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	server.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clientCAs}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+
+	caPath := filepath.Join(dir, "server-ca.crt")
+	require.NoError(t, os.WriteFile(caPath, []byte(helpers.CertificateToPEM(server.Certificate())), 0600))
+	host, portStr, err := net.SplitHostPort(server.Listener.Addr().String())
+	require.NoError(t, err)
+	port, err := strconv.Atoi(portStr)
+	require.NoError(t, err)
+
+	authzConf := config.AuthzClient{}
+	authzConf.Protocol = cconfig.HTTPS
+	authzConf.Hostname = host
+	authzConf.Port = port
+	authzConf.CACertificateFile = caPath
+	authzConf.AuthMode = cconfig.MTLS
+	authzConf.AuthMTLSOptions.CertFile = certPath
+	authzConf.AuthMTLSOptions.KeyFile = keyPath
+
+	engine := newRemoteAuthzEngine(authzConf, "test", logrus.NewEntry(logrus.New()))
+	_, _, err = engine.MatchAndGetFilter(context.Background(), "jwt", "token", "pki", "pki", "ca")
+
+	require.NoError(t, err)
+	require.Equal(t, "authz-client", <-peerCN)
+}
