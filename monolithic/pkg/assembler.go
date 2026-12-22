@@ -140,15 +140,19 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 		}
 
 		_, _, caPort, err := lamassu.AssembleCAServiceWithHTTPServer(config.CAConfig{
-			OpenAPI:                  cconfig.OpenAPIConfig{Enabled: true},
-			Logs:                     svcLogs,
-			Server:                   svcServer,
-			PublisherEventBus:        conf.PublisherEventBus,
-			Storage:                  conf.Storage,
-			CertificateMonitoringJob: conf.Monitoring,
-			VAServerDomains:          vaDomains,
-			AuthzClient:              authzClientConf,
-		}, kmsSDKBuilder("CA", models.CASource), apiInfo)
+			CAServiceConfig: config.CAServiceConfig{
+				CommonServiceConfig: config.CommonServiceConfig{
+					OpenAPI:     cconfig.OpenAPIConfig{Enabled: true},
+					Logs:        svcLogs,
+					Server:      svcServer,
+					AuthzClient: authzClientConf,
+				},
+				CertificateMonitoringJob: conf.Monitoring,
+			},
+			PublisherEventBus: conf.PublisherEventBus,
+			Storage:           conf.Storage,
+			VAServerDomains:   vaDomains,
+		}, kmsSDKBuilder("KMS", models.KMSSource), apiInfo)
 		if err != nil {
 			return -1, -1, fmt.Errorf("could not assemble CA Service: %s", err)
 		}
