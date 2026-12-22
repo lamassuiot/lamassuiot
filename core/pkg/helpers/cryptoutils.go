@@ -1,10 +1,10 @@
 package helpers
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -21,6 +21,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	cmodels "github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	log "github.com/sirupsen/logrus"
 )
@@ -96,7 +97,7 @@ func GenerateSelfSignedCA(keyType x509.PublicKeyAlgorithm, expirationTime time.D
 		pubKey = &eccKey.PublicKey
 	}
 
-	sn, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 160))
+	sn, _ := entropy.Int(context.Background(), new(big.Int).Lsh(big.NewInt(1), 160))
 	template := x509.Certificate{
 		SerialNumber: sn,
 		Subject: pkix.Name{
@@ -111,7 +112,7 @@ func GenerateSelfSignedCA(keyType x509.PublicKeyAlgorithm, expirationTime time.D
 		IsCA:                  true,
 	}
 
-	derBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, pubKey, key)
+	derBytes, err := x509.CreateCertificate(entropy.New(context.Background()), &template, &template, pubKey, key)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -130,7 +131,7 @@ func GenerateCertificateRequest(subject cmodels.Subject, key any) (*x509.Certifi
 		Subject: SubjectToPkixName(subject),
 	}
 
-	csrBytes, err := x509.CreateCertificateRequest(rand.Reader, &template, key)
+	csrBytes, err := x509.CreateCertificateRequest(entropy.New(context.Background()), &template, key)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +151,7 @@ func GenerateCertificateRequestWithExtensions(subject cmodels.Subject, extension
 		ExtraExtensions: extensions,
 	}
 
-	csrBytes, err := x509.CreateCertificateRequest(rand.Reader, &template, key)
+	csrBytes, err := x509.CreateCertificateRequest(entropy.New(context.Background()), &template, key)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +284,7 @@ func GenerateExtendedKeyUsagePKIExtension(extKeyUsages []x509.ExtKeyUsage) (pkix
 }
 
 func GenerateRSAKey(bits int) (*rsa.PrivateKey, error) {
-	privkey, err := rsa.GenerateKey(rand.Reader, bits)
+	privkey, err := rsa.GenerateKey(entropy.New(context.Background()), bits)
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +293,7 @@ func GenerateRSAKey(bits int) (*rsa.PrivateKey, error) {
 }
 
 func GenerateECDSAKey(curve elliptic.Curve) (*ecdsa.PrivateKey, error) {
-	privkey, err := ecdsa.GenerateKey(curve, rand.Reader)
+	privkey, err := ecdsa.GenerateKey(curve, entropy.New(context.Background()))
 
 	if err != nil {
 		return nil, err
@@ -304,7 +305,7 @@ func GenerateECDSAKey(curve elliptic.Curve) (*ecdsa.PrivateKey, error) {
 // EncryptWithPublicKey encrypts data with public key
 func EncryptWithPublicKey(msg []byte, pub *rsa.PublicKey) ([]byte, error) {
 	hash := sha512.New()
-	ciphertext, err := rsa.EncryptOAEP(hash, rand.Reader, pub, msg, nil)
+	ciphertext, err := rsa.EncryptOAEP(hash, entropy.New(context.Background()), pub, msg, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +316,7 @@ func EncryptWithPublicKey(msg []byte, pub *rsa.PublicKey) ([]byte, error) {
 // DecryptWithPrivateKey decrypts data with private key
 func DecryptWithPrivateKey(ciphertext []byte, priv *rsa.PrivateKey) ([]byte, error) {
 	hash := sha512.New()
-	plaintext, err := rsa.DecryptOAEP(hash, rand.Reader, priv, ciphertext, nil)
+	plaintext, err := rsa.DecryptOAEP(hash, entropy.New(context.Background()), priv, ciphertext, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -536,7 +537,7 @@ func generateSANExtension(dnsNames []string, emails []string, uris []*url.URL, i
 	}, nil
 }
 
-func GenerateCertificateRequestFromCertificate(csrSigner crypto.Signer, certificate *x509.Certificate) (*x509.CertificateRequest, error) {
+func GenerateCertificateRequestFromCertificate(ctx context.Context, csrSigner crypto.Signer, certificate *x509.Certificate) (*x509.CertificateRequest, error) {
 	// Create a CSR template using the certificate's subject and extensions
 	template := x509.CertificateRequest{
 		Subject:        certificate.Subject,
@@ -584,7 +585,7 @@ func GenerateCertificateRequestFromCertificate(csrSigner crypto.Signer, certific
 
 	template.ExtraExtensions = extensions
 
-	csrBytes, err := x509.CreateCertificateRequest(rand.Reader, &template, csrSigner)
+	csrBytes, err := x509.CreateCertificateRequest(entropy.New(ctx), &template, csrSigner)
 	if err != nil {
 		return nil, err
 	}

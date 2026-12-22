@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	corequery "github.com/lamassuiot/lamassuiot/v4/core/pkg/query"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
@@ -25,7 +26,7 @@ func NewDMSManagerHttpRoutes(svc services.DMSManagerService) *dmsManagerHttpRout
 }
 
 func (r *dmsManagerHttpRoutes) GetStats(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.DMSFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.DMSFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -44,7 +45,7 @@ func (r *dmsManagerHttpRoutes) GetStats(ctx *gin.Context) {
 }
 
 func (r *dmsManagerHttpRoutes) GetAllDMSs(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.DMSFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.DMSFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -112,6 +113,8 @@ func (r *dmsManagerHttpRoutes) CreateDMS(ctx *gin.Context) {
 		switch {
 		case errors.Is(err, errs.ErrValidateBadRequest):
 			ctx.AbortWithStatusJSON(400, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrDMSAlreadyExists):
+			ctx.AbortWithStatusJSON(409, gin.H{"err": err.Error()})
 		default:
 			ctx.AbortWithStatusJSON(500, gin.H{"err": err.Error()})
 		}
@@ -220,6 +223,10 @@ func (r *dmsManagerHttpRoutes) BindIdentityToDevice(ctx *gin.Context) {
 		BindMode:                models.DeviceEventType(requestBody.BindMode),
 	})
 	if err != nil {
+		if errors.Is(err, errs.ErrValidateBadRequest) {
+			ctx.JSON(400, gin.H{"err": err.Error()})
+			return
+		}
 		ctx.JSON(500, err)
 		return
 	}

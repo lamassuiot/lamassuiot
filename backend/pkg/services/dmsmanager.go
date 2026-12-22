@@ -23,12 +23,12 @@ import (
 	webhookclient "github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers/webhook-client"
 	"github.com/lamassuiot/lamassuiot/v4/core"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/revocation"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
-	"github.com/lamassuiot/lamassuiot/v4/engines/crypto/software"
 	external_clients "github.com/lamassuiot/lamassuiot/v4/sdk/external"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/ocsp"
@@ -131,7 +131,7 @@ func (svc DMSManagerServiceBackend) CreateDMS(ctx context.Context, input service
 
 	dms, err = svc.dmsStorage.Insert(ctx, dms)
 	if err != nil {
-		lFunc.Errorf("could not insert DMS '%s': %s", dms.ID, err)
+		lFunc.Errorf("could not insert DMS '%s': %s", input.ID, err)
 		return nil, err
 	}
 	lFunc.Debugf("DMS '%s' persisted into storage engine", dms.ID)
@@ -568,8 +568,7 @@ func validateDMSWebhooks(settings models.DMSSettings) error {
 // operation should be "enrollment" or "reenrollment" and is used in log messages and errors.
 func invokeWebhook(ctx context.Context, lFunc *logrus.Entry, webhookConf models.WebhookCall, csr *x509.CertificateRequest, aps string, operation string) (*logrus.Entry, error) {
 	lFunc = lFunc.WithField("auth-status", "verifying")
-	lFunc = lFunc.WithField("auth-uri", webhookConf.Url)
-	lFunc.Infof("verifying %s using external webhook: %s. Calling webhook %s", operation, webhookConf.Name, webhookConf.Url)
+	lFunc.Infof("verifying %s using external webhook %s", operation, webhookConf.Name)
 
 	webhookRequestBodyHeaders := make(map[string]string)
 	requestURL := ""
@@ -614,7 +613,8 @@ func invokeWebhook(ctx context.Context, lFunc *logrus.Entry, webhookConf models.
 			return lFunc, fmt.Errorf("external webhook authorization timed out or was canceled: %w", ctxErr)
 		}
 		lFunc.WithField("auth-status", "failed").Errorf("aborting %s. got error while calling external webhook: %s", operation, err)
-		return lFunc, fmt.Errorf("error while calling external webhook: %s", err)
+		// The EST controller returns this text to an unauthenticated device.
+		return lFunc, errors.New("error while calling external webhook")
 	}
 	lFunc.Debugf("webhook response: %v", resp)
 	if resp == nil {
@@ -822,7 +822,7 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 		lFunc.Debugf("device '%s' does exist", csr.Subject.CommonName)
 		if device.DMSOwner != dms.ID {
 			lFunc.Errorf("aborting enrollment. device '%s' is registered with DMS '%s'", csr.Subject.CommonName, device.DMSOwner)
-			return nil, fmt.Errorf("device already registered to another DMS")
+			return nil, errs.ErrDMSEnrollmentDenied
 		}
 		if device.Status == models.DeviceDecommissioned {
 			lFunc.Errorf("aborting enrollment. device '%s' is decommissioned", device.ID)
@@ -836,10 +836,25 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 		case enrollSettings.EnableReplaceableEnrollment:
 			lFunc.Debugf("DMS allows new enrollments. Continuing enrollment for device '%s'", csr.Subject.CommonName)
 			// The certificate the device uses now is revoked only once the new one is bound to the device.
-			supersededSN = device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion]
+			supersededSN = activeIdentitySerial(device)
 		default:
 			lFunc.Debugf("aborting enrollment. device '%s' already has an identity and the DMS forbids replacing it. enable enable_replaceable_enrollment in the DMS or renew with simplereenroll", csr.Subject.CommonName)
-			return nil, fmt.Errorf("forbiddenNewEnrollment")
+			return nil, errs.ErrDMSEnrollmentDenied
+		}
+	}
+
+	// Check the previous identity before issuing its replacement. A stale
+	// reference to a deleted certificate needs no superseding revocation.
+	if supersededSN != "" {
+		previous, err := svc.caClient.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{SerialNumber: supersededSN})
+		switch {
+		case errors.Is(err, errs.ErrCertificateNotFound):
+			supersededSN = ""
+		case err != nil:
+			return nil, err
+		case !certificateBelongsToDevice(previous, device.ID):
+			lFunc.Warnf("cannot replace certificate %q for device %q with unverified ownership", supersededSN, device.ID)
+			return nil, errs.ErrDeviceInvalidStatus
 		}
 	}
 
@@ -865,7 +880,7 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 		}
 	} else if device == nil {
 		lFunc.Errorf("aborting enrollment. DMS doesn't allow JustInTime registration. register the device manually or switch DMS JIT option ON")
-		return nil, fmt.Errorf("device not preregistered")
+		return nil, errs.ErrDMSEnrollmentDenied
 	} else {
 		lFunc.Infof("device %s already preregistered. continuing enrollment process", device.ID)
 	}
@@ -1036,6 +1051,17 @@ func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.Cert
 
 	lFunc.Infof("authentication process completed successfully")
 
+	// Verify the request before looking up the device, as in Enroll.
+	lFunc = lFunc.WithField("step", "CSRCheck")
+	if enrollSettings.VerifyCSRSignature {
+		err = checkCSRSignature(lFunc, csr, "reenrollment")
+		if err != nil {
+			return nil, fmt.Errorf("invalid CSR signature")
+		}
+	} else {
+		lFunc.Warn("DMS is configured with no CSR signature verification, allowing reenrollment")
+	}
+
 	lFunc = lFunc.WithField("step", "DeviceCheck")
 	var device *models.Device
 	device, err = svc.deviceManagerCli.GetDeviceByID(ctx, services.GetDeviceByIDInput{
@@ -1053,19 +1079,35 @@ func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.Cert
 	} else {
 		lFunc.Debugf("device found")
 	}
+	if device.DMSOwner != dms.ID {
+		lFunc.Warnf("cannot renew device %q registered with DMS %q", device.ID, device.DMSOwner)
+		return nil, errs.ErrDMSEnrollmentDenied
+	}
 	if device.Status == models.DeviceDecommissioned {
 		lFunc.Errorf("aborting reenrollment. device '%s' is decommissioned", device.ID)
 		return nil, errs.ErrDeviceInvalidStatus
 	}
 
-	lFunc = lFunc.WithField("step", "CSRCheck")
-	currentDeviceCertSN := device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion]
+	currentDeviceCertSN := activeIdentitySerial(device)
+	if currentDeviceCertSN == "" {
+		lFunc.Warnf("cannot renew device %q without a current identity", device.ID)
+		return nil, errs.ErrDeviceInvalidStatus
+	}
 	currentDeviceCert, err := svc.caClient.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{
 		SerialNumber: currentDeviceCertSN,
 	})
+	if errors.Is(err, errs.ErrCertificateNotFound) {
+		lFunc.Warnf("cannot renew device %q with missing certificate %q", device.ID, currentDeviceCertSN)
+		return nil, errs.ErrDMSEnrollmentDenied
+	}
 	if err != nil {
 		lFunc.Errorf("could not get device certificate '%s' from CA service: %s", currentDeviceCertSN, err)
 		return nil, fmt.Errorf("could not get device certificate")
+	}
+
+	if !certificateBelongsToDevice(currentDeviceCert, device.ID) {
+		lFunc.Warnf("cannot renew certificate %q for device %q with unverified ownership", currentDeviceCertSN, device.ID)
+		return nil, errs.ErrDeviceInvalidStatus
 	}
 
 	lFunc.Debugf("device %s ActiveVersion=%d for IdentitySlot is certificate with SN=%s", device.ID, device.IdentitySlot.ActiveVersion, currentDeviceCert.SerialNumber)
@@ -1096,19 +1138,10 @@ func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.Cert
 		for _, pair2Comp := range pairsToCompare {
 			if pair2Comp.crtClaim != pair2Comp.csrClaim {
 				lFunc.Errorf("current device certificate and csr differ in claim %s. crt got '%s' while csr got '%s'", pair2Comp.claim, pair2Comp.crtClaim, pair2Comp.csrClaim)
-				return nil, fmt.Errorf("invalid RawSubject bytes")
+				return nil, errs.ErrDMSEnrollmentDenied
 			}
 		}
 
-	}
-
-	if enrollSettings.VerifyCSRSignature {
-		err = checkCSRSignature(lFunc, csr, "reenrollment")
-		if err != nil {
-			return nil, fmt.Errorf("invalid CSR signature")
-		}
-	} else {
-		lFunc.Warn("DMS is configured with no CSR signature verification, allowing reenrollment")
 	}
 
 	now := time.Now()
@@ -1127,13 +1160,13 @@ func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.Cert
 	//Check if current cert is REVOKED
 	if currentDeviceCert.Status == models.StatusRevoked {
 		lFunc.Errorf("aborting reenrollment as certificate %s is revoked with status code %s", currentDeviceCertSN, currentDeviceCert.RevocationReason)
-		return nil, fmt.Errorf("revoked certificate")
+		return nil, errs.ErrDMSEnrollmentDenied
 	}
 
 	//Check if Not in DMS ReEnroll Window
 	if comparisonTimeThreshold.After(now) {
 		lFunc.Errorf("aborting reenrollment. Device has a valid certificate but DMS reenrollment window does not allow reenrolling with %s delta. Update DMS or wait until the reenrollment window is open", models.TimeDuration(now.Sub(comparisonTimeThreshold)).String())
-		return nil, fmt.Errorf("invalid reenroll window")
+		return nil, errs.ErrDMSEnrollmentDenied
 	}
 
 	lFunc = lFunc.WithField("step", "Signature")
@@ -1243,9 +1276,9 @@ func (svc DMSManagerServiceBackend) ServerKeyGen(ctx context.Context, csr *x509.
 
 	switch x509.PublicKeyAlgorithm(keyType) {
 	case x509.RSA:
-		entropy := software.NewLamassuEntropy(ctx)
+		rng := entropy.New(ctx)
 
-		privKey, err = rsa.GenerateKey(entropy, keySize)
+		privKey, err = rsa.GenerateKey(rng, keySize)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1265,9 +1298,9 @@ func (svc DMSManagerServiceBackend) ServerKeyGen(ctx context.Context, csr *x509.
 			curve = elliptic.P256()
 		}
 
-		entropy := software.NewLamassuEntropy(ctx)
+		rng := entropy.New(ctx)
 
-		privKey, err = ecdsa.GenerateKey(curve, entropy)
+		privKey, err = ecdsa.GenerateKey(curve, rng)
 		if err != nil {
 			lFunc.Errorf("could not generate ecdsa key: %s", err)
 			return nil, nil, err
@@ -1276,9 +1309,9 @@ func (svc DMSManagerServiceBackend) ServerKeyGen(ctx context.Context, csr *x509.
 		return nil, nil, fmt.Errorf("unsupported key type %s", keyType)
 	}
 
-	entropy := software.NewLamassuEntropy(ctx)
+	rng := entropy.New(ctx)
 
-	newCsrBytes, err := x509.CreateCertificateRequest(entropy, csr, privKey)
+	newCsrBytes, err := x509.CreateCertificateRequest(rng, csr, privKey)
 	if err != nil {
 		lFunc.Errorf("could not generate new csr: %s", err)
 		return nil, nil, err
@@ -1423,6 +1456,12 @@ func (svc DMSManagerServiceBackend) BindIdentityToDevice(ctx context.Context, in
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	// The certificate must identify the target device. Reject mismatches before patching its metadata.
+	if crt.Subject.CommonName != input.DeviceID || !certificateBelongsToDevice(crt, input.DeviceID) {
+		lFunc.Errorf("cannot bind certificate %q to device %q because its identity or attachment does not match", input.CertificateSerialNumber, input.DeviceID)
+		return nil, fmt.Errorf("%w: certificate '%s' does not belong to device '%s'", errs.ErrValidateBadRequest, input.CertificateSerialNumber, input.DeviceID)
 	}
 
 	device, err := svc.deviceManagerCli.GetDeviceByID(ctx, services.GetDeviceByIDInput{

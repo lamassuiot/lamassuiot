@@ -37,6 +37,23 @@ import (
 
 const dmsID = "1234-5678"
 
+// countIssuedCertificates returns how many certificates the CA caID has issued.
+func countIssuedCertificates(t *testing.T, testServers *tests.TestServer, caID string) int {
+	t.Helper()
+	count := 0
+	_, err := testServers.CA.Service.GetCertificatesByCA(context.Background(), services.GetCertificatesByCAInput{
+		CAID: caID,
+		ListInput: resources.ListInput[models.Certificate]{
+			ExhaustiveRun: true,
+			ApplyFunc:     func(models.Certificate) { count++ },
+		},
+	})
+	if err != nil {
+		t.Fatalf("could not list certificates of CA %s: %s", caID, err)
+	}
+	return count
+}
+
 func TestCreateDMS(t *testing.T) {
 	dmsMgr, _, err := StartDMSManagerServiceTestServer(t)
 	if err != nil {
@@ -63,6 +80,22 @@ func TestCreateDMS(t *testing.T) {
 		t.Fatalf("could not get DMS by ID: %s", err)
 	}
 	checkDMS(t, dmsFromDB, dmsSample)
+}
+
+func TestCreateDMSDuplicateIDReturnsConflict(t *testing.T) {
+	dmsMgr, _, err := StartDMSManagerServiceTestServer(t)
+	if err != nil {
+		t.Fatalf("could not create DMS Manager test server: %s", err)
+	}
+
+	dmsSample := services.CreateDMSInput{ID: dmsID, Name: "MyIotFleet"}
+	if _, err := dmsMgr.HttpDeviceManagerSDK.CreateDMS(context.Background(), dmsSample); err != nil {
+		t.Fatalf("could not create DMS: %s", err)
+	}
+
+	// The SDK returns the known error only when the response is a 409 with the matching body.
+	_, err = dmsMgr.HttpDeviceManagerSDK.CreateDMS(context.Background(), dmsSample)
+	assert.ErrorIs(t, err, errs.ErrDMSAlreadyExists)
 }
 
 func TestUpdateDMS(t *testing.T) {
@@ -437,6 +470,16 @@ func TestGetMissingDMSShouldFail(t *testing.T) {
 	}
 
 	assert.ErrorIs(t, err, errs.ErrDMSNotFound)
+}
+
+// A retired device must be indistinguishable from other enrollment refusals.
+func assertEnrollmentDenied(t *testing.T, err error) {
+	t.Helper()
+	var refusal est.Error
+	if assert.ErrorAs(t, err, &refusal) {
+		assert.Equal(t, http.StatusConflict, refusal.StatusCode())
+		assert.JSONEq(t, `{"err":"enrollment denied"}`, refusal.Error())
+	}
 }
 
 func TestESTEnroll(t *testing.T) {
@@ -905,16 +948,7 @@ func TestESTEnroll(t *testing.T) {
 				_, err = estCli.Enroll(context.Background(), enrollCSR)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := "device not preregistered"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "Err/UnauthorizedValidationCA",
@@ -1309,16 +1343,79 @@ func TestESTEnroll(t *testing.T) {
 				_, err = estCli.Enroll(context.Background(), enrollCSR)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
+		},
+		{
+			// A decommissioned device is retired for good: even a DMS that allows replacing enrollments must not
+			// issue it a new certificate.
+			name: "Err/DecommissionedDevice",
+			run: func() (caCert, cert *x509.Certificate, key any, err error) {
+				bootstrapCA, err := createCA("boot", "1y", "1m")
+				if err != nil {
+					t.Fatalf("could not create bootstrap CA: %s", err)
 				}
 
-				expectedErr := "forbiddenNewEnrollment"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
+				enrollCA, err := createCA("enroll", "1y", "1m")
+				if err != nil {
+					t.Fatalf("could not create Enrollment CA: %s", err)
 				}
+
+				dms, err := createDMS(func(in *services.CreateDMSInput) {
+					in.Settings.EnrollmentSettings.EnrollmentCA = enrollCA.ID
+					in.Settings.EnrollmentSettings.EnableReplaceableEnrollment = true
+					in.Settings.EnrollmentSettings.EnrollmentOptionsESTRFC7030.AuthOptionsMTLS.ValidationCAs = []string{
+						bootstrapCA.ID,
+					}
+				})
+				if err != nil {
+					t.Fatalf("could not create DMS: %s", err)
+				}
+
+				bootKey, _ := chelpers.GenerateECDSAKey(elliptic.P224())
+				bootCsr, _ := chelpers.GenerateCertificateRequest(models.Subject{CommonName: "boot-cert"}, bootKey)
+				bootCrt, err := testServers.CA.Service.SignCertificate(context.Background(), services.SignCertificateInput{
+					CAID:              bootstrapCA.ID,
+					CertRequest:       (*models.X509CertificateRequest)(bootCsr),
+					IssuanceProfileID: bootstrapCA.ProfileID,
+				})
+				if err != nil {
+					t.Fatalf("could not sign Bootstrap Certificate: %s", err)
+				}
+
+				estCli := est.Client{
+					Host:                  fmt.Sprintf("localhost:%d", dmsMgr.Port),
+					AdditionalPathSegment: dms.ID,
+					Certificates:          []*x509.Certificate{(*x509.Certificate)(bootCrt.Certificate)},
+					PrivateKey:            bootKey,
+					InsecureSkipVerify:    true,
+				}
+
+				deviceID := fmt.Sprintf("decommissioned-device-%s", uuid.NewV7().String())
+				enrollKey, _ := chelpers.GenerateRSAKey(2048)
+				enrollCSR, _ := chelpers.GenerateCertificateRequest(models.Subject{CommonName: deviceID}, enrollKey)
+
+				_, err = estCli.Enroll(context.Background(), enrollCSR)
+				if err != nil {
+					t.Fatalf("could not enroll device for the first time: %s", err)
+				}
+
+				_, err = testServers.DeviceManager.Service.UpdateDeviceStatus(context.Background(), services.UpdateDeviceStatusInput{
+					ID:        deviceID,
+					NewStatus: models.DeviceDecommissioned,
+				})
+				if err != nil {
+					t.Fatalf("could not decommission device: %s", err)
+				}
+
+				issued := countIssuedCertificates(t, testServers, enrollCA.ID)
+				_, err = estCli.Enroll(context.Background(), enrollCSR)
+				if after := countIssuedCertificates(t, testServers, enrollCA.ID); after != issued {
+					t.Fatalf("no certificate must be issued to a decommissioned device: enrollment CA went from %d to %d certificates", issued, after)
+				}
+
+				return nil, nil, nil, err
 			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "Err/BelongsToOtherDMS",
@@ -1395,16 +1492,7 @@ func TestESTEnroll(t *testing.T) {
 				_, err = estCli.Enroll(context.Background(), enrollCSR)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := "device already registered to another DMS"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "OK/ExternalWebHook",
@@ -1569,9 +1657,11 @@ func TestESTEnroll(t *testing.T) {
 
 				defer cleanup()
 
+				var unauthorized atomic.Int32
 				router.POST("/verify", func(c *gin.Context) {
 					apiKey := c.GetHeader("X-API-Key")
 					if apiKey != "mySecret" {
+						unauthorized.Add(1)
 						c.JSON(401, gin.H{})
 						return
 					}
@@ -1608,8 +1698,12 @@ func TestESTEnroll(t *testing.T) {
 				if err == nil {
 					t.Fatalf("expected error. Got none")
 				}
-				if !strings.Contains(err.Error(), "status code: 401") {
-					t.Fatalf("error should contain 'status code: 401'. Got error %s", err.Error())
+				// The device only gets a generic error: the webhook failure stays in the service log.
+				if !strings.Contains(err.Error(), "error while calling external webhook") {
+					t.Fatalf("error should contain 'error while calling external webhook'. Got error %s", err.Error())
+				}
+				if got := unauthorized.Load(); got != 1 {
+					t.Fatalf("webhook should have rejected one call without the API key. Got %d", got)
 				}
 
 				dms.Settings.EnrollmentSettings.EnrollmentOptionsESTRFC7030.AuthOptionsExternalWebhook.Config.AuthMode = config.ApiKey
@@ -3903,16 +3997,7 @@ func TestESTReEnroll(t *testing.T) {
 				_, err = estCli.Reenroll(context.Background(), newCsr)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := "invalid reenroll window"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "OK/AllowExpired",
@@ -4019,6 +4104,82 @@ func TestESTReEnroll(t *testing.T) {
 				}
 
 				_, err = estCli.Reenroll(context.Background(), newCsr)
+				return nil, nil, nil, err
+			},
+			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
+				if err == nil {
+					t.Fatalf("expected error. Got none")
+				}
+
+				expectedErr := "certificate is revoked"
+				if !strings.Contains(err.Error(), expectedErr) {
+					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
+				}
+			},
+		},
+		{
+			// A slot that reads EXPIRED can still hold an active certificate. Decommissioning asks the CA, not the slot,
+			// so it revokes that certificate: the device can no longer authenticate, and gets no new certificate.
+			name: "Err/DecommissionedDeviceWithExpiredSlot",
+			run: func() (caCert *x509.Certificate, cert *x509.Certificate, key any, err error) {
+				dms, _, deviceCrt, deviceKey := prepReenrollScenario(
+					func(in *services.CreateDMSInput) {
+						in.Settings.ReEnrollmentSettings.ReEnrollmentDelta = models.TimeDuration(time.Hour)
+					},
+					"1m",
+				)
+
+				deviceID := deviceCrt.Subject.CommonName
+				device, err := testServers.DeviceManager.Service.GetDeviceByID(context.Background(), services.GetDeviceByIDInput{ID: deviceID})
+				if err != nil {
+					t.Fatalf("could not get device: %s", err)
+				}
+
+				// As the expiration monitoring would.
+				slot := *device.IdentitySlot
+				slot.Status = models.SlotExpired
+				_, err = testServers.DeviceManager.Service.UpdateDeviceIdentitySlot(context.Background(), services.UpdateDeviceIdentitySlotInput{
+					ID:   deviceID,
+					Slot: slot,
+				})
+				if err != nil {
+					t.Fatalf("could not expire the identity slot: %s", err)
+				}
+
+				_, err = testServers.DeviceManager.Service.UpdateDeviceStatus(context.Background(), services.UpdateDeviceStatusInput{
+					ID:        deviceID,
+					NewStatus: models.DeviceDecommissioned,
+				})
+				if err != nil {
+					t.Fatalf("could not decommission device: %s", err)
+				}
+
+				revoked, err := testServers.CA.Service.GetCertificateBySerialNumber(context.Background(), services.GetCertificatesBySerialNumberInput{
+					SerialNumber: helpers.SerialNumberToHexString(deviceCrt.SerialNumber),
+				})
+				if err != nil {
+					t.Fatalf("could not get device certificate: %s", err)
+				}
+				if revoked.Status != models.StatusRevoked || revoked.RevocationReason != ocsp.CessationOfOperation {
+					t.Fatalf("decommission must revoke the active certificate behind an EXPIRED slot. Got %s with reason %d", revoked.Status, revoked.RevocationReason)
+				}
+
+				newCsr, _ := chelpers.GenerateCertificateRequest(models.Subject{CommonName: deviceID}, deviceKey)
+				estCli := est.Client{
+					Host:                  fmt.Sprintf("localhost:%d", dmsMgr.Port),
+					AdditionalPathSegment: dms.ID,
+					Certificates:          []*x509.Certificate{deviceCrt},
+					PrivateKey:            deviceKey,
+					InsecureSkipVerify:    true,
+				}
+
+				enrollCAID := dms.Settings.EnrollmentSettings.EnrollmentCA
+				issued := countIssuedCertificates(t, testServers, enrollCAID)
+				_, err = estCli.Reenroll(context.Background(), newCsr)
+				if after := countIssuedCertificates(t, testServers, enrollCAID); after != issued {
+					t.Fatalf("no certificate must be issued to a decommissioned device: enrollment CA went from %d to %d certificates", issued, after)
+				}
+
 				return nil, nil, nil, err
 			},
 			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
@@ -4222,16 +4383,7 @@ func TestESTReEnroll(t *testing.T) {
 				_, err = estCli.Reenroll(context.Background(), newCsr)
 				return nil, nil, nil, err
 			},
-			resultCheck: func(caCert, cert *x509.Certificate, key any, err error) {
-				if err == nil {
-					t.Fatalf("expected error. Got none")
-				}
-
-				expectedErr := "invalid RawSubject bytes"
-				if !strings.Contains(err.Error(), expectedErr) {
-					t.Fatalf("error should contain '%s'. Got error %s", expectedErr, err.Error())
-				}
-			},
+			resultCheck: func(_, _ *x509.Certificate, _ any, err error) { assertEnrollmentDenied(t, err) },
 		},
 		{
 			name: "OK/PEMOutput",
@@ -5271,7 +5423,24 @@ func TestESTEnrollRegisteredDeviceWithoutIdentity(t *testing.T) {
 		return csr
 	}
 
-	assertFirstEnrollment := func(t *testing.T, f fixture, deviceID string) {
+	issuedSerials := func(t *testing.T, f fixture, deviceID string) []string {
+		serials := []string{}
+		_, err := testServers.CA.Service.GetCertificatesByCA(ctx, services.GetCertificatesByCAInput{
+			CAID: f.enrollCA.ID,
+			ListInput: resources.ListInput[models.Certificate]{
+				ExhaustiveRun: true,
+				ApplyFunc: func(c models.Certificate) {
+					if c.Subject.CommonName == deviceID {
+						serials = append(serials, c.SerialNumber)
+					}
+				},
+			},
+		})
+		require.NoError(t, err)
+		return serials
+	}
+
+	assertFirstEnrollment := func(t *testing.T, f fixture, deviceID string) string {
 		crt, err := f.estCli.Enroll(ctx, newCSR(deviceID))
 		require.NoError(t, err, "first enrollment of a device without identity must succeed")
 		assert.Equal(t, deviceID, crt.Subject.CommonName)
@@ -5280,7 +5449,9 @@ func TestESTEnrollRegisteredDeviceWithoutIdentity(t *testing.T) {
 		device, err := testServers.DeviceManager.Service.GetDeviceByID(ctx, services.GetDeviceByIDInput{ID: deviceID})
 		require.NoError(t, err)
 		require.NotNil(t, device.IdentitySlot, "the issued certificate must be bound to the device")
-		assert.Equal(t, helpers.SerialNumberToHexString(crt.SerialNumber), device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion])
+		serial := helpers.SerialNumberToHexString(crt.SerialNumber)
+		assert.Equal(t, serial, device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion])
+		return serial
 	}
 
 	// The replaceable switch only governs replacing an identity: a registered device without one always gets its first.
@@ -5296,11 +5467,12 @@ func TestESTEnrollRegisteredDeviceWithoutIdentity(t *testing.T) {
 	t.Run("PRE_REGISTRATION/NotReplaceable/SecondEnrollmentIsForbidden", func(t *testing.T) {
 		f := setup(t, models.PreRegistration, false)
 		deviceID := registerDevice(t, f.dms.ID)
-		assertFirstEnrollment(t, f, deviceID)
+		firstSerial := assertFirstEnrollment(t, f, deviceID)
 
 		_, err := f.estCli.Enroll(ctx, newCSR(deviceID))
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "forbiddenNewEnrollment")
+		assert.Contains(t, err.Error(), errs.ErrDMSEnrollmentDenied.Error())
+		assert.Equal(t, []string{firstSerial}, issuedSerials(t, f, deviceID), "a forbidden enrollment must not issue a certificate")
 	})
 
 	for _, replaceable := range []bool{false, true} {
@@ -5315,22 +5487,8 @@ func TestESTEnrollRegisteredDeviceWithoutIdentity(t *testing.T) {
 
 			_, err = f.estCli.Enroll(ctx, newCSR(deviceID))
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), errs.ErrDeviceInvalidStatus.Error())
-
-			certs := []*models.Certificate{}
-			_, err = testServers.CA.Service.GetCertificatesByCA(ctx, services.GetCertificatesByCAInput{
-				CAID: f.enrollCA.ID,
-				ListInput: resources.ListInput[models.Certificate]{
-					ExhaustiveRun: true,
-					ApplyFunc: func(c models.Certificate) {
-						if c.Subject.CommonName == deviceID {
-							certs = append(certs, &c)
-						}
-					},
-				},
-			})
-			require.NoError(t, err)
-			assert.Empty(t, certs, "no certificate may be issued for a decommissioned device")
+			assert.Contains(t, err.Error(), errs.ErrDMSEnrollmentDenied.Error())
+			assert.Empty(t, issuedSerials(t, f, deviceID), "no certificate may be issued for a decommissioned device")
 		})
 	}
 }

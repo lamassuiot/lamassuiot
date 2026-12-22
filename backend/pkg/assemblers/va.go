@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	fssBuilder "github.com/lamassuiot/lamassuiot/v4/backend/pkg/fs-storage/builder"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/jobs"
 	auditpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
@@ -15,8 +14,12 @@ import (
 	beService "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/services/handlers"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/storage/builder"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	ceventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -35,7 +38,7 @@ func AssembleVAServiceWithHTTPServer(conf config.VAconfig, caService services.CA
 
 	lHttp := helpers.SetupLogger(conf.Server.LogLevel, "VA", "HTTP Server")
 
-	httpEngine := routes.NewGinEngine(lHttp)
+	httpEngine := httpserver.NewGinEngine(lHttp, httpserver.Options{})
 	httpGrp := httpEngine.Group("/")
 	routes.NewValidationRoutes(lHttp, httpGrp, *ocsp, *crl, conf.AuthzClient)
 
@@ -44,7 +47,7 @@ func AssembleVAServiceWithHTTPServer(conf config.VAconfig, caService services.CA
 		openApiContent = specs.VA
 	}
 
-	port, err := routes.RunHttpRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent)
+	port, err := httpserver.RunHTTPRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent, httpserver.Options{})
 	if err != nil {
 		return nil, nil, -1, fmt.Errorf("could not run VA http server: %s", err)
 	}
@@ -127,17 +130,17 @@ func createPublisherEventBus(conf config.VAconfig, crl services.CRLService) (ser
 
 	lMessaging := helpers.SetupLogger(conf.PublisherEventBus.LogLevel, "VA", "Event Bus")
 	lMessaging.Infof("Publisher Event Bus is enabled")
-	pub, err := eventbus.NewEventBusPublisher(conf.PublisherEventBus, serviceID, lMessaging)
+	pub, err := coreeventbus.NewEventBusPublisher(conf.PublisherEventBus, serviceID, lMessaging)
 	if err != nil {
 		return nil, fmt.Errorf("could not create Event Bus publisher: %s", err)
 	}
 
-	crl = eventpub.NewCRLEventPublisher(&eventpub.CloudEventPublisher{
+	crl = eventpub.NewCRLEventPublisher(&coreeventpub.CloudEventPublisher{
 		Publisher: pub,
 		ServiceID: serviceID,
 		Logger:    lMessaging,
 	})(crl)
-	crl = auditpub.NewCRLAuditEventPublisher(*auditpub.NewAuditPublisher(&eventpub.CloudEventPublisher{
+	crl = auditpub.NewCRLAuditEventPublisher(*coreaudit.NewAuditPublisher(&coreeventpub.CloudEventPublisher{
 		Publisher: pub,
 		ServiceID: serviceID,
 		Logger:    lMessaging,
@@ -156,12 +159,12 @@ func createSubscriberEventBus(conf config.VAconfig, crlSvc services.CRLService) 
 	if conf.SubscriberEventBus.Enabled && conf.SubscriberDLQEventBus.Enabled {
 		lMessaging.Infof("Subscriber Event Bus is enabled")
 
-		dlqPublisher, err := eventbus.NewEventBusPublisher(conf.SubscriberDLQEventBus, serviceID, lMessaging)
+		dlqPublisher, err := coreeventbus.NewEventBusPublisher(conf.SubscriberDLQEventBus, serviceID, lMessaging)
 		if err != nil {
 			return fmt.Errorf("could not create Event Bus publisher: %s", err)
 		}
 
-		subscriber, err := eventbus.NewEventBusSubscriber(conf.SubscriberEventBus, serviceID, lMessaging)
+		subscriber, err := coreeventbus.NewEventBusSubscriber(conf.SubscriberEventBus, serviceID, lMessaging)
 		if err != nil {
 			lMessaging.Errorf("could not generate Event Bus Subscriber: %s", err)
 			return err

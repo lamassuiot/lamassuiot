@@ -33,7 +33,7 @@ func (bindDMSRepo) SelectExists(_ context.Context, id string) (bool, *models.DMS
 
 func TestBindIdentityToDeviceRejectsUnconfirmedSlotUpdate(t *testing.T) {
 	ctx := context.Background()
-	cert := &models.Certificate{SerialNumber: "01"}
+	cert := &models.Certificate{SerialNumber: "01", Subject: models.Subject{CommonName: "device-1"}}
 	device := &models.Device{ID: "device-1", DMSOwner: "dms-1", Status: models.DeviceNoIdentity}
 	decommissioned := *device
 	decommissioned.Status = models.DeviceDecommissioned
@@ -119,6 +119,7 @@ func newEnrollRevokeFixture(t *testing.T) *enrollRevokeFixture {
 	x := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
 	cert := &models.Certificate{
 		SerialNumber: "01",
+		Subject:      models.Subject{CommonName: "dev-1"},
 		Status:       models.StatusActive,
 		Certificate:  (*models.X509Certificate)(x),
 		ValidTo:      time.Now().Add(time.Hour),

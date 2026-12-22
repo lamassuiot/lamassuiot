@@ -12,10 +12,13 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -115,6 +118,44 @@ func TestInvokeWebhookJWTDiscoveryHonoursContextDeadline(t *testing.T) {
 	err := InvokeWebhook(ctx, logrus.NewEntry(logrus.New()), conf, []byte("{}"))
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Less(t, time.Since(start), 2*time.Second)
+}
+
+// closedServerURL returns a base URL nothing listens on, so a call fails in transport.
+func closedServerURL(t *testing.T) string {
+	t.Helper()
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+	return server.URL
+}
+
+// Webhook URLs can be credentials themselves: MS Teams puts the secret in the
+// path, other receivers sign the query. net/http repeats the URL in transport
+// errors, and callers log or return those errors.
+func TestInvokeWebhookTransportErrorOmitsURLSecrets(t *testing.T) {
+	base := closedServerURL(t)
+	assertRedacted := func(t *testing.T, err error) {
+		t.Helper()
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "hidden-")
+		require.Contains(t, err.Error(), strings.TrimPrefix(base, "http://"), "the host identifies the failing receiver")
+		var urlErr *url.Error
+		require.ErrorAs(t, err, &urlErr, "callers keep the transport error type")
+		var opErr *net.OpError
+		require.ErrorAs(t, err, &opErr, "callers keep the underlying cause")
+	}
+
+	t.Run("webhook call", func(t *testing.T) {
+		conf := models.WebhookCall{Name: "test", Url: base + "/hidden-path?sig=hidden-signature", Config: models.WebhookCallHttpClient{HTTPClient: config.HTTPClient{AuthMode: config.NoAuth}}}
+		assertRedacted(t, InvokeWebhook(context.Background(), logrus.NewEntry(logrus.New()), conf, []byte("{}")))
+	})
+
+	t.Run("OIDC discovery", func(t *testing.T) {
+		conf := models.WebhookCall{Name: "test", Url: "http://127.0.0.1:1/hook", Config: models.WebhookCallHttpClient{HTTPClient: config.HTTPClient{
+			AuthMode:       config.JWT,
+			AuthJWTOptions: config.AuthJWTOptions{ClientID: "id", ClientSecret: "secret", OIDCWellKnownURL: base + "/hidden-realm/.well-known?token=hidden-token"},
+		}}}
+		assertRedacted(t, InvokeWebhook(context.Background(), logrus.NewEntry(logrus.New()), conf, []byte("{}")))
+	})
 }
 
 func selfSignedPEM(t *testing.T) (certPEM, keyPEM []byte) {

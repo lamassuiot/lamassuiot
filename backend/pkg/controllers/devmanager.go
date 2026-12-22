@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"math/rand/v2"
@@ -12,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/errs"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
+	corequery "github.com/lamassuiot/lamassuiot/v4/core/pkg/query"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
@@ -69,7 +71,7 @@ func NewDeviceManagerHttpRoutesWithSSE(svc services.DeviceManagerService, hub *D
 }
 
 func (r *devManagerHttpRoutes) GetStats(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.DeviceFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.DeviceFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -93,7 +95,7 @@ func (r *devManagerHttpRoutes) GetStats(ctx *gin.Context) {
 }
 
 func (r *devManagerHttpRoutes) GetAllDevices(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.DeviceFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.DeviceFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -124,7 +126,7 @@ func (r *devManagerHttpRoutes) GetAllDevices(ctx *gin.Context) {
 }
 
 func (r *devManagerHttpRoutes) GetDevicesByDMS(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.DeviceFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.DeviceFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -211,7 +213,7 @@ func (r *devManagerHttpRoutes) GetDeviceEvents(ctx *gin.Context) {
 		return
 	}
 
-	queryParams, err := FilterQuery(ctx.Request, resources.DeviceEventFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.DeviceEventFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -332,7 +334,14 @@ func (r *devManagerHttpRoutes) CreateDevice(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		ctx.JSON(500, err)
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest):
+			ctx.JSON(400, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrDeviceAlreadyExists):
+			ctx.JSON(409, gin.H{"err": err.Error()})
+		default:
+			ctx.JSON(500, gin.H{"err": err.Error()})
+		}
 		return
 	}
 
@@ -362,6 +371,10 @@ func (r *devManagerHttpRoutes) UpdateDeviceIdentitySlot(ctx *gin.Context) {
 	})
 
 	if err != nil {
+		if err == errs.ErrDeviceInvalidStatus {
+			ctx.JSON(422, gin.H{"err": err.Error()})
+			return
+		}
 		ctx.JSON(500, err)
 		return
 	}
@@ -416,7 +429,12 @@ func (r *devManagerHttpRoutes) DecommissionDevice(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		ctx.JSON(500, err)
+		switch {
+		case errors.Is(err, errs.ErrDeviceInvalidStatus):
+			ctx.JSON(422, gin.H{"err": err.Error()}) // Unprocessable Entity for invalid state
+		default:
+			ctx.JSON(500, err)
+		}
 		return
 	}
 
@@ -461,20 +479,33 @@ func (r *devManagerHttpRoutes) DeleteDevice(ctx *gin.Context) {
 
 func (r *devManagerHttpRoutes) CreateDeviceGroup(ctx *gin.Context) {
 	var requestBody resources.CreateDeviceGroupBody
-	if err := ctx.BindJSON(&requestBody); err != nil {
+	if err := ctx.ShouldBindBodyWithJSON(&requestBody); err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
 	}
 
+	// The service generates the group ID. Reject the formerly required id
+	// so an old client fails here instead of keeping an ID that never exists.
+	var clientID struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&clientID); err != nil {
+		ctx.JSON(400, gin.H{"err": err.Error()})
+		return
+	}
+	if clientID.ID != nil {
+		ctx.JSON(400, gin.H{"err": "id must not be set: the service generates the device group ID"})
+		return
+	}
+
 	// Convert API request criteria (with operand names) to model criteria (with FilterOperation enums)
-	modelCriteria, err := ConvertDeviceGroupCriteria(requestBody.Criteria, resources.DeviceFilterableFields)
+	modelCriteria, err := corequery.ConvertDeviceGroupCriteria(requestBody.Criteria, resources.DeviceFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
 	}
 
 	group, err := r.svc.CreateDeviceGroup(ctx.Request.Context(), services.CreateDeviceGroupInput{
-		ID:          requestBody.ID,
 		Name:        requestBody.Name,
 		Description: requestBody.Description,
 		ParentID:    requestBody.ParentID,
@@ -482,13 +513,13 @@ func (r *devManagerHttpRoutes) CreateDeviceGroup(ctx *gin.Context) {
 	})
 
 	if err != nil {
-		switch err {
-		case errs.ErrValidateBadRequest:
+		switch {
+		case errors.Is(err, errs.ErrValidateBadRequest), errors.Is(err, errs.ErrDeviceGroupCircularReference):
 			ctx.JSON(400, gin.H{"err": err.Error()})
-		case errs.ErrDeviceGroupCircularReference:
-			ctx.JSON(400, gin.H{"err": err.Error()})
-		case errs.ErrDeviceGroupNotFound:
+		case errors.Is(err, errs.ErrDeviceGroupNotFound):
 			ctx.JSON(404, gin.H{"err": err.Error()})
+		case errors.Is(err, errs.ErrDeviceGroupAlreadyExists):
+			ctx.JSON(409, gin.H{"err": err.Error()})
 		default:
 			ctx.JSON(500, gin.H{"err": err.Error()})
 		}
@@ -496,7 +527,7 @@ func (r *devManagerHttpRoutes) CreateDeviceGroup(ctx *gin.Context) {
 	}
 
 	// Convert operands from integers to names for API response
-	responseGroup := ConvertDeviceGroupToResponse(group, group.OwnCriteriaCount)
+	responseGroup := corequery.ConvertDeviceGroupToResponse(group, group.OwnCriteriaCount)
 
 	ctx.JSON(201, responseGroup)
 }
@@ -519,7 +550,7 @@ func (r *devManagerHttpRoutes) UpdateDeviceGroup(ctx *gin.Context) {
 	}
 
 	// Convert API request criteria (with operand names) to model criteria (with FilterOperation enums)
-	modelCriteria, err := ConvertDeviceGroupCriteria(requestBody.Criteria, resources.DeviceFilterableFields)
+	modelCriteria, err := corequery.ConvertDeviceGroupCriteria(requestBody.Criteria, resources.DeviceFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -548,7 +579,7 @@ func (r *devManagerHttpRoutes) UpdateDeviceGroup(ctx *gin.Context) {
 	}
 
 	// Convert operands from integers to names for API response
-	responseGroup := ConvertDeviceGroupToResponse(group, group.OwnCriteriaCount)
+	responseGroup := corequery.ConvertDeviceGroupToResponse(group, group.OwnCriteriaCount)
 
 	ctx.JSON(200, responseGroup)
 }
@@ -609,13 +640,13 @@ func (r *devManagerHttpRoutes) GetDeviceGroupByID(ctx *gin.Context) {
 	}
 
 	// Convert operands from integers to names for API response
-	responseGroup := ConvertDeviceGroupToResponse(group, group.OwnCriteriaCount)
+	responseGroup := corequery.ConvertDeviceGroupToResponse(group, group.OwnCriteriaCount)
 
 	ctx.JSON(200, responseGroup)
 }
 
 func (r *devManagerHttpRoutes) GetAllDeviceGroups(ctx *gin.Context) {
-	queryParams, err := FilterQuery(ctx.Request, resources.DeviceFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.DeviceFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return
@@ -640,7 +671,7 @@ func (r *devManagerHttpRoutes) GetAllDeviceGroups(ctx *gin.Context) {
 	// Convert groups to response format with operand names
 	responseGroups := make([]map[string]any, len(groups))
 	for i, group := range groups {
-		responseGroups[i] = ConvertDeviceGroupToResponse(&group, group.OwnCriteriaCount)
+		responseGroups[i] = corequery.ConvertDeviceGroupToResponse(&group, group.OwnCriteriaCount)
 	}
 
 	ctx.JSON(200, gin.H{
@@ -660,7 +691,7 @@ func (r *devManagerHttpRoutes) GetDevicesByGroup(ctx *gin.Context) {
 		return
 	}
 
-	queryParams, err := FilterQuery(ctx.Request, resources.DeviceFilterableFields)
+	queryParams, err := corequery.FilterQuery(ctx.Request, resources.DeviceFilterableFields)
 	if err != nil {
 		ctx.JSON(400, gin.H{"err": err.Error()})
 		return

@@ -129,9 +129,8 @@ func newEnrollBindFixture(t *testing.T) enrollBindFixture {
 	}
 }
 
-// The device to bind is the one named in the input. The certificate CommonName may differ from the device ID,
-// for instance when an issuance profile overrides the subject.
-func TestBindIdentityToDeviceTargetsInputDeviceNotCertificateCN(t *testing.T) {
+// Binding rejects certificates whose CommonName does not identify the target device.
+func TestBindIdentityToDeviceRejectsDifferentCertificateCN(t *testing.T) {
 	ctx := context.Background()
 	fx := newEnrollBindFixture(t)
 
@@ -161,12 +160,11 @@ func TestBindIdentityToDeviceTargetsInputDeviceNotCertificateCN(t *testing.T) {
 		CertificateSerialNumber: crt.SerialNumber,
 		BindMode:                models.DeviceEventTypeProvisioned,
 	})
-	require.NoError(t, err, "binding should target the input device")
+	require.ErrorIs(t, err, errs.ErrValidateBadRequest)
 
 	device, err := fx.testServers.DeviceManager.Service.GetDeviceByID(ctx, services.GetDeviceByIDInput{ID: deviceID})
 	require.NoError(t, err)
-	require.NotNil(t, device.IdentitySlot, "identity slot should be set")
-	assert.Equal(t, crt.SerialNumber, device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion])
+	require.Nil(t, device.IdentitySlot)
 }
 
 func TestESTRejectsDecommissionedDeviceBeforeSigning(t *testing.T) {
@@ -199,7 +197,7 @@ func TestESTRejectsDecommissionedDeviceBeforeSigning(t *testing.T) {
 	t.Run("Enroll", func(t *testing.T) {
 		issuedBefore := countCertificatesIssuedBy(t, fx, fx.enrollCA.ID)
 		crt, err := fx.estCli.Enroll(ctx, csr)
-		assert.ErrorContains(t, err, errs.ErrDeviceInvalidStatus.Error())
+		assertEnrollmentDenied(t, err)
 		assert.Nil(t, crt)
 		assert.Equal(t, issuedBefore, countCertificatesIssuedBy(t, fx, fx.enrollCA.ID))
 	})
@@ -218,8 +216,13 @@ func TestESTRejectsDecommissionedDeviceBeforeSigning(t *testing.T) {
 
 		issuedBefore := countCertificatesIssuedBy(t, fx, fx.enrollCA.ID)
 		crt, err := reenrollCli.Reenroll(ctx, csr)
-		assert.ErrorContains(t, err, errs.ErrDeviceInvalidStatus.Error())
+		assertEnrollmentDenied(t, err)
 		assert.Nil(t, crt)
+		// A malformed CSR must receive the same signature error regardless of the device's status.
+		badCSR, err := corruptCSR(csr)
+		require.NoError(t, err)
+		_, err = reenrollCli.Reenroll(ctx, badCSR)
+		assert.ErrorContains(t, err, "invalid CSR signature")
 		assert.Equal(t, issuedBefore, countCertificatesIssuedBy(t, fx, fx.enrollCA.ID))
 	})
 }
@@ -257,4 +260,89 @@ func TestEnrollFailedReplacementKeepsCurrentCertificateActive(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, device.IdentitySlot)
 	assert.Equal(t, firstSN, device.IdentitySlot.Secrets[device.IdentitySlot.ActiveVersion])
+}
+
+// A legacy binding can name a different device in its CN. Its explicit owner
+// must not lose the certificate when another device's slot lists the serial.
+func TestESTPreservesCertificateAttachedToAnotherDevice(t *testing.T) {
+	ctx := context.Background()
+	fx := newEnrollBindFixture(t)
+	deviceID := "device-" + uuid.NewV7().String()
+	key, err := chelpers.GenerateECDSAKey(elliptic.P224())
+	require.NoError(t, err)
+	csr, err := chelpers.GenerateCertificateRequest(models.Subject{CommonName: deviceID}, key)
+	require.NoError(t, err)
+	crt, err := fx.estCli.Enroll(ctx, csr)
+	require.NoError(t, err)
+	sn := helpers.SerialNumberToHexString(crt.SerialNumber)
+	ca := fx.testServers.CA.Service
+	_, err = ca.UpdateCertificateMetadata(ctx, services.UpdateCertificateMetadataInput{
+		SerialNumber: sn,
+		Patches: chelpers.NewPatchBuilder().
+			Replace(chelpers.JSONPointerBuilder(models.DMSAttachedToDeviceKey, "device_id"), "another-device").
+			Build(),
+	})
+	require.NoError(t, err)
+	issued := countIssuedCertificates(t, fx.testServers, fx.enrollCA.ID)
+
+	renew := fx.estCli
+	renew.Certificates = []*x509.Certificate{crt}
+	renew.PrivateKey = key
+	_, err = renew.Reenroll(ctx, csr)
+	assertEnrollmentDenied(t, err)
+	_, err = fx.estCli.Enroll(ctx, csr)
+	assertEnrollmentDenied(t, err)
+	_, err = fx.dmsMgr.Service.BindIdentityToDevice(ctx, services.BindIdentityToDeviceInput{
+		DeviceID: deviceID, CertificateSerialNumber: sn, BindMode: models.DeviceEventTypeReProvisioned,
+	})
+	assert.ErrorIs(t, err, errs.ErrValidateBadRequest)
+	assert.Equal(t, issued, countIssuedCertificates(t, fx.testServers, fx.enrollCA.ID))
+	stored, err := ca.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{SerialNumber: sn})
+	require.NoError(t, err)
+	assert.Equal(t, models.StatusActive, stored.Status)
+	var owner models.CAAttachedToDevice
+	_, err = helpers.GetMetadataToStruct(stored.Metadata, models.DMSAttachedToDeviceKey, &owner)
+	require.NoError(t, err)
+	assert.Equal(t, "another-device", owner.DeviceID)
+}
+
+func TestESTReenrollRequiresOwningDMSAndCurrentIdentity(t *testing.T) {
+	ctx := context.Background()
+	fx := newEnrollBindFixture(t)
+	deviceID := "device-" + uuid.NewV7().String()
+	key, err := chelpers.GenerateECDSAKey(elliptic.P224())
+	require.NoError(t, err)
+	csr, err := chelpers.GenerateCertificateRequest(models.Subject{CommonName: deviceID}, key)
+	require.NoError(t, err)
+	crt, err := fx.estCli.Enroll(ctx, csr)
+	require.NoError(t, err)
+	issued := countIssuedCertificates(t, fx.testServers, fx.enrollCA.ID)
+	client := fx.estCli
+	client.Certificates = []*x509.Certificate{crt}
+	client.PrivateKey = key
+
+	// Both DMSs trust the same CA, but only one owns this device.
+	other, err := fx.dmsMgr.Service.CreateDMS(ctx, services.CreateDMSInput{
+		ID: uuid.NewV7().String(), Name: "Other", Metadata: map[string]any{}, Settings: fx.dms.Settings,
+	})
+	require.NoError(t, err)
+	client.AdditionalPathSegment = other.ID
+	_, err = client.Reenroll(ctx, csr)
+	assertEnrollmentDenied(t, err)
+	stored, err := fx.testServers.CA.Service.GetCertificateBySerialNumber(ctx, services.GetCertificatesBySerialNumberInput{
+		SerialNumber: helpers.SerialNumberToHexString(crt.SerialNumber),
+	})
+	require.NoError(t, err)
+	assert.Contains(t, stored.Metadata, models.DMSAttachedToDeviceKey)
+	assert.Equal(t, models.StatusActive, stored.Status)
+
+	// A stale slot after deletion of its certificate also denies renewal.
+	_, err = fx.testServers.DeviceManager.Service.UpdateDeviceIdentitySlot(ctx, services.UpdateDeviceIdentitySlotInput{
+		ID: deviceID, Slot: models.Slot[string]{Status: models.SlotActive, SecretType: models.X509SlotProfileType, Secrets: map[int]string{0: "deadbeef"}},
+	})
+	require.NoError(t, err)
+	client.AdditionalPathSegment = fx.dms.ID
+	_, err = client.Reenroll(ctx, csr)
+	assertEnrollmentDenied(t, err)
+	assert.Equal(t, issued, countIssuedCertificates(t, fx.testServers, fx.enrollCA.ID))
 }

@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -22,12 +23,12 @@ import (
 	lamassu "github.com/lamassuiot/lamassuiot/v4/backend/pkg/assemblers"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
 	authzapi "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/api"
+	middleware "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk/gin-middleware"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
-	"github.com/lamassuiot/lamassuiot/v4/shared/http/pkg/utils/gindump"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -98,23 +99,31 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 
 		// --- service assembly ---
 
-		var authzClientConf config.AuthzClient
+		// Without an authz service, the services run with authorization disabled.
+		// With one, every internal SDK client presents a shared certificate whose
+		// principal is bootstrapped into the authz service.
+		internalClient := func(cli *http.Client) *http.Client { return cli }
 		var authzPort int
 		if conf.AuthzConfig != nil {
 			authzCfg := *conf.AuthzConfig
 			authzCfg.OpenAPI = cconfig.OpenAPIConfig{Enabled: true}
+			identity, idErr := newInternalIdentity()
+			if idErr != nil {
+				return -1, -1, fmt.Errorf("could not create internal services identity: %s", idErr)
+			}
+			grantSuperAdmin := authzCfg.PreloadDir != ""
+			if !grantSuperAdmin {
+				fmt.Printf(">> authz: no preload directory, so principal %q gets no policy and internal service calls will be denied\n", internalIdentityPrincipalID)
+			}
+			authzCfg.Bootstrap = append(slices.Clone(authzCfg.Bootstrap), identity.bootstrapEntry(grantSuperAdmin))
+			internalClient = identity.wrap
 			_, _, _, _, aPort, aErr := authzapi.AssembleAuthzServiceWithHTTPServer(authzCfg, apiInfo)
 			if aErr != nil {
 				return -1, -1, fmt.Errorf("could not assemble Authz Service: %s", aErr)
 			}
 			authzPort = aPort
-			authzClientConf = config.AuthzClient{
-				LogLevel: cconfig.Info,
-				AuthMode: cconfig.NoAuth,
-				Protocol: cconfig.HTTP,
-				Hostname: "127.0.0.1", Port: authzPort,
-			}
 		}
+		authzClientConf := servicesAuthzClient(authzPort)
 
 		_, kmsPort, err := lamassu.AssembleKMSServiceWithHTTPServer(config.KMSConfig{
 			OpenAPI: cconfig.OpenAPIConfig{Enabled: true},
@@ -136,7 +145,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 		kmsConn := localConn(kmsPort)
 		kmsSDKBuilder := func(serviceID, src string) services.KMSService {
 			cli := buildLocalClient(serviceID, src, "LMS SDK - KMS Client", kmsConn)
-			cli = sdk.HttpClientWithCustomHeaders(cli, "X-Principal-ID", "admin-mode")
+			cli = internalClient(cli)
 			return sdk.NewHttpKMSClient(cli, baseURL(kmsConn))
 		}
 
@@ -157,7 +166,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 		caConn := localConn(caPort)
 		caSDKBuilder := func(serviceID, src string) services.CAService {
 			cli := buildLocalClient(serviceID, src, "LMS SDK - CA Client", caConn)
-			cli = sdk.HttpClientWithCustomHeaders(cli, "X-Principal-ID", "admin-mode")
+			cli = internalClient(cli)
 			return sdk.NewHttpCAClient(cli, baseURL(caConn))
 		}
 
@@ -210,7 +219,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 		devConn := localConn(devPort)
 		deviceMngrSDKBuilder := func(serviceID, src string) services.DeviceManagerService {
 			cli := buildLocalClient(serviceID, src, "LMS SDK - DevManager Client", devConn)
-			cli = sdk.HttpClientWithCustomHeaders(cli, "X-Principal-ID", "admin-mode")
+			cli = internalClient(cli)
 			return sdk.NewHttpDeviceManagerClient(cli, baseURL(devConn))
 		}
 
@@ -238,7 +247,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 		dmsConn := localConn(dmsPort)
 		dmsMngrSDKBuilder := func(serviceID, src string) services.DMSManagerService {
 			cli := buildLocalClient(serviceID, src, "LMS SDK - DMSManager Client", dmsConn)
-			cli = sdk.HttpClientWithCustomHeaders(cli, "X-Principal-ID", "admin-mode")
+			cli = internalClient(cli)
 			return sdk.NewHttpDMSManagerClient(cli, baseURL(dmsConn))
 		}
 
@@ -270,27 +279,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 			}
 		}
 
-		corsConfig := cors.DefaultConfig()
-		corsConfig.AllowAllOrigins = true
-		corsConfig.AllowHeaders = []string{"*"}
-
-		engine := gin.New()
-		engine.Use(
-			gin.Recovery(),
-			cors.New(corsConfig),
-			stripIncomingHeaders(),
-			clientCertsToHeaderUsingEnvoyStyle(),
-		)
-
-		// When authz is disabled (no authz service running), bypass service-level authz
-		// checks by injecting admin-mode. This runs after stripIncomingHeaders so external
-		// clients cannot forge the header.
-		if authzPort == 0 {
-			engine.Use(func(c *gin.Context) {
-				c.Request.Header.Set("X-Principal-ID", "admin-mode")
-				c.Next()
-			})
-		}
+		engine := newGatewayEngine()
 
 		routeMaps := make(map[string]func(c *gin.Context))
 		routeList := make([]string, 0)
@@ -322,9 +311,9 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 				if authzProxy != nil && authzProxy.protects(c.Request.URL.Path) {
 					statusCode, err := authzProxy.authorize(c.Request)
 					if err != nil {
-						log.WithError(err).WithFields(log.Fields{
+						log.WithField("error_type", fmt.Sprintf("%T", err)).WithFields(log.Fields{
 							"method": c.Request.Method,
-							"path":   c.Request.URL.RequestURI(),
+							"path":   sourcePath,
 							"status": statusCode,
 						}).Error("monolithic proxy authz check failed")
 						c.Status(statusCode)
@@ -333,7 +322,7 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 					if statusCode < http.StatusOK || statusCode >= http.StatusMultipleChoices {
 						log.WithFields(log.Fields{
 							"method": c.Request.Method,
-							"path":   c.Request.URL.RequestURI(),
+							"path":   sourcePath,
 							"status": statusCode,
 						}).Info("monolithic proxy authz denied request")
 						c.Status(statusCode)
@@ -438,7 +427,6 @@ func RunMonolithicLamassuPKI(conf MonolithicConfig) (int, int, error) {
 						break
 					}
 				}
-				gindump.Dump()
 				if foundPath {
 					realProxy(c)
 				} else {
@@ -602,9 +590,44 @@ var gatewayStripHeaders = []string{
 	"X-Lms-Source",
 	"X-Request-Id", // gateway assigns its own UUID downstream
 	"X-Forwarded-Cert",
-	"X-Forwarded-Client-Cert", // set by gateway after TLS inspection
-	"Ssl-Client-Cert",         // nginx mTLS proxy header
-	"X-Amzn-Mtls-Clientcert",  // AWS ALB mTLS header
+	"X-Forwarded-Client-Cert",     // set by gateway after TLS inspection
+	"Ssl-Client-Cert",             // nginx mTLS proxy header
+	"X-Amzn-Mtls-Clientcert",      // AWS ALB mTLS header
+	"X-Forwarded-Tls-Client-Cert", // Traefik mTLS header
+}
+
+// servicesAuthzClient is the authz client of every service: the authz service
+// listening on authzPort, or authorization disabled when none runs (port 0).
+func servicesAuthzClient(authzPort int) config.AuthzClient {
+	if authzPort == 0 {
+		return config.AuthzClient{Engine: middleware.NoAuthzEngine{}}
+	}
+	return config.AuthzClient{HTTPClient: cconfig.HTTPClient{
+		LogLevel: cconfig.Info,
+		AuthMode: cconfig.NoAuth,
+		HTTPConnection: cconfig.HTTPConnection{
+			Protocol: cconfig.HTTP,
+			Hostname: "127.0.0.1", Port: authzPort,
+		},
+	}}
+}
+
+// newGatewayEngine builds the gateway engine. It strips the headers in
+// gatewayStripHeaders before it adds the X-Forwarded-Client-Cert built from the TLS
+// peer certificate, so external clients cannot choose the identity services see.
+func newGatewayEngine() *gin.Engine {
+	corsConfig := cors.DefaultConfig()
+	corsConfig.AllowAllOrigins = true
+	corsConfig.AllowHeaders = []string{"*"}
+
+	engine := gin.New()
+	engine.Use(
+		gin.Recovery(),
+		cors.New(corsConfig),
+		stripIncomingHeaders(),
+		clientCertsToHeaderUsingEnvoyStyle(),
+	)
+	return engine
 }
 
 func stripIncomingHeaders() gin.HandlerFunc {

@@ -1,6 +1,7 @@
 package x509engines
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -42,7 +43,7 @@ func TestGenerateCertificateRequestFromCertificate_SAN(t *testing.T) {
 
 	// Generate CSR from certificate
 	csrSigner := priv // Use the same key for signing CSR
-	csr, err := chelpers.GenerateCertificateRequestFromCertificate(csrSigner, cert)
+	csr, err := chelpers.GenerateCertificateRequestFromCertificate(context.Background(), csrSigner, cert)
 	if err != nil {
 		t.Fatalf("GenerateCertificateRequestFromCertificate failed: %v", err)
 	}

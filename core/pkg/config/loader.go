@@ -180,7 +180,7 @@ func decodeCryptoEngineIDs(engines []any) ([]string, map[string]int, error) {
 	for i, entry := range engines {
 		engine, _ := entry.(map[string]any)
 		rawID := engine["id"]
-		// Match Viper's weak decoding of CryptoEngineConfig.ID for AWS lookup and duplicate detection.
+		// Match Viper's weak decoding of CryptoEngineConfig.ID for override lookup and duplicate detection.
 		if err := mapstructure.WeakDecode(rawID, &ids[i]); err != nil {
 			return nil, nil, fmt.Errorf("crypto engine at index %d: id must decode to a string (got %T)", i, rawID)
 		}
@@ -202,17 +202,23 @@ func resolveCryptoEngineCredentials(id string, engine map[string]any, duplicateI
 		return resolved, nil
 	case string(AWSKMSProvider), string(AWSSecretsManagerProvider):
 		if engine["auth_method"] == "static" {
-			return resolveAWSStaticCredentials(id, engine, duplicateID, overrides)
+			return resolveCloudEngineCredentials(id, engine, duplicateID, overrides, "AWS", "secret_access_key", "session_token")
+		}
+	case string(AzureKeyVaultProvider), string(AzureKeyVaultSecretsProvider):
+		if engine["auth_method"] == "secret" {
+			return resolveCloudEngineCredentials(id, engine, duplicateID, overrides, "Azure", "client_secret")
 		}
 	}
 	return nil, nil
 }
 
-func resolveAWSStaticCredentials(id string, engine map[string]any, duplicateID bool, overrides map[string]string) (map[string]any, error) {
+func resolveCloudEngineCredentials(id string, engine map[string]any, duplicateID bool, overrides map[string]string, provider string, fields ...string) (map[string]any, error) {
+	envPrefix := "LAMASSU_" + strings.ToUpper(provider) + "_"
+	envID := credentialSchemaEnvPart(strings.ToUpper(id))
 	var resolved map[string]any
-	for _, field := range []string{"secret_access_key", "session_token"} {
-		envName := "LAMASSU_AWS_" + strings.ToUpper(field) + "_" + credentialSchemaEnvPart(strings.ToUpper(id))
-		value, set, err := resolveAWSCredentialEnv(id, envName, duplicateID, overrides)
+	for _, field := range fields {
+		envName := envPrefix + strings.ToUpper(field) + "_" + envID
+		value, set, err := resolveCloudEngineCredentialEnv(id, envName, provider, duplicateID, overrides)
 		if err != nil {
 			return nil, err
 		}
@@ -229,26 +235,26 @@ func resolveAWSStaticCredentials(id string, engine map[string]any, duplicateID b
 			}
 			resolved[field] = Password(value)
 		default:
-			return nil, fmt.Errorf("AWS engine %q: %s must be a string", id, field)
+			return nil, fmt.Errorf("%s engine %q: %s must be a string", provider, id, field)
 		}
 	}
 	return resolved, nil
 }
 
-func resolveAWSCredentialEnv(id, envName string, duplicateID bool, overrides map[string]string) (string, bool, error) {
+func resolveCloudEngineCredentialEnv(id, envName, provider string, duplicateID bool, overrides map[string]string) (string, bool, error) {
 	value, set := os.LookupEnv(envName)
 	if id == "" || !set {
 		return "", false, nil
 	}
 	if duplicateID {
-		return "", false, fmt.Errorf("duplicate engine ID %q for AWS credential environment variable %s", id, envName)
+		return "", false, fmt.Errorf("duplicate engine ID %q for %s credential environment variable %s", id, provider, envName)
 	}
 	if previousID, exists := overrides[envName]; exists {
-		return "", false, fmt.Errorf("AWS engines %q and %q use the same environment variable %s", previousID, id, envName)
+		return "", false, fmt.Errorf("%s engines %q and %q use the same environment variable %s", provider, previousID, id, envName)
 	}
 	overrides[envName] = id
 	if value == "" {
-		return "", false, fmt.Errorf("credential environment variable %s is set but empty for AWS engine %q", envName, id)
+		return "", false, fmt.Errorf("credential environment variable %s is set but empty for %s engine %q", envName, provider, id)
 	}
 	return value, true, nil
 }

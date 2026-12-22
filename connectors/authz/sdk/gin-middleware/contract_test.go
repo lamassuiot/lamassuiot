@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	authzschemas "github.com/lamassuiot/lamassuiot/v4/connectors/authz"
+	authzcore "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/core"
 	authzsdk "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -688,8 +689,8 @@ func TestResourcePermissionReauthorizesTheEnforcedDecision(t *testing.T) {
 	assert.Equal(t, contract.Declarations()[0].Authz, engine.declaration)
 }
 
-// Reauthorize decides like the guard: admin-mode is admitted without the engine, and missing credentials or an
-// engine failure are errors, never an allow.
+// Reauthorize decides like the guard: the authz-disabled engine admits without credentials, while missing
+// credentials (even with the retired admin-mode header) or an engine failure are errors, never an allow.
 func TestResourcePermissionReauthorizeMirrorsTheGuard(t *testing.T) {
 	schemas, err := authzschemas.PKISchemas()
 	require.NoError(t, err)
@@ -697,16 +698,22 @@ func TestResourcePermissionReauthorizeMirrorsTheGuard(t *testing.T) {
 		name        string
 		credentials bool
 		adminMode   bool
+		noAuthz     bool
 		engineErr   error
 		allowed     bool
 		wantErr     bool
 	}{
-		{name: "admin-mode bypass", adminMode: true, engineErr: fmt.Errorf("engine must not be consulted"), allowed: true},
+		{name: "authz disabled", noAuthz: true, allowed: true},
+		{name: "admin-mode header is not a credential", adminMode: true, engineErr: fmt.Errorf("engine must not be consulted"), wantErr: true},
 		{name: "missing credentials", wantErr: true},
 		{name: "engine failure", credentials: true, engineErr: fmt.Errorf("authz unavailable"), wantErr: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			permission := MustNewAuthzMiddleware(&fakeEngine{authorized: true, err: test.engineErr}, schemas, "pki", "devicemanager", "device", testLogger()).
+			var engine authzcore.AuthzEngine = &fakeEngine{authorized: true, err: test.engineErr}
+			if test.noAuthz {
+				engine = NoAuthzEngine{}
+			}
+			permission := MustNewAuthzMiddleware(engine, schemas, "pki", "devicemanager", "device", testLogger()).
 				Resource("read", map[string]string{"id": "id"})
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest(http.MethodGet, "/v1/devices/dev-1/events", nil)
@@ -735,7 +742,6 @@ func TestResourcePermissionReauthorizeMirrorsTheGuard(t *testing.T) {
 func TestReauthorizeFailsClosedForPermissionsWithoutAResourceDecision(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
-	c.Request.Header.Set("X-Principal-ID", "admin-mode")
 	mw := certificateMiddleware(t, &fakeEngine{authorized: true})
 	for name, permission := range map[string]Permission{"list": mw.List(), "public": Public()} {
 		allowed, err := permission.Reauthorize(context.Background(), c)

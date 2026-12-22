@@ -3,26 +3,26 @@ package audit
 import (
 	"context"
 
-	baudit "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
-	beventpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	authzmodels "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 )
 
 type policyAuditPublisher struct {
 	next     service.PolicyService
-	auditPub baudit.AuditPublisher
+	auditPub coreaudit.AuditPublisher
 }
 
 // NewPolicyAuditPublisher wraps a PolicyService and publishes audit records for
 // every mutating call (success or failure).
-func NewPolicyAuditPublisher(audit baudit.AuditPublisher) func(service.PolicyService) service.PolicyService {
+func NewPolicyAuditPublisher(audit coreaudit.AuditPublisher) func(service.PolicyService) service.PolicyService {
 	return func(next service.PolicyService) service.PolicyService {
 		return &policyAuditPublisher{
 			next: next,
-			auditPub: baudit.AuditPublisher{
-				ICloudEventPublisher: beventpub.NewEventPublisherWithSourceMiddleware(audit, authzmodels.AuthzSource),
+			auditPub: coreaudit.AuditPublisher{
+				ICloudEventPublisher: coreeventpub.NewEventPublisherWithSourceMiddleware(audit, authzmodels.AuthzSource),
 			},
 		}
 	}
@@ -30,7 +30,7 @@ func NewPolicyAuditPublisher(audit baudit.AuditPublisher) func(service.PolicySer
 
 func (p *policyAuditPublisher) CreatePolicy(ctx context.Context, policy *authzmodels.Policy) (err error) {
 	defer func() {
-		ctx := baudit.WithSubject(ctx, baudit.SubjectOf(authzmodels.PolicySubject, policy.ID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(authzmodels.PolicySubject, policy.ID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventCreatePolicyKey, policy, err, policy)
 	}()
 	return p.next.CreatePolicy(ctx, policy)
@@ -38,7 +38,7 @@ func (p *policyAuditPublisher) CreatePolicy(ctx context.Context, policy *authzmo
 
 func (p *policyAuditPublisher) UpdatePolicy(ctx context.Context, policy *authzmodels.Policy) (err error) {
 	defer func() {
-		ctx := baudit.WithSubject(ctx, baudit.SubjectOf(authzmodels.PolicySubject, policy.ID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(authzmodels.PolicySubject, policy.ID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventUpdatePolicyKey, policy, err, policy)
 	}()
 	return p.next.UpdatePolicy(ctx, policy)
@@ -46,7 +46,7 @@ func (p *policyAuditPublisher) UpdatePolicy(ctx context.Context, policy *authzmo
 
 func (p *policyAuditPublisher) DeletePolicy(ctx context.Context, policyID string) (err error) {
 	defer func() {
-		ctx := baudit.WithSubject(ctx, baudit.SubjectOf(authzmodels.PolicySubject, policyID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(authzmodels.PolicySubject, policyID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventDeletePolicyKey, map[string]string{"id": policyID}, err, nil)
 	}()
 	return p.next.DeletePolicy(ctx, policyID)

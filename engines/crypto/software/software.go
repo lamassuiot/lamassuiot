@@ -5,7 +5,6 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -14,8 +13,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/entropy"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
 	"github.com/sirupsen/logrus"
@@ -23,21 +22,6 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.17.0"
 	"go.opentelemetry.io/otel/trace"
 )
-
-type LamassuEntropy struct {
-	ctx context.Context
-}
-
-func NewLamassuEntropy(ctx context.Context) io.Reader {
-	return &LamassuEntropy{ctx: ctx}
-}
-
-func (le *LamassuEntropy) Read(b []byte) (n int, err error) {
-	_, span := otel.GetTracerProvider().Tracer("ca-svc").Start(le.ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName("Lamassu-Monolithic")))
-	defer span.End()
-
-	return rand.Read(b)
-}
 
 type SoftwareCryptoEngine struct {
 	logger *logrus.Entry
@@ -54,11 +38,11 @@ func (p *SoftwareCryptoEngine) CreateRSAPrivateKey(ctx context.Context, keySize 
 	ctx, span := otel.GetTracerProvider().Tracer(fmt.Sprintf("RSA Key generation - %d", keySize)).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName("Lamassu-Monolithic")))
 	defer span.End()
 
-	entropy := NewLamassuEntropy(ctx)
+	rng := entropy.New(ctx)
 
 	lFunc := chelpers.ConfigureLogger(ctx, p.logger)
 	lFunc.Debugf("creating RSA %d bit key", keySize)
-	key, err := rsa.GenerateKey(entropy, keySize)
+	key, err := rsa.GenerateKey(rng, keySize)
 
 	if err != nil {
 		lFunc.Errorf("could not create RSA key: %s", err)
@@ -78,11 +62,11 @@ func (p *SoftwareCryptoEngine) CreateECDSAPrivateKey(ctx context.Context, curve 
 	ctx, span := otel.GetTracerProvider().Tracer(fmt.Sprintf("ECDSA Key generation - %s", curve.Params().Name)).Start(ctx, sdk.GetCallerFunctionName(), trace.WithAttributes(semconv.ServiceName("Lamassu-Monolithic")))
 	defer span.End()
 
-	entropy := NewLamassuEntropy(ctx)
+	rng := entropy.New(ctx)
 
 	lFunc := chelpers.ConfigureLogger(ctx, p.logger)
 	lFunc.Debugf("creating ECDSA %s key", curve.Params().Name)
-	key, err := ecdsa.GenerateKey(curve, entropy)
+	key, err := ecdsa.GenerateKey(curve, rng)
 
 	if err != nil {
 		lFunc.Errorf("could not create ECDSA key: %s", err)
