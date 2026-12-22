@@ -20,11 +20,13 @@ type HttpAuthReqExtractor interface {
 
 func RequestMetadataToContextMiddleware(logger *logrus.Entry) gin.HandlerFunc {
 	authExtractors := []HttpAuthReqExtractor{
-		ClientCertificateExtractor{
+		// JWT goes first: a gateway relaying user traffic connects with its own
+		// mTLS certificate, which must not shadow the user's token.
+		JWTExtractor{
 			logger: logger,
 		},
 
-		JWTExtractor{
+		ClientCertificateExtractor{
 			logger: logger,
 		},
 	}
