@@ -21,13 +21,15 @@ func FormatHexWithColons(data []byte) string {
 }
 
 // GetSubjectKeyID returns the certificate SKI, or a SHA-256 digest of its PKIX public key.
-func GetSubjectKeyID(_ context.Context, logger *logrus.Entry, cert *x509.Certificate) (string, error) {
+func GetSubjectKeyID(ctx context.Context, logger *logrus.Entry, cert *x509.Certificate) (string, error) {
 	if len(cert.SubjectKeyId) > 0 {
 		return hex.EncodeToString(cert.SubjectKeyId), nil
 	}
+	logger = ConfigureLogger(ctx, logger)
 	logger.Debugf("certificate %s does not have a Subject Key Identifier. Generating one from the public key", cert.Subject.CommonName)
 	pub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
 	if err != nil {
+		logger.Errorf("could not encode public key digest for certificate %s: %s", cert.Subject.CommonName, err)
 		return "", err
 	}
 	digest := sha256.Sum256(pub)
