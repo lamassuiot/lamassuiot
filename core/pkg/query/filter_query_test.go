@@ -1,11 +1,10 @@
-package controllers
+package query
 
 import (
 	"net/http"
 	"net/url"
 	"testing"
 
-	corequery "github.com/lamassuiot/lamassuiot/v4/core/pkg/query"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 )
 
@@ -16,7 +15,7 @@ func TestFilterQuery_SubjectKeyID(t *testing.T) {
 	q.Add("filter", "subject_key_id[eq]ABC123")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.CertificateFilterableFields)
+	qp, err := FilterQuery(req, resources.CertificateFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -47,7 +46,7 @@ func TestFilterQuery_StringIn(t *testing.T) {
 	q.Add("filter", "subject_key_id[in]ABC123,DEF456")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.CertificateFilterableFields)
+	qp, err := FilterQuery(req, resources.CertificateFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -78,7 +77,7 @@ func TestFilterQuery_StringInIgnoreCase(t *testing.T) {
 	q.Add("filter", "subject_key_id[in_ic]ABC123,DEF456")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.CertificateFilterableFields)
+	qp, err := FilterQuery(req, resources.CertificateFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -109,7 +108,7 @@ func TestFilterQuery_StringArrayContainsIgnoreCase(t *testing.T) {
 	q.Add("filter", "extensions.extended_key_usage[ct_ic]clientauth")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.CertificateFilterableFields)
+	qp, err := FilterQuery(req, resources.CertificateFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -140,7 +139,7 @@ func TestFilterQuery_StringNotIn(t *testing.T) {
 	q.Add("filter", "subject_key_id[nin]ABC123,DEF456")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.CertificateFilterableFields)
+	qp, err := FilterQuery(req, resources.CertificateFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -171,7 +170,7 @@ func TestFilterQuery_StringNotInIgnoreCase(t *testing.T) {
 	q.Add("filter", "subject_key_id[nin_ic]ABC123,DEF456")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.CertificateFilterableFields)
+	qp, err := FilterQuery(req, resources.CertificateFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -202,7 +201,7 @@ func TestFilterQuery_EnumIn(t *testing.T) {
 	q.Add("filter", "status[in]ACTIVE,REVOKED")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.CertificateFilterableFields)
+	qp, err := FilterQuery(req, resources.CertificateFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -233,7 +232,7 @@ func TestFilterQuery_DMSCreationDate(t *testing.T) {
 	q.Add("filter", "creation_date[after]2024-01-01T00:00:00Z")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.DMSFilterableFields)
+	qp, err := FilterQuery(req, resources.DMSFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -264,7 +263,7 @@ func TestFilterQuery_JsonFilter_SimpleJsonPath(t *testing.T) {
 	q.Add("filter", "metadata[jsonpath]$.environment")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.KMSFilterableFields)
+	qp, err := FilterQuery(req, resources.KMSFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -297,7 +296,7 @@ func TestFilterQuery_JsonFilter_ComplexJsonPathWithURLEncoding(t *testing.T) {
 	q.Add("filter", "metadata[jsonpath]%24.tags%5B%3F%28%40.key%20%3D%3D%20%22production%22%29%5D")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.KMSFilterableFields)
+	qp, err := FilterQuery(req, resources.KMSFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -330,7 +329,7 @@ func TestFilterQuery_JsonFilter_InvalidOperand(t *testing.T) {
 	q.Add("filter", "metadata[eq]somevalue")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.KMSFilterableFields)
+	qp, err := FilterQuery(req, resources.KMSFilterableFields)
 	if err == nil {
 		t.Fatalf("expected error for invalid operand, got nil")
 	}
@@ -347,7 +346,7 @@ func TestFilterQuery_JsonFilter_MultipleJsonPaths(t *testing.T) {
 	q.Add("filter", "metadata[jsonpath]$.region")
 	req.URL.RawQuery = q.Encode()
 
-	qp, err := corequery.FilterQuery(req, resources.KMSFilterableFields)
+	qp, err := FilterQuery(req, resources.KMSFilterableFields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -395,7 +394,7 @@ func TestFilterQuery_JsonPathSort(t *testing.T) {
 		"metadata": resources.JsonFilterFieldType,
 	}
 
-	qp, err := corequery.FilterQuery(req, filterFieldMap)
+	qp, err := FilterQuery(req, filterFieldMap)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -462,9 +461,9 @@ func TestIsValidJsonPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := corequery.IsValidJSONPath(tt.jsonPath)
+			result := isValidJsonPath(tt.jsonPath)
 			if result != tt.valid {
-				t.Errorf("corequery.IsValidJSONPath(%q) = %v, want %v", tt.jsonPath, result, tt.valid)
+				t.Errorf("isValidJsonPath(%q) = %v, want %v", tt.jsonPath, result, tt.valid)
 			}
 		})
 	}
@@ -512,9 +511,9 @@ func TestIsSimpleJsonPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := corequery.IsSimpleJSONPath(tt.jsonPath)
+			result := isSimpleJsonPath(tt.jsonPath)
 			if result != tt.simple {
-				t.Errorf("corequery.IsSimpleJSONPath(%q) = %v, want %v", tt.jsonPath, result, tt.simple)
+				t.Errorf("isSimpleJsonPath(%q) = %v, want %v", tt.jsonPath, result, tt.simple)
 			}
 		})
 	}
@@ -540,7 +539,7 @@ func TestFilterQuery_JsonPathSort_SQLInjection(t *testing.T) {
 		q.Add("sort_by", input)
 		req.URL.RawQuery = q.Encode()
 
-		qp, err := corequery.FilterQuery(req, filterFieldMap)
+		qp, err := FilterQuery(req, filterFieldMap)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

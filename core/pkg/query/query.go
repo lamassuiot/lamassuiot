@@ -173,14 +173,6 @@ func isSimpleJsonPath(jsonPath string) bool {
 	return err == nil
 }
 
-func IsValidJSONPath(jsonPath string) bool {
-	return isValidJsonPath(jsonPath)
-}
-
-func IsSimpleJSONPath(jsonPath string) bool {
-	return isSimpleJsonPath(jsonPath)
-}
-
 // parseFilterOperand parses a filter operand string and returns the corresponding FilterOperation
 // based on the field type. Returns UnspecifiedFilter if the operand is not recognized.
 func parseFilterOperand(operand string, fieldType resources.FilterFieldType) resources.FilterOperation {
@@ -269,10 +261,6 @@ func parseFilterOperand(operand string, fieldType resources.FilterFieldType) res
 	return resources.UnspecifiedFilter
 }
 
-func ParseFilterOperand(operand string, fieldType resources.FilterFieldType) resources.FilterOperation {
-	return parseFilterOperand(operand, fieldType)
-}
-
 // parseFilterValue parses a single filter value string and returns a FilterOption.
 // Returns nil if the filter is invalid or the field doesn't exist in filterFieldMap.
 // Returns an error if the filter operand is not recognized for the field type.
@@ -309,10 +297,6 @@ func parseFilterValue(value string, filterFieldMap map[string]resources.FilterFi
 		FilterOperation: filterOperand,
 		Value:           arg,
 	}, nil
-}
-
-func ParseFilterValue(value string, filterFieldMap map[string]resources.FilterFieldType) (*resources.FilterOption, error) {
-	return parseFilterValue(value, filterFieldMap)
 }
 
 func FilterQueryWithPrefix(r *http.Request, filterFieldMap map[string]resources.FilterFieldType, prefix string) (*resources.QueryParameters, error) {
