@@ -202,7 +202,7 @@ func RunHTTPRouterWithShutdown(logger *logrus.Entry, router nethttp.Handler, cfg
 	httpServer.ReadTimeout = readTimeout
 	httpServer.WriteTimeout = writeTimeout
 	if cfg.Protocol == cconfig.HTTPS {
-		certificate, err := tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
+		keyPair, err := helpers.NewReloadingKeyPair(cfg.CertFile, cfg.KeyFile, logger)
 		if err != nil {
 			return -1, nil, fmt.Errorf("load HTTPS server certificate and key: %w", err)
 		}
@@ -211,7 +211,7 @@ func RunHTTPRouterWithShutdown(logger *logrus.Entry, router nethttp.Handler, cfg
 		} else {
 			httpServer.TLSConfig = httpServer.TLSConfig.Clone()
 		}
-		httpServer.TLSConfig.Certificates = []tls.Certificate{certificate}
+		httpServer.TLSConfig.GetCertificate = keyPair.GetCertificate
 	}
 
 	listener, err := net.Listen("tcp", addr)
