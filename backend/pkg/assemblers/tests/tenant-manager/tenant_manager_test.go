@@ -172,6 +172,41 @@ func TestConcurrentStatusChangesFollowTheLifecycle(t *testing.T) {
 		})
 	}
 }
+
+func TestRenamingATenantKeepsAConcurrentSuspension(t *testing.T) {
+	for _, client := range tenantManagerClients() {
+		t.Run(client.name, func(t *testing.T) {
+			for i := range 20 {
+				created, err := client.svc.CreateTenant(context.Background(), services.CreateTenantInput{
+					Name: fmt.Sprintf("rename-%s-%d", client.name, i),
+				})
+				require.NoError(t, err)
+
+				newName := fmt.Sprintf("renamed-%s-%d", client.name, i)
+				var wg sync.WaitGroup
+				var renameErr, suspendErr error
+				wg.Add(2)
+				go func() {
+					defer wg.Done()
+					_, renameErr = client.svc.UpdateTenant(context.Background(), services.UpdateTenantInput{ID: created.ID, Name: newName})
+				}()
+				go func() {
+					defer wg.Done()
+					_, suspendErr = client.svc.UpdateTenantStatus(context.Background(), services.UpdateTenantStatusInput{ID: created.ID, NewStatus: models.TenantSuspended})
+				}()
+				wg.Wait()
+
+				require.NoError(t, renameErr)
+				require.NoError(t, suspendErr)
+				got, err := client.svc.GetTenantByID(context.Background(), services.GetTenantByIDInput{ID: created.ID})
+				require.NoError(t, err)
+				assert.Equal(t, newName, got.Name)
+				assert.Equal(t, models.TenantSuspended, got.Status, "a rename must never overwrite a suspension")
+			}
+		})
+	}
+}
+
 func TestTenantErrors(t *testing.T) {
 	for _, client := range tenantManagerClients() {
 		t.Run(client.name, func(t *testing.T) {

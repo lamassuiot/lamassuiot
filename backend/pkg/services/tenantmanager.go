@@ -117,17 +117,13 @@ func (svc *TenantManagerServiceBackend) UpdateTenant(ctx context.Context, input 
 		return nil, errs.ErrValidateBadRequest
 	}
 
-	tenant, err := svc.verifyTenantExists(ctx, lFunc, input.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	tenant.Name = input.Name
-	tenant.Description = input.Description
-	tenant.UpdatedAt = time.Now()
-
 	lFunc.Debugf("updating tenant '%s'", input.ID)
-	tenant, err = svc.tenantsStorage.Update(ctx, tenant)
+	tenant, err := svc.tenantsStorage.UpdateWith(ctx, input.ID, func(tenant *models.Tenant) error {
+		tenant.Name = input.Name
+		tenant.Description = input.Description
+		tenant.UpdatedAt = time.Now()
+		return nil
+	})
 	if err != nil {
 		lFunc.Errorf("could not update tenant '%s' in storage engine: %s", input.ID, err)
 		return nil, err
