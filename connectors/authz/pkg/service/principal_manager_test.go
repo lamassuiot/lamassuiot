@@ -516,3 +516,35 @@ func TestPrincipalManager_NewIdentityResolverWithoutCatalog(t *testing.T) {
 	assert.ErrorIs(t, resolver.CheckPrincipalInTenant(core.WithTenantID(context.Background(), "tenant-active"), "user-1"), ErrTenantCheckUnavailable)
 	assert.NoError(t, resolver.CheckPrincipalInTenant(context.Background(), "user-1"))
 }
+
+func TestPrincipalManager_GetAccessibleTenants(t *testing.T) {
+	ctx := context.Background()
+	pm := newAssociationTestManager(t)
+	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-1", "admin"))
+	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-suspended", "user-1", "admin"))
+
+	tenants, err := pm.GetAccessibleTenants(ctx, []string{"user-1"})
+	require.NoError(t, err)
+	require.Len(t, tenants, 1)
+	assert.Equal(t, "tenant-active", tenants[0].ID)
+	assert.Equal(t, "Tenant tenant-active", tenants[0].Name)
+
+	tenants, err = pm.GetAccessibleTenants(ctx, []string{"user-2"})
+	require.NoError(t, err)
+	assert.Empty(t, tenants)
+}
+
+func TestPrincipalManager_GetAccessibleTenantsUnavailable(t *testing.T) {
+	ctx := context.Background()
+	db := setupDBWithAuthzMigrations(t, "../../examples/iot/migrations.sql")
+
+	withoutCatalog, err := NewPrincipalManager(db, "", true)
+	require.NoError(t, err)
+	_, err = withoutCatalog.GetAccessibleTenants(ctx, []string{"user-1"})
+	assert.ErrorIs(t, err, ErrTenantCheckUnavailable)
+
+	withoutTable, err := NewPrincipalManager(db, "", true, WithTenantCatalog(store.NewTenantCatalog(db)))
+	require.NoError(t, err)
+	_, err = withoutTable.GetAccessibleTenants(ctx, []string{"user-1"})
+	assert.ErrorIs(t, err, ErrTenantCheckUnavailable)
+}

@@ -254,6 +254,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/CapabilitiesResponse'
 
+  /authz/match/tenants:
+    post:
+      x-authz:
+        check: evaluation
+      x-trust-boundary: internal-service
+      security: []
+      summary: Resolve principal then list its accessible tenants
+      description: Returns only the active tenants associated with the matched principals. The list is empty when none of them is accessible.
+      operationId: MatchAndGetTenants
+      tags: [Authorization]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchTenantsRequest'
+      responses:
+        '200':
+          description: Accessible tenants
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessibleTenantsResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: The credential does not match any active principal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Credential could not be matched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Accessible tenants could not be verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /principals:
     get:
       x-authz:
@@ -1163,3 +1211,32 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TenantPrincipal'
+
+    MatchTenantsRequest:
+      type: object
+      required: [auth_type, auth_material]
+      properties:
+        auth_type:
+          type: string
+          enum: [oidc, x509]
+        auth_material:
+          description: Credential to match, such as a JWT for oidc
+
+    AccessibleTenantsResponse:
+      type: object
+      required: [tenants, matched_principals]
+      properties:
+        tenants:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+        matched_principals:
+          type: array
+          items:
+            type: string

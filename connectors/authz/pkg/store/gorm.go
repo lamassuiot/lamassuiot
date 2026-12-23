@@ -330,3 +330,12 @@ func (s *GormPrincipalStore) IsAssociated(ctx context.Context, tenantID, princip
 	}
 	return count > 0, nil
 }
+
+func (s *GormPrincipalStore) ListTenantIDsForPrincipals(ctx context.Context, principalIDs []string) ([]string, error) {
+	var tenantIDs []string
+	if err := s.db.WithContext(ctx).Model(&models.TenantPrincipal{}).
+		Where("principal_id IN ?", principalIDs).Distinct().Pluck("tenant_id", &tenantIDs).Error; err != nil {
+		return nil, fmt.Errorf("list tenants for principals: %w", err)
+	}
+	return tenantIDs, nil
+}

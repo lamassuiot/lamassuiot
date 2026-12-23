@@ -7,6 +7,7 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
 	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
+	coremodels "github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 )
 
@@ -102,6 +103,10 @@ func (p *principalAuditPublisher) DisassociatePrincipal(ctx context.Context, ten
 
 func (p *principalAuditPublisher) GetTenantPrincipals(ctx context.Context, tenantID string, queryParams *resources.QueryParameters) ([]authzmodels.TenantPrincipal, string, error) {
 	return p.next.GetTenantPrincipals(ctx, tenantID, queryParams)
+}
+
+func (p *principalAuditPublisher) GetAccessibleTenants(ctx context.Context, principalIDs []string) ([]coremodels.Tenant, error) {
+	return p.next.GetAccessibleTenants(ctx, principalIDs)
 }
 
 // grantSubject names the grant of a policy to a principal, or none when either

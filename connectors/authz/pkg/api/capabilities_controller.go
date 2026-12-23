@@ -273,6 +273,48 @@ func (c *CapabilitiesController) MatchAndGetEntityCapabilities(ctx *gin.Context)
 	})
 }
 
+func (c *CapabilitiesController) MatchAndGetTenants(ctx *gin.Context) {
+	var req dto.MatchAndGetTenantsRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: "Invalid request: " + err.Error()})
+		return
+	}
+
+	reqCtx := ctx.Request.Context()
+	log := helpers.ConfigureLogger(reqCtx, c.logger)
+	log.WithFields(logrus.Fields{"auth_type": req.AuthType}).Debug("match and get tenants")
+
+	matchedPrincipals, err := c.resolver.MatchPrincipals(reqCtx, req.AuthMaterial, req.AuthType)
+	if err != nil {
+		log.WithFields(logrus.Fields{"auth_type": req.AuthType, "error": err}).Error("match principals failed")
+		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{Error: "Failed to match principals: " + err.Error()})
+		return
+	}
+	if len(matchedPrincipals) == 0 {
+		ctx.JSON(http.StatusUnauthorized, dto.ErrorResponse{Error: "No matching principals found"})
+		return
+	}
+
+	accessible, err := c.principalManager.GetAccessibleTenants(reqCtx, matchedPrincipals)
+	if err != nil {
+		log.WithFields(logrus.Fields{"matched_principals": matchedPrincipals, "error": err}).Error("get accessible tenants failed")
+		if replyTenantCheckUnavailable(ctx, err) {
+			return
+		}
+		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{Error: "Failed to get accessible tenants: " + err.Error()})
+		return
+	}
+
+	tenants := make([]dto.AccessibleTenant, 0, len(accessible))
+	for _, tenant := range accessible {
+		tenants = append(tenants, dto.AccessibleTenant{ID: tenant.ID, Name: tenant.Name})
+	}
+	ctx.JSON(http.StatusOK, dto.AccessibleTenantsResponse{
+		Tenants:           tenants,
+		MatchedPrincipals: matchedPrincipals,
+	})
+}
+
 // dtoQueriesToEngine converts DTO query slice to engine query slice, resolving any
 // plain-string entity keys against the schema registry.
 func dtoQueriesToEngine(schemas *engine.SchemaRegistry, qs []dto.EntityCapabilityQuery) ([]engine.EntityCapabilityQuery, error) {

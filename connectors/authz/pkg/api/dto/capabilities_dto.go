@@ -68,3 +68,18 @@ type EntityCapabilitiesResponse struct {
 	Results           []EntityCapabilitiesResultDTO `json:"results"`
 	MatchedPrincipals []string                      `json:"matched_principals,omitempty"`
 }
+
+type MatchAndGetTenantsRequest struct {
+	AuthType     string `json:"auth_type"     binding:"required,oneof=oidc x509"`
+	AuthMaterial any    `json:"auth_material" binding:"required"`
+}
+
+type AccessibleTenant struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type AccessibleTenantsResponse struct {
+	Tenants           []AccessibleTenant `json:"tenants"`
+	MatchedPrincipals []string           `json:"matched_principals"`
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
+	coremodels "github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 )
 
@@ -22,6 +23,7 @@ type PrincipalService interface {
 	AssociatePrincipal(ctx context.Context, tenantID, principalID, associatedBy string) error
 	DisassociatePrincipal(ctx context.Context, tenantID, principalID string) error
 	GetTenantPrincipals(ctx context.Context, tenantID string, queryParams *resources.QueryParameters) ([]models.TenantPrincipal, string, error)
+	GetAccessibleTenants(ctx context.Context, principalIDs []string) ([]coremodels.Tenant, error)
 }
 
 // PolicyService is the interface satisfied by PolicyManager and its decorators.

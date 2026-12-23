@@ -116,3 +116,7 @@ func (p *principalEventPublisher) DisassociatePrincipal(ctx context.Context, ten
 func (p *principalEventPublisher) GetTenantPrincipals(ctx context.Context, tenantID string, queryParams *resources.QueryParameters) ([]authzmodels.TenantPrincipal, string, error) {
 	return p.next.GetTenantPrincipals(ctx, tenantID, queryParams)
 }
+
+func (p *principalEventPublisher) GetAccessibleTenants(ctx context.Context, principalIDs []string) ([]coremodels.Tenant, error) {
+	return p.next.GetAccessibleTenants(ctx, principalIDs)
+}

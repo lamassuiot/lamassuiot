@@ -56,6 +56,7 @@ func registerAuthzRoutes(router *gin.RouterGroup, authzEngine core.AuthzEngine, 
 	contract.Handle(http.MethodPost, "/authz/match/capabilities/global", middleware.DelegatedAuthorization("evaluation").WithTrustBoundary("internal-service"), capabilitiesCtrl.MatchAndGetGlobalCapabilities)
 	contract.Handle(http.MethodPost, "/authz/capabilities/entity", middleware.DelegatedAuthorization("evaluation").WithTrustBoundary("internal-service"), capabilitiesCtrl.GetEntityCapabilities)
 	contract.Handle(http.MethodPost, "/authz/match/capabilities/entity", middleware.DelegatedAuthorization("evaluation").WithTrustBoundary("internal-service"), capabilitiesCtrl.MatchAndGetEntityCapabilities)
+	contract.Handle(http.MethodPost, "/authz/match/tenants", middleware.DelegatedAuthorization("evaluation").WithTrustBoundary("internal-service"), capabilitiesCtrl.MatchAndGetTenants)
 	contract.Handle(http.MethodGet, "/principals", principals.List(), principalCtrl.ListPrincipals)
 	contract.Handle(http.MethodPost, "/principals", principals.Global("create"), principalCtrl.CreatePrincipal)
 	contract.Handle(http.MethodGet, "/principals/:id", principals.Resource("read", map[string]string{"id": "id"}), principalCtrl.GetPrincipal)

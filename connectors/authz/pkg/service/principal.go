@@ -146,6 +146,21 @@ func (m *PrincipalManager) GetTenantPrincipals(ctx context.Context, tenantID str
 	return m.store.ListForTenant(ctx, tenantID, queryParams)
 }
 
+func (m *PrincipalManager) GetAccessibleTenants(ctx context.Context, principalIDs []string) ([]coremodels.Tenant, error) {
+	if m.tenantCatalog == nil {
+		return nil, ErrTenantCheckUnavailable
+	}
+	tenantIDs, err := m.store.ListTenantIDsForPrincipals(ctx, principalIDs)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrTenantCheckUnavailable, err)
+	}
+	tenants, err := m.tenantCatalog.ListActiveTenants(ctx, tenantIDs)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrTenantCheckUnavailable, err)
+	}
+	return tenants, nil
+}
+
 // NewIdentityResolver creates an IdentityResolver wired to this manager's store and
 // match service.
 func (m *PrincipalManager) NewIdentityResolver(policies *PolicyManager) *IdentityResolver {

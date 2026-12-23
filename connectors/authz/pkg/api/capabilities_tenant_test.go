@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
+	coremodels "github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 )
@@ -99,6 +100,56 @@ func TestCapabilitiesControllerReturns503WhenTenantCheckFails(t *testing.T) {
 			router.ServeHTTP(w, req)
 
 			assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+		})
+	}
+}
+
+type capTenantsPrincipals struct {
+	service.PrincipalService
+	tenants []coremodels.Tenant
+	err     error
+}
+
+func (p *capTenantsPrincipals) GetAccessibleTenants(context.Context, []string) ([]coremodels.Tenant, error) {
+	return p.tenants, p.err
+}
+
+func TestMatchAndGetTenants(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	validBody := `{"auth_type":"oidc","auth_material":"jwt-token"}`
+	tenants := []coremodels.Tenant{{ID: "tenant-a", Name: "North Plant"}}
+	cases := map[string]struct {
+		body     string
+		matched  []string
+		tenants  []coremodels.Tenant
+		err      error
+		want     int
+		wantBody string
+	}{
+		"accessible tenants":    {validBody, []string{"user-1"}, tenants, nil, http.StatusOK, `{"tenants":[{"id":"tenant-a","name":"North Plant"}],"matched_principals":["user-1"]}`},
+		"no accessible tenants": {validBody, []string{"user-1"}, nil, nil, http.StatusOK, `{"tenants":[],"matched_principals":["user-1"]}`},
+		"missing credential":    {`{"auth_type":"oidc"}`, []string{"user-1"}, tenants, nil, http.StatusBadRequest, ""},
+		"no matching principal": {validBody, nil, tenants, nil, http.StatusUnauthorized, ""},
+		"catalog unavailable":   {validBody, []string{"user-1"}, nil, fmt.Errorf("%w: %w", service.ErrTenantCheckUnavailable, errors.New("connection refused")), http.StatusServiceUnavailable, ""},
+		"unexpected error":      {validBody, []string{"user-1"}, nil, errors.New("unexpected"), http.StatusInternalServerError, ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			resolver := service.NewIdentityResolver(&capStubMatcher{principals: tc.matched}, nil, nil)
+			ctrl := NewCapabilitiesController(nil, &capTenantsPrincipals{tenants: tc.tenants, err: tc.err}, nil, resolver, logrus.NewEntry(logrus.New()))
+			router := gin.New()
+			router.POST("/match/tenants", ctrl.MatchAndGetTenants)
+
+			req := httptest.NewRequest(http.MethodPost, "/match/tenants", bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, tc.want, w.Code)
+			if tc.wantBody != "" {
+				assert.JSONEq(t, tc.wantBody, w.Body.String())
+			}
 		})
 	}
 }

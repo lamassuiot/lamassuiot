@@ -100,3 +100,30 @@ func TestGormPrincipalStore_IsAssociated(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, associated)
 }
+
+func TestGormPrincipalStore_ListTenantIDsForPrincipals(t *testing.T) {
+	s := newTestStore(t)
+
+	ctx := context.Background()
+	for _, id := range []string{"user-1", "user-2", "user-3"} {
+		require.NoError(t, s.Create(ctx, &models.Principal{
+			ID:         id,
+			Name:       "John Doe",
+			Type:       "oidc",
+			AuthConfig: models.AuthConfig{"claims": []any{}},
+			Active:     true,
+		}))
+	}
+	require.NoError(t, s.Associate(ctx, "tenant-1", "user-1", "admin"))
+	require.NoError(t, s.Associate(ctx, "tenant-1", "user-2", "admin"))
+	require.NoError(t, s.Associate(ctx, "tenant-2", "user-2", "admin"))
+	require.NoError(t, s.Associate(ctx, "tenant-3", "user-3", "admin"))
+
+	tenantIDs, err := s.ListTenantIDsForPrincipals(ctx, []string{"user-1", "user-2"})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"tenant-1", "tenant-2"}, tenantIDs)
+
+	tenantIDs, err = s.ListTenantIDsForPrincipals(ctx, []string{"user-missing"})
+	require.NoError(t, err)
+	assert.Empty(t, tenantIDs)
+}

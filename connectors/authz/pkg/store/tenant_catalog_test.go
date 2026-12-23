@@ -32,3 +32,28 @@ func TestTenantCatalog_GetTenantStatus(t *testing.T) {
 	_, err = catalog.GetTenantStatus(ctx, "tenant-missing")
 	assert.ErrorIs(t, err, errs.ErrTenantNotFound)
 }
+
+func TestTenantCatalog_ListActiveTenants(t *testing.T) {
+	db := newTestDB(t)
+	require.NoError(t, testutil.CreateControlPlaneTenants(db, map[string]string{
+		"tenant-a":         "ACTIVE",
+		"tenant-b":         "ACTIVE",
+		"tenant-other":     "ACTIVE",
+		"tenant-suspended": "SUSPENDED",
+	}))
+
+	catalog := NewTenantCatalog(db)
+	ctx := context.Background()
+
+	tenants, err := catalog.ListActiveTenants(ctx, []string{"tenant-b", "tenant-suspended", "tenant-a", "tenant-missing"})
+	require.NoError(t, err)
+	require.Len(t, tenants, 2)
+	assert.Equal(t, "tenant-a", tenants[0].ID)
+	assert.Equal(t, "Tenant tenant-a", tenants[0].Name)
+	assert.Equal(t, "tenant-b", tenants[1].ID)
+	assert.Equal(t, "Tenant tenant-b", tenants[1].Name)
+
+	tenants, err = catalog.ListActiveTenants(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, tenants)
+}

@@ -29,3 +29,13 @@ func (c *TenantCatalog) GetTenantStatus(ctx context.Context, tenantID string) (c
 	}
 	return tenant.Status, nil
 }
+
+func (c *TenantCatalog) ListActiveTenants(ctx context.Context, tenantIDs []string) ([]coremodels.Tenant, error) {
+	var tenants []coremodels.Tenant
+	err := c.db.WithContext(ctx).Table("controlplane.tenants").Select("id", "name").
+		Where("id IN ? AND status = ?", tenantIDs, coremodels.TenantActive).Order("name").Find(&tenants).Error
+	if err != nil {
+		return nil, fmt.Errorf("list active tenants: %w", err)
+	}
+	return tenants, nil
+}
