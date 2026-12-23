@@ -7,8 +7,7 @@ import (
 
 // reservedHeaders are identity, routing and transport headers set by the
 // gateway or by internal services. A user-configured API key header must never
-// carry them: receiving services treat them as trusted (e.g.
-// X-Principal-ID: admin-mode bypasses authorization).
+// carry them: receiving services and gateways treat them as trusted.
 var reservedHeaders = map[string]struct{}{
 	"X-Principal-Id":         {},
 	"X-Request-Id":           {},

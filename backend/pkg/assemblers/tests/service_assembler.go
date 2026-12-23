@@ -18,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/assemblers"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
+	middleware "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk/gin-middleware"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	chelpers "github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
@@ -36,6 +37,10 @@ type TestServiceBuilder struct {
 	allowCascadeDelete   bool
 	cascadeDeleteExplSet bool
 }
+
+// testAuthzClient disables authorization in the assembled services: tests have no
+// authz service and exercise the business logic, not the policies.
+var testAuthzClient = config.AuthzClient{Engine: middleware.NoAuthzEngine{}}
 
 func (b TestServiceBuilder) WithEventBus() TestServiceBuilder {
 	b.withEventBus = true
@@ -360,6 +365,7 @@ func BuildKMSTestServer(storageEngine *TestStorageEngineConfig, cryptoEngines *T
 	storageEngine.Config.LogLevel = cconfig.Trace
 
 	svc, port, err := assemblers.AssembleKMSServiceWithHTTPServer(config.KMSConfig{
+		AuthzClient: testAuthzClient,
 		Logs: cconfig.Logging{
 			Level: cconfig.Debug,
 		},
@@ -395,6 +401,7 @@ func BuildCATestServer(storageEngine *TestStorageEngineConfig, eventBus *TestEve
 	storageEngine.Config.LogLevel = cconfig.Trace
 
 	svc, scheduler, port, err := assemblers.AssembleCAServiceWithHTTPServer(config.CAConfig{
+		AuthzClient: testAuthzClient,
 		Logs: cconfig.Logging{
 			Level: cconfig.Debug,
 		},
@@ -437,6 +444,7 @@ func BuildCATestServer(storageEngine *TestStorageEngineConfig, eventBus *TestEve
 
 func BuildDeviceManagerServiceTestServer(storageEngine *TestStorageEngineConfig, eventBus *TestEventBusConfig, caTestServer *CATestServer) (*DeviceManagerTestServer, error) {
 	svc, port, err := assemblers.AssembleDeviceManagerServiceWithHTTPServer(config.DeviceManagerConfig{
+		AuthzClient: testAuthzClient,
 		Logs: cconfig.Logging{
 			Level: cconfig.Info,
 		},
@@ -490,6 +498,7 @@ func BuildDMSManagerServiceTestServer(storageEngine *TestStorageEngineConfig, ev
 	}
 
 	svc, port, err := assemblers.AssembleDMSManagerServiceWithHTTPServer(config.DMSconfig{
+		AuthzClient: testAuthzClient,
 		Logs: cconfig.Logging{
 			Level: cconfig.Info,
 		},
@@ -536,6 +545,7 @@ func BuildDMSManagerServiceTestServer(storageEngine *TestStorageEngineConfig, ev
 
 func BuildVATestServer(storageEngine *TestStorageEngineConfig, eventBus *TestEventBusConfig, caTestServer *CATestServer, kmsTestServer *KMSTestServer, monitor bool) (*VATestServer, error) {
 	crlSvc, _, port, err := assemblers.AssembleVAServiceWithHTTPServer(config.VAconfig{
+		AuthzClient: testAuthzClient,
 		Logs: cconfig.Logging{
 			Level: cconfig.Info,
 		},
@@ -589,6 +599,7 @@ func BuildAlertsTestServer(storageEngine *TestStorageEngineConfig, eventBus *Tes
 		smptConfig = &config.SMTPServer{}
 	}
 	svc, port, err := assemblers.AssembleAlertsServiceWithHTTPServer(config.AlertsConfig{
+		AuthzClient: testAuthzClient,
 		Logs: cconfig.Logging{
 			Level: cconfig.Info,
 		},
@@ -625,6 +636,7 @@ func BuildAlertsTestServer(storageEngine *TestStorageEngineConfig, eventBus *Tes
 
 func BuildTenantManagerTestServer(storageEngine *TestStorageEngineConfig) (*TenantManagerTestServer, error) {
 	svc, port, err := assemblers.AssembleTenantManagerServiceWithHTTPServer(config.TenantManagerConfig{
+		AuthzClient: testAuthzClient,
 		Logs: cconfig.Logging{
 			Level: cconfig.Info,
 		},

@@ -23,7 +23,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/monolithic/pkg"
 	"github.com/lamassuiot/lamassuiot/v4/monolithic/pkg/eventbus/inmemory"
 	"github.com/lamassuiot/lamassuiot/v4/monolithic/pkg/sampledata"
-	"github.com/lamassuiot/lamassuiot/v4/sdk"
 	laws "github.com/lamassuiot/lamassuiot/v4/shared/aws"
 	"github.com/lamassuiot/lamassuiot/v4/shared/subsystems/pkg/test/dockerrunner"
 	"github.com/lamassuiot/lamassuiot/v4/shared/subsystems/pkg/test/subsystems"
@@ -568,8 +567,6 @@ func main() {
 			InsecureSkipVerify: true,
 		},
 	}
-
-	http.DefaultClient = sdk.HttpClientWithCustomHeaders(http.DefaultClient, "X-Principal-ID", "admin-mode")
 
 	// Populate sample data if enabled
 	if *sampleData {

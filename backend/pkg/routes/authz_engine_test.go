@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
+	middleware "github.com/lamassuiot/lamassuiot/v4/connectors/authz/sdk/gin-middleware"
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/sirupsen/logrus"
@@ -123,4 +124,14 @@ func TestRemoteAuthzEngineWarnsAboutMTLSOverHTTP(t *testing.T) {
 	require.NotNil(t, entry, "expected a warning about the unused mTLS credentials")
 	require.Equal(t, logrus.WarnLevel, entry.Level)
 	require.Contains(t, entry.Message, "sent without client credentials")
+}
+
+// An engine injected in code (tests, monolithic without authz) is used as is,
+// without building a remote client from the connection settings.
+func TestNewRemoteAuthzEngineReturnsInjectedEngine(t *testing.T) {
+	authzConf := config.AuthzClient{Engine: middleware.NoAuthzEngine{}}
+
+	engine := newRemoteAuthzEngine(authzConf, "test", logrus.NewEntry(logrus.New()))
+
+	require.Equal(t, middleware.NoAuthzEngine{}, engine)
 }

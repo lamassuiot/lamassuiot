@@ -27,7 +27,7 @@ var embeddedPrivateKey []byte
 func PopulateSampleData(ctx context.Context, logger *logrus.Entry, kmsServiceURL string, caServiceURL string, dmsServiceURL string, deviceServiceURL string) error {
 	logger.Info("Populating system with sample data...")
 
-	httpCli := sdk.HttpClientWithCustomHeaders(&http.Client{Timeout: 10 * time.Second}, "X-Principal-ID", "admin-mode")
+	httpCli := &http.Client{Timeout: 10 * time.Second}
 
 	// Create CA SDK client
 	caService := sdk.NewHttpCAClient(httpCli, caServiceURL)
