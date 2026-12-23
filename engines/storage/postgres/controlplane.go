@@ -82,17 +82,6 @@ func (store *ControlPlaneTenantStore) Insert(ctx context.Context, tenant *models
 	return inserted, nil
 }
 
-func (store *ControlPlaneTenantStore) Update(ctx context.Context, tenant *models.Tenant) (*models.Tenant, error) {
-	updated, err := store.querier.Update(ctx, tenant, tenant.ID)
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
-		return nil, errs.ErrTenantAlreadyExists
-	}
-	if err != nil {
-		return nil, err
-	}
-	return updated, nil
-}
-
 func (store *ControlPlaneTenantStore) UpdateWith(ctx context.Context, id string, fn func(tenant *models.Tenant) error) (*models.Tenant, error) {
 	var tenant models.Tenant
 	err := store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

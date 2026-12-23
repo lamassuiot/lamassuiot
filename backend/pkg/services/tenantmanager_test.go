@@ -41,12 +41,6 @@ func (repo *tenantsRepo) Insert(_ context.Context, tenant *models.Tenant) (*mode
 	return tenant, nil
 }
 
-func (repo *tenantsRepo) Update(_ context.Context, tenant *models.Tenant) (*models.Tenant, error) {
-	repo.updates++
-	repo.tenants[tenant.ID] = *tenant
-	return tenant, nil
-}
-
 func (repo *tenantsRepo) UpdateWith(_ context.Context, id string, fn func(tenant *models.Tenant) error) (*models.Tenant, error) {
 	tenant, ok := repo.tenants[id]
 	if !ok {

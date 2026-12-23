@@ -137,29 +137,63 @@ func TestControlPlaneTenantStore(t *testing.T) {
 	})
 
 	t.Run("updates name and description and refreshes updated_at", func(t *testing.T) {
-		_, tenant, err := store.SelectByID(ctx, "tenant-active")
+		_, previous, err := store.SelectByID(ctx, "tenant-active")
 		require.NoError(t, err)
-		previousUpdate := tenant.UpdatedAt
 
-		tenant.Name = "Active renamed"
-		tenant.Description = "Updated by the test"
-		_, err = store.Update(ctx, tenant)
+		_, err = store.UpdateWith(ctx, "tenant-active", func(tenant *models.Tenant) error {
+			tenant.Name = "Active renamed"
+			tenant.Description = "Updated by the test"
+			return nil
+		})
 		require.NoError(t, err)
 
 		_, updated, err := store.SelectByID(ctx, "tenant-active")
 		require.NoError(t, err)
 		assert.Equal(t, "Active renamed", updated.Name)
 		assert.Equal(t, "Updated by the test", updated.Description)
-		assert.Equal(t, tenant.CreatedAt.UTC(), updated.CreatedAt.UTC())
-		assert.True(t, updated.UpdatedAt.After(previousUpdate))
+		assert.Equal(t, previous.CreatedAt.UTC(), updated.CreatedAt.UTC())
+		assert.True(t, updated.UpdatedAt.After(previous.UpdatedAt))
 	})
 
-	t.Run("rejects renaming to a name used in the organization", func(t *testing.T) {
-		_, tenant, err := store.SelectByID(ctx, "tenant-suspended")
+	t.Run("rejects updating an unknown tenant", func(t *testing.T) {
+		_, err := store.UpdateWith(ctx, "tenant-unknown", func(*models.Tenant) error { return nil })
+		assert.ErrorIs(t, err, errs.ErrTenantNotFound)
+	})
+
+	t.Run("rolls back an update that fails", func(t *testing.T) {
+		_, previous, err := store.SelectByID(ctx, "tenant-suspended")
 		require.NoError(t, err)
 
-		tenant.Name = "New"
-		_, err = store.Update(ctx, tenant)
+		_, err = store.UpdateWith(ctx, "tenant-suspended", func(tenant *models.Tenant) error {
+			tenant.Status = models.TenantActive
+			return errs.ErrInvalidTenantStatusTransition
+		})
+		assert.ErrorIs(t, err, errs.ErrInvalidTenantStatusTransition, "the change is rejected")
+
+		_, err = store.UpdateWith(ctx, "tenant-suspended", func(tenant *models.Tenant) error {
+			tenant.Status = models.TenantActive
+			tenant.Name = "New"
+			return nil
+		})
+		assert.ErrorIs(t, err, errs.ErrTenantAlreadyExists, "the name is used in the organization")
+
+		_, stored, err := store.SelectByID(ctx, "tenant-suspended")
+		require.NoError(t, err)
+		assert.Equal(t, previous, stored)
+
+		_, err = store.UpdateWith(ctx, "tenant-suspended", func(tenant *models.Tenant) error {
+			tenant.Status = models.TenantActive
+			return nil
+		})
+		assert.NoError(t, err, "a failed update must not keep the row locked")
+	})
+
+	t.Run("stores nothing when an insert fails", func(t *testing.T) {
+		_, err := store.Insert(ctx, newTenant("tenant-rejected", "org-b", "New"))
 		assert.ErrorIs(t, err, errs.ErrTenantAlreadyExists)
+
+		exists, _, err := store.SelectByID(ctx, "tenant-rejected")
+		require.NoError(t, err)
+		assert.False(t, exists)
 	})
 }
