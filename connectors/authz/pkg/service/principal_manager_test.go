@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/store"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/testutil"
@@ -547,4 +548,49 @@ func TestPrincipalManager_GetAccessibleTenantsUnavailable(t *testing.T) {
 	require.NoError(t, err)
 	_, err = withoutTable.GetAccessibleTenants(ctx, []string{"user-1"})
 	assert.ErrorIs(t, err, ErrTenantCheckUnavailable)
+}
+
+func TestPrincipalManager_TenantChangesApplyToTheNextRequest(t *testing.T) {
+	ctx := context.Background()
+	db := setupDBWithAuthzMigrations(t, "../../examples/iot/migrations.sql")
+	require.NoError(t, testutil.CreateControlPlaneTenants(db, map[string]string{"tenant-active": "ACTIVE"}))
+
+	pm, err := NewPrincipalManager(db, "", true, WithTenantCatalog(store.NewTenantCatalog(db)))
+	require.NoError(t, err)
+	require.NoError(t, pm.CreatePrincipal(ctx, &models.Principal{
+		ID:   "user-1",
+		Name: "John Doe",
+		Type: "oidc",
+		AuthConfig: models.AuthConfig{
+			"claims": []any{map[string]any{"claim": "sub", "operator": "equals", "value": "user-1"}},
+		},
+		Active: true,
+	}))
+	require.NoError(t, pm.AssociatePrincipal(ctx, "tenant-active", "user-1", "admin"))
+
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": "user-1",
+		"exp": time.Now().Add(time.Hour).Unix(),
+	}).SignedString([]byte("test-secret"))
+	require.NoError(t, err)
+
+	resolver := pm.NewIdentityResolver(nil)
+	request := func() error {
+		_, _, err := resolver.Resolve(core.WithTenantID(ctx, "tenant-active"), token, "oidc")
+		return err
+	}
+	setTenantStatus := func(status string) {
+		require.NoError(t, db.Exec(`UPDATE controlplane.tenants SET status = ? WHERE id = ?`, status, "tenant-active").Error)
+	}
+
+	require.NoError(t, request())
+
+	setTenantStatus("SUSPENDED")
+	assert.ErrorIs(t, request(), ErrTenantAccessDenied, "suspending the tenant")
+
+	setTenantStatus("ACTIVE")
+	assert.NoError(t, request(), "reactivating the tenant")
+
+	require.NoError(t, pm.DisassociatePrincipal(ctx, "tenant-active", "user-1"))
+	assert.ErrorIs(t, request(), ErrTenantAccessDenied, "removing the association")
 }
