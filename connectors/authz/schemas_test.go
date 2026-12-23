@@ -1,8 +1,10 @@
 package authz
 
 import (
+	"context"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -109,4 +111,36 @@ func crlSettingsMigrationColumns(t *testing.T) []string {
 	}
 	require.Contains(t, columns, "ca_id")
 	return columns
+}
+
+func TestTenantCatalogPolicyGrantsNothingElse(t *testing.T) {
+	eng, err := engine.NewEngine(nil, map[string]string{"pki": "pki.json", "authz": "authz.json"})
+	require.NoError(t, err)
+	catalog, err := eng.GetSchemas().GetBySchemaEntity("controlplane", "tenant")
+	require.NoError(t, err)
+
+	policies := engine.NewPolicyRegistry()
+	require.NoError(t, policies.AddPolicy(&models.Policy{
+		ID:   "tenant-catalog",
+		Name: "Tenant catalog",
+		Rules: []*models.Rule{{
+			Namespace:    "pki",
+			SchemaName:   "controlplane",
+			EntityType:   "tenant",
+			Actions:      slices.Concat(catalog.AtomicActions, catalog.GlobalActions),
+			DirectGrants: []string{"*"},
+		}},
+	}))
+
+	for _, schema := range eng.GetSchemas().GetAll() {
+		key := map[string]string{}
+		for _, column := range schema.PrimaryKeys {
+			key[column] = "any"
+		}
+		for _, action := range slices.Concat(schema.AtomicActions, schema.GlobalActions) {
+			allowed, err := eng.Authorize(context.Background(), policies, schema.ConfigSchema, schema.SchemaName, action, schema.EntityType, key)
+			require.NoError(t, err)
+			require.Equal(t, schema.SchemaName == "controlplane", allowed, "%s on %s", action, schema.NamespacedType())
+		}
+	}
 }
