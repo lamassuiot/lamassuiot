@@ -8,7 +8,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
 	log "github.com/sirupsen/logrus"
-	"gopkg.in/yaml.v2"
 )
 
 var (
@@ -35,14 +34,7 @@ func main() {
 
 	log.Infof("global log level set to '%s'", globalLogLevel)
 
-	confBytes, err := yaml.Marshal(conf)
-	if err != nil {
-		log.Fatalf("could not dump yaml config: %s", err)
-	}
-
-	log.Debugf("===================================================")
-	log.Debugf("%s", confBytes)
-	log.Debugf("===================================================")
+	helpers.LogConfig(log.StandardLogger(), conf)
 
 	lDMSClient := helpers.SetupLogger(conf.DMSManagerClient.LogLevel, "AWS IoT Connector", "LMS SDK - DMS Client")
 	lDeviceClient := helpers.SetupLogger(conf.DevManagerClient.LogLevel, "AWS IoT Connector", "LMS SDK - Device Client")

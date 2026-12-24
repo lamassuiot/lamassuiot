@@ -10,7 +10,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
 	log "github.com/sirupsen/logrus"
-	"gopkg.in/yaml.v2"
 )
 
 var (
@@ -37,14 +36,7 @@ func main() {
 
 	log.Infof("global log level set to '%s'", globalLogLevel)
 
-	confBytes, err := yaml.Marshal(conf)
-	if err != nil {
-		log.Fatalf("could not dump yaml config: %s", err)
-	}
-
-	log.Debugf("===================================================")
-	log.Debugf("%s", confBytes)
-	log.Debugf("===================================================")
+	helpers.LogConfig(log.StandardLogger(), conf)
 
 	lCAClient := helpers.SetupLogger(conf.CAClient.LogLevel, "Device Manager", "LMS SDK - CA Client")
 	caHttpCli, err := sdk.BuildHTTPClient(conf.CAClient.HTTPClient, lCAClient)

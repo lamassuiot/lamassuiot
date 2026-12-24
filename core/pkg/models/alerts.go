@@ -39,7 +39,7 @@ const (
 type Channel struct {
 	Type   ChannelType `json:"type"`
 	Name   string      `json:"name"`
-	Config any         `json:"config" gorm:"serializer:json"`
+	Config any         `json:"config" gorm:"serializer:json" sensitive:"true"`
 }
 
 type EmailConfig struct {
@@ -47,12 +47,12 @@ type EmailConfig struct {
 }
 
 type MSTeamsChannelConfig struct {
-	WebhookURL string                 `json:"webhook_url"`
+	WebhookURL string                 `json:"webhook_url" sensitive:"true"`
 	HTTPClient *WebhookCallHttpClient `json:"http_client,omitempty"`
 }
 
 type WebhookChannelConfig struct {
-	WebhookURL    string                 `json:"webhook_url"`
+	WebhookURL    string                 `json:"webhook_url" sensitive:"true"`
 	WebhookMethod string                 `json:"webhook_method"`
 	HTTPClient    *WebhookCallHttpClient `json:"http_client,omitempty"`
 }

@@ -4,7 +4,7 @@ type PluggableStorageEngine struct {
 	LogLevel LogLevel `mapstructure:"log_level"`
 
 	Provider StorageProvider `mapstructure:"provider"`
-	Config   map[string]any  `mapstructure:"config,remain"`
+	Config   map[string]any  `mapstructure:"config,remain" sensitive:"true"`
 }
 
 type StorageProvider string
