@@ -953,9 +953,9 @@ func (svc DMSManagerServiceBackend) Enroll(ctx context.Context, csr *x509.Certif
 	return (*x509.Certificate)(crt.Certificate), nil
 }
 
-// unboundCertificateCleanupTimeout bounds the cleanup of a certificate that could not be bound. It runs after the
-// request context may be gone, so it gets its own deadline instead of waiting on the CA indefinitely.
-const unboundCertificateCleanupTimeout = 10 * time.Second
+// certificateCleanupTimeout bounds the cleanup of a certificate that could not be bound, or that a renewal superseded.
+// It runs after the request context may be gone, so it gets its own deadline instead of waiting on the CA indefinitely.
+const certificateCleanupTimeout = 10 * time.Second
 
 // revokeUnboundCertificate revokes a certificate that was issued but whose bind to the device failed, so it is not
 // left valid with no owner. It never fails the enrollment: the caller already returns the bind error, and a problem
@@ -966,7 +966,7 @@ const unboundCertificateCleanupTimeout = 10 * time.Second
 // when that cannot be checked. It runs on a context that survives the cancellation of the request, which is often what
 // made the bind fail.
 func (svc DMSManagerServiceBackend) revokeUnboundCertificate(ctx context.Context, lFunc *logrus.Entry, serialNumber string, deviceID string) {
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unboundCertificateCleanupTimeout)
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), certificateCleanupTimeout)
 	defer cancel()
 
 	device, err := svc.deviceManagerCli.GetDeviceByID(cleanupCtx, services.GetDeviceByIDInput{ID: deviceID})
@@ -1188,36 +1188,13 @@ func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.Cert
 		return nil, err
 	}
 
-	//detach certificate from meta
-	_, err = svc.caClient.UpdateCertificateMetadata(ctx, services.UpdateCertificateMetadataInput{
-		SerialNumber: currentDeviceCertSN,
-		Patches: chelpers.NewPatchBuilder().
-			Remove(chelpers.JSONPointerBuilder(models.DMSAttachedToDeviceKey)).
-			Remove(chelpers.JSONPointerBuilder(models.CAMetadataMonitoringExpirationDeltasKey)).
-			Build(),
-	})
-	if err != nil {
-		lFunc.Errorf("could not update superseded certificate metadata %s: %s", currentDeviceCert.SerialNumber, err)
-		return nil, err
-	}
-
-	//revoke superseded cert if active. Don't try revoking expired or already revoked since is not a valid transition for the CA service.
-	if currentDeviceCert.Status == models.StatusActive {
-		if reEnrollSettings.RevokeOnReEnrollment {
-			lFunc.Infof("revoking superseded certificate %s", currentDeviceCertSN)
-			_, err = svc.caClient.UpdateCertificateStatus(ctx, services.UpdateCertificateStatusInput{
-				SerialNumber:     currentDeviceCertSN,
-				NewStatus:        models.StatusRevoked,
-				RevocationReason: ocsp.Superseded,
-			})
-			if err != nil {
-				lFunc.Errorf("could not update superseded certificate status to revoked %s: %s", currentDeviceCert.SerialNumber, err)
-				return nil, err
-			}
-		} else {
-			lFunc.Infof("DMS %s is configured to not revoke superseded certificate %s. Skipping revocation", dms.ID, currentDeviceCertSN)
+	// As in Enroll: a certificate that never gets bound to the device is revoked.
+	bound := false
+	defer func() {
+		if !bound {
+			svc.revokeUnboundCertificate(ctx, lFunc, crt.SerialNumber, device.ID)
 		}
-	}
+	}()
 
 	lFunc.Infof("assigning certificate to device")
 	_, err = svc.service.BindIdentityToDevice(ctx, services.BindIdentityToDeviceInput{
@@ -1228,6 +1205,39 @@ func (svc DMSManagerServiceBackend) Reenroll(ctx context.Context, csr *x509.Cert
 	if err != nil {
 		lFunc.Errorf("could not assign certificate to device '%s': %s", csr.Subject.CommonName, err)
 		return nil, err
+	}
+	bound = true
+
+	// Retire the superseded certificate only now that the device has a new identity. The device must receive its new
+	// certificate, so from here on failures are only logged. A client that disconnects must not prevent the revocation.
+	retireCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), certificateCleanupTimeout)
+	defer cancel()
+	_, err = svc.caClient.UpdateCertificateMetadata(retireCtx, services.UpdateCertificateMetadataInput{
+		SerialNumber: currentDeviceCertSN,
+		Patches: chelpers.NewPatchBuilder().
+			Remove(chelpers.JSONPointerBuilder(models.DMSAttachedToDeviceKey)).
+			Remove(chelpers.JSONPointerBuilder(models.CAMetadataMonitoringExpirationDeltasKey)).
+			Build(),
+	})
+	if err != nil {
+		lFunc.Warnf("could not update superseded certificate metadata %s: %s", currentDeviceCertSN, err)
+	}
+
+	//revoke superseded cert if active. Don't try revoking expired or already revoked since is not a valid transition for the CA service.
+	if currentDeviceCert.Status == models.StatusActive {
+		if reEnrollSettings.RevokeOnReEnrollment {
+			lFunc.Infof("revoking superseded certificate %s", currentDeviceCertSN)
+			_, err = svc.caClient.UpdateCertificateStatus(retireCtx, services.UpdateCertificateStatusInput{
+				SerialNumber:     currentDeviceCertSN,
+				NewStatus:        models.StatusRevoked,
+				RevocationReason: ocsp.Superseded,
+			})
+			if err != nil {
+				lFunc.Warnf("could not revoke superseded certificate %s, it stays valid until it expires or is revoked: %s", currentDeviceCertSN, err)
+			}
+		} else {
+			lFunc.Infof("DMS %s is configured to not revoke superseded certificate %s. Skipping revocation", dms.ID, currentDeviceCertSN)
+		}
 	}
 
 	lFunc.Infof("certificate signing process completed successfully")
@@ -1558,8 +1568,8 @@ func (svc DMSManagerServiceBackend) BindIdentityToDevice(ctx context.Context, in
 		Source:      models.DMSManagerSource,
 	})
 	if err != nil {
-		lFunc.Errorf("could not create device event for device '%s': %s", device.ID, err)
-		return nil, err
+		// The device already holds the certificate: failing here would hide a bind that did happen.
+		lFunc.Warnf("could not create device event for device '%s': %s", device.ID, err)
 	}
 
 	return &models.BindIdentityToDeviceOutput{
