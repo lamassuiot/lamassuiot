@@ -17,36 +17,57 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// snsTopicName is the single SNS topic of every event; subscribers filter it by the "topic" message attribute.
+const snsTopicName = "lamassu-events-v2"
+
+// sqsQueueName is the queue of serviceID for topicName, such as "device-manager-device-_" for "device.#".
+func sqsQueueName(serviceID, topicName string) string {
+	name := fmt.Sprintf("%v-%v", serviceID, topicName)
+	name = strings.ReplaceAll(name, ".", "-")
+	name = strings.ReplaceAll(name, "#", "_")
+	return name
+}
+
 func NewAwsSqsSub(conf laws.AWSSDKConfig, serviceID string, logger *logrus.Entry) (message.Subscriber, error) {
-	awsConf, err := laws.GetAwsSdkConfig(conf)
+	sub, _, _, err := newAwsSqsSub(conf, serviceID, logger, wsqs.SubscriberConfig{})
 	if err != nil {
 		return nil, err
+	}
+	return sub, nil
+}
+
+// newAwsSqsSub builds the subscriber with sqsConf and also returns the SNS topic ARN and the resolved SDK config.
+func newAwsSqsSub(conf laws.AWSSDKConfig, serviceID string, logger *logrus.Entry, sqsConf wsqs.SubscriberConfig) (*wsns.Subscriber, string, *aws.Config, error) {
+	awsConf, err := laws.GetAwsSdkConfig(conf)
+	if err != nil {
+		return nil, "", nil, err
 	}
 
 	account, err := getAWSAccountID(conf)
 	if err != nil {
 		logger.Errorf("could not get AWS account ID: %s", err)
-		return nil, err
+		return nil, "", nil, err
 	}
 
 	topicResolver, err := wsns.NewGenerateArnTopicResolver(account, conf.Region)
 	if err != nil {
 		logger.Errorf("could not create topic resolver: %s", err)
-		return nil, err
+		return nil, "", nil, err
 	}
 
 	lEventBus := eventbus.NewLoggerAdapter(logger.WithField("subsystem-provider", "AWS.SQS - Subscriber"))
+	sqsConf.AWSConfig = *awsConf
 
 	// Ensure that the SNS topic exists before creating the subscription
 	internalPubResolver, err := NewAwsSnsPub(conf, logger)
 	if err != nil {
-		return nil, err
+		return nil, "", nil, err
 	}
 
 	snsPub := internalPubResolver.(*snsPublisher)
-	_, err = snsPub.sns.CreateTopic(context.Background(), "lamassu-events-v2")
+	topicArn, err := snsPub.sns.CreateTopic(context.Background(), snsTopicName)
 	if err != nil {
-		return nil, err
+		return nil, "", nil, err
 	}
 
 	sub, err := wsns.NewSubscriber(
@@ -59,14 +80,10 @@ func NewAwsSqsSub(conf laws.AWSSDKConfig, serviceID string, logger *logrus.Entry
 					return "", err
 				}
 
-				topic := fmt.Sprintf("%v-%v", serviceID, topicName)
-				topic = strings.ReplaceAll(topic, ".", "-")
-				topic = strings.ReplaceAll(topic, "#", "_")
-
-				return topic, nil
+				return sqsQueueName(serviceID, string(topicName)), nil
 			},
 			GenerateSubscribeInput: func(ctx context.Context, params wsns.GenerateSubscribeInputParams) (*sns.SubscribeInput, error) {
-				resolvedTopic, err := topicResolver.ResolveTopic(ctx, "lamassu-events-v2")
+				resolvedTopic, err := topicResolver.ResolveTopic(ctx, snsTopicName)
 				if err != nil {
 					return nil, err
 				}
@@ -117,17 +134,15 @@ func NewAwsSqsSub(conf laws.AWSSDKConfig, serviceID string, logger *logrus.Entry
 				return subInput, nil
 			},
 		},
-		wsqs.SubscriberConfig{
-			AWSConfig: *awsConf,
-		},
+		sqsConf,
 		lEventBus,
 	)
 
 	if err != nil {
-		return nil, err
+		return nil, "", nil, err
 	}
 
-	return sub, nil
+	return sub, topicArn, awsConf, nil
 }
 
 func NewAwsSnsPub(conf laws.AWSSDKConfig, logger *logrus.Entry) (message.Publisher, error) {
@@ -177,7 +192,7 @@ func (s *snsPublisher) Publish(topic string, messages ...*message.Message) error
 		msg.Metadata.Set("topic", topic)
 		newMessages = append(newMessages, msg)
 	}
-	return s.sns.Publish("lamassu-events-v2", newMessages...)
+	return s.sns.Publish(snsTopicName, newMessages...)
 }
 
 func (s *snsPublisher) Close() error {

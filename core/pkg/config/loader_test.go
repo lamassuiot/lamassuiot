@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -910,4 +911,43 @@ func TestLoadConfigRejectsInvalidAzureEngineClientSecretOverrides(t *testing.T) 
 			assert.Nil(t, conf)
 		})
 	}
+}
+
+// Engine settings reach their engine through EventBusEngine.Config, a ",remain" map that keeps the raw YAML
+// values, so a duration arrives as a string such as "90s". DecodeStruct must convert it the way viper does for
+// top-level settings.
+func TestDecodeStructParsesDurationStrings(t *testing.T) {
+	type engineConfig struct {
+		Nested struct {
+			Interval time.Duration `mapstructure:"interval"`
+		} `mapstructure:"nested"`
+		Timeout time.Duration `mapstructure:"timeout"`
+	}
+
+	got, err := DecodeStruct[engineConfig](map[string]any{
+		"timeout": "90s",
+		"nested":  map[string]any{"interval": "1h30m"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 90*time.Second, got.Timeout)
+	assert.Equal(t, 90*time.Minute, got.Nested.Interval)
+}
+
+func TestDecodeStructKeepsNumericDurations(t *testing.T) {
+	type engineConfig struct {
+		Timeout time.Duration `mapstructure:"timeout"`
+	}
+
+	got, err := DecodeStruct[engineConfig](map[string]any{"timeout": int64(time.Second)})
+	require.NoError(t, err)
+	assert.Equal(t, time.Second, got.Timeout)
+}
+
+func TestDecodeStructRejectsInvalidDurationStrings(t *testing.T) {
+	type engineConfig struct {
+		Timeout time.Duration `mapstructure:"timeout"`
+	}
+
+	_, err := DecodeStruct[engineConfig](map[string]any{"timeout": "soon"})
+	assert.Error(t, err)
 }
