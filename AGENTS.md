@@ -334,7 +334,7 @@ Repositories in `engines/storage/postgres/` implement interfaces from `core/pkg/
 
 5. **Wire in Assembler** (`backend/pkg/assemblers/{service}.go`)
    ```go
-   httpEngine := routes.NewGinEngine(logger)
+   httpEngine := httpserver.NewGinEngine(logger, httpserver.Options{}) // core/pkg/http/server
    httpGrp := httpEngine.Group("/")
    routes.NewCAHTTPLayer(httpGrp, svc)
    ```
@@ -401,7 +401,8 @@ CMD ["/app/service"]
   libraries must match the SoftHSM image. This does not make Ubuntu the
   general runtime image for the CA.
 - **AWS Connector**: Includes ca-certificates for TLS
-- **Authz**: Uses `ubuntu:26.04` as its runtime image.
+- **Authz**: Builds a static binary with `CGO_ENABLED=0` and uses
+  `gcr.io/distroless/static-debian13:nonroot` at runtime.
 - **Monolithic**: Single container for dev/testing
 
 ## Anti-Patterns

@@ -1,4 +1,4 @@
-package auditpub
+package audit
 
 import (
 	"context"
@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	"github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -18,6 +18,10 @@ type AuditBody struct {
 	HasError   bool     `json:"has_error"`
 	Output     any      `json:"output"`
 	Principals []string `json:"principals"`
+	// Source is the x-lms-source the caller declared (e.g. "service/va"). It is
+	// informative and unverified: internal callers sharing a principal can still
+	// be told apart, but it must not be used as an identity.
+	Source string `json:"source,omitempty"`
 }
 
 type AuditPublisher struct {
@@ -55,6 +59,8 @@ func (audit *AuditPublisher) HandleServiceOutputAndPublishAuditRecord(ctx contex
 		}
 	}
 
+	source, _ := ctx.Value(core.LamassuContextKeySource).(string)
+
 	if err != nil {
 		auditEventType = fmt.Sprintf("audit.%s.error", eventType)
 		ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, auditEventType)
@@ -64,6 +70,7 @@ func (audit *AuditPublisher) HandleServiceOutputAndPublishAuditRecord(ctx contex
 			HasError:   true,
 			Output:     err.Error(),
 			Principals: principals,
+			Source:     source,
 		}
 	} else {
 		ctx = context.WithValue(ctx, core.LamassuContextKeyEventType, auditEventType)
@@ -72,6 +79,7 @@ func (audit *AuditPublisher) HandleServiceOutputAndPublishAuditRecord(ctx contex
 			HasError:   false,
 			Output:     output,
 			Principals: principals,
+			Source:     source,
 		}
 	}
 

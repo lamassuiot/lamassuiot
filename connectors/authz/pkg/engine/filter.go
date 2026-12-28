@@ -34,6 +34,9 @@ type FilterResult struct {
 	Joins      []string
 	Conditions []string
 	FullSQL    string // Complete SQL query with SELECT, FROM, JOINs, and WHERE
+	// Unrestricted is true when a wildcard grant covers every entity of the type,
+	// so a single-entity check needs no database lookup.
+	Unrestricted bool
 }
 
 func sqlStringLiteral(value string) string {
@@ -154,6 +157,7 @@ func (fg *FilterGenerator) GenerateListFilter(action, targetSchemaName, targetEn
 	pathCounter := 0
 
 	if done, err := fg.applyDirectGrants(result, action, schema); done || err != nil {
+		result.Unrestricted = done && err == nil
 		return result, err
 	}
 
@@ -290,6 +294,12 @@ func (fg *FilterGenerator) GenerateCheckFilter(action, schemaName, entityType st
 	entityKeyCondition, err := schema.EntityKeyCondition(entityKey, schema.ColumnQualifier())
 	if err != nil {
 		return nil, fmt.Errorf("invalid entityKey: %w", err)
+	}
+
+	// A wildcard grant covers the entity whether or not it exists: keep the
+	// unconditional filter (the entity key is already validated) so the check skips the lookup.
+	if result.Unrestricted {
+		return result, nil
 	}
 
 	// Replace conditions with the combined condition

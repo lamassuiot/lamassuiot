@@ -8,7 +8,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
 	log "github.com/sirupsen/logrus"
-	"gopkg.in/yaml.v2"
 )
 
 var (
@@ -35,14 +34,7 @@ func main() {
 
 	log.Infof("global log level set to '%s'", globalLogLevel)
 
-	confBytes, err := yaml.Marshal(conf)
-	if err != nil {
-		log.Fatalf("could not dump yaml config: %s", err)
-	}
-
-	log.Debugf("===================================================")
-	log.Debugf("%s", confBytes)
-	log.Debugf("===================================================")
+	helpers.LogConfig(log.StandardLogger(), conf)
 
 	lDMSClient := helpers.SetupLogger(conf.DMSManagerClient.LogLevel, "AWS IoT Connector", "LMS SDK - DMS Client")
 	lDeviceClient := helpers.SetupLogger(conf.DevManagerClient.LogLevel, "AWS IoT Connector", "LMS SDK - Device Client")
@@ -64,15 +56,15 @@ func main() {
 	}
 
 	dmsSDK := sdk.NewHttpDMSManagerClient(
-		sdk.HttpClientWithCustomHeaders(sdk.HttpClientWithSourceHeaderInjector(dmsHttpCli, lamassu.AWSIoTSource(conf.ConnectorID)), "X-Principal-ID", "admin-mode"),
+		sdk.HttpClientWithSourceHeaderInjector(dmsHttpCli, lamassu.AWSIoTSource(conf.ConnectorID)),
 		fmt.Sprintf("%s://%s:%d%s", conf.DMSManagerClient.Protocol, conf.DMSManagerClient.Hostname, conf.DMSManagerClient.Port, conf.DMSManagerClient.BasePath),
 	)
 	deviceSDK := sdk.NewHttpDeviceManagerClient(
-		sdk.HttpClientWithCustomHeaders(sdk.HttpClientWithSourceHeaderInjector(deviceHttpCli, lamassu.AWSIoTSource(conf.ConnectorID)), "X-Principal-ID", "admin-mode"),
+		sdk.HttpClientWithSourceHeaderInjector(deviceHttpCli, lamassu.AWSIoTSource(conf.ConnectorID)),
 		fmt.Sprintf("%s://%s:%d%s", conf.DevManagerClient.Protocol, conf.DevManagerClient.Hostname, conf.DevManagerClient.Port, conf.DevManagerClient.BasePath),
 	)
 	caSDK := sdk.NewHttpCAClient(
-		sdk.HttpClientWithCustomHeaders(sdk.HttpClientWithSourceHeaderInjector(caHttpCli, lamassu.AWSIoTSource(conf.ConnectorID)), "X-Principal-ID", "admin-mode"),
+		sdk.HttpClientWithSourceHeaderInjector(caHttpCli, lamassu.AWSIoTSource(conf.ConnectorID)),
 		fmt.Sprintf("%s://%s:%d%s", conf.CAClient.Protocol, conf.CAClient.Hostname, conf.CAClient.Port, conf.CAClient.BasePath),
 	)
 

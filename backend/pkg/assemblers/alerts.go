@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/config"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/routes"
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/services/handlers"
@@ -13,7 +12,9 @@ import (
 	cconfig "github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	ceventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/storage"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
+	httpserver "github.com/lamassuiot/lamassuiot/v4/core/pkg/http/server"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/docs/specs"
@@ -29,7 +30,7 @@ func AssembleAlertsServiceWithHTTPServer(conf config.AlertsConfig, serviceInfo m
 
 	lHttp := helpers.SetupLogger(conf.Server.LogLevel, "Alerts", "HTTP Server")
 
-	httpEngine := routes.NewGinEngine(lHttp)
+	httpEngine := httpserver.NewGinEngine(lHttp, httpserver.Options{})
 	httpGrp := httpEngine.Group("/")
 	routes.NewAlertsHTTPLayer(lHttp, httpGrp, *service, conf.AuthzClient)
 
@@ -38,7 +39,7 @@ func AssembleAlertsServiceWithHTTPServer(conf config.AlertsConfig, serviceInfo m
 		openApiContent = specs.Alerts
 	}
 
-	port, err := routes.RunHttpRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent)
+	port, err := httpserver.RunHTTPRouter(lHttp, httpEngine, conf.Server, serviceInfo, openApiContent, httpserver.Options{})
 	if err != nil {
 		return nil, -1, fmt.Errorf("could not run Alerts http server: %s", err)
 	}
@@ -71,12 +72,12 @@ func AssembleAlertsService(conf config.AlertsConfig, serviceInfo models.APIServi
 		} else {
 			log.Infof("Event Bus is enabled")
 
-			dlqPublisher, err := eventbus.NewEventBusPublisher(conf.SubscriberDLQEventBus, "alerts", lMessaging)
+			dlqPublisher, err := coreeventbus.NewEventBusPublisher(conf.SubscriberDLQEventBus, "alerts", lMessaging)
 			if err != nil {
 				return nil, fmt.Errorf("could not create Event Bus publisher: %s", err)
 			}
 
-			subscriber, err := eventbus.NewEventBusSubscriber(conf.SubscriberEventBus, "alerts", lMessaging)
+			subscriber, err := coreeventbus.NewEventBusSubscriber(conf.SubscriberEventBus, "alerts", lMessaging)
 			if err != nil {
 				lMessaging.Errorf("could not generate Event Bus Subscriber: %s", err)
 				return nil, err

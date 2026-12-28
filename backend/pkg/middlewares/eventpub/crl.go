@@ -6,20 +6,21 @@ import (
 
 	beService "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
 
 type clrEventPublisher struct {
 	next       services.CRLService
-	eventMWPub ICloudEventPublisher
+	eventMWPub coreeventpub.ICloudEventPublisher
 }
 
-func NewCRLEventPublisher(eventMWPub ICloudEventPublisher) beService.CRLMiddleware {
+func NewCRLEventPublisher(eventMWPub coreeventpub.ICloudEventPublisher) beService.CRLMiddleware {
 	return func(next services.CRLService) services.CRLService {
 		return &clrEventPublisher{
 			next:       next,
-			eventMWPub: NewEventPublisherWithSourceMiddleware(eventMWPub, models.VASource),
+			eventMWPub: coreeventpub.NewEventPublisherWithSourceMiddleware(eventMWPub, models.VASource),
 		}
 	}
 }

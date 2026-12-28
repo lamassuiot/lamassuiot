@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	svcmock "github.com/lamassuiot/lamassuiot/v4/core/pkg/services/mock"
@@ -36,7 +37,7 @@ func TestCalculateCRLAuditRecordsASummaryOfTheCRL(t *testing.T) {
 	c := &captureAudit{}
 	next := new(svcmock.MockVAService)
 	next.On("CalculateCRL", mock.Anything, mock.Anything).Return(crl, nil)
-	svc := NewCRLAuditEventPublisher(*NewAuditPublisher(c))(next)
+	svc := NewCRLAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next)
 
 	_, err := svc.CalculateCRL(context.Background(), services.CalculateCRLInput{CAID: "ca-1"})
 
@@ -52,7 +53,7 @@ func TestCalculateCRLAuditRecordsAFailureThatIssuedNoCRL(t *testing.T) {
 	c := &captureAudit{}
 	next := new(svcmock.MockVAService)
 	next.On("CalculateCRL", mock.Anything, mock.Anything).Return((*x509.RevocationList)(nil), errors.New("could not sign the CRL"))
-	svc := NewCRLAuditEventPublisher(*NewAuditPublisher(c))(next)
+	svc := NewCRLAuditEventPublisher(*coreaudit.NewAuditPublisher(c))(next)
 
 	_, err := svc.CalculateCRL(context.Background(), services.CalculateCRLInput{CAID: "ca-1"})
 
@@ -66,7 +67,7 @@ func TestCalculateCRLAuditRecordsAFailureThatIssuedNoCRL(t *testing.T) {
 func crlAuditEventChecker(event models.EventType, expectations []func(*svcmock.MockVAService), operation func(services.CRLService), assertions func(*CloudEventPublisherMock, *svcmock.MockVAService)) {
 	mockCRLService := new(svcmock.MockVAService)
 	mockCloudEventPub := new(CloudEventPublisherMock)
-	auditPublisher := AuditPublisher{
+	auditPublisher := coreaudit.AuditPublisher{
 		ICloudEventPublisher: mockCloudEventPub,
 	}
 	crlAuditPublisherMw := NewCRLAuditEventPublisher(auditPublisher)
@@ -215,7 +216,7 @@ func TestCRLAuditEventPublisherDeleteCRLSettings(t *testing.T) {
 		pub := new(CloudEventPublisherMock)
 		pub.On("PublishCloudEvent", mock.Anything, mock.Anything)
 
-		err := NewCRLAuditEventPublisher(AuditPublisher{ICloudEventPublisher: pub})(next).
+		err := NewCRLAuditEventPublisher(coreaudit.AuditPublisher{ICloudEventPublisher: pub})(next).
 			DeleteCRLSettings(context.Background(), services.DeleteCRLSettingsInput{CAID: "ca-1"})
 
 		assert.Equal(t, serviceErr, err)

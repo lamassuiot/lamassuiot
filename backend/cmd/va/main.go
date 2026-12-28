@@ -10,7 +10,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/sdk"
 	log "github.com/sirupsen/logrus"
-	"gopkg.in/yaml.v2"
 )
 
 var (
@@ -37,14 +36,7 @@ func main() {
 
 	log.Infof("global log level set to '%s'", globalLogLevel)
 
-	confBytes, err := yaml.Marshal(conf)
-	if err != nil {
-		log.Fatalf("could not dump yaml config: %s", err)
-	}
-
-	log.Debugf("===================================================")
-	log.Debugf("%s", confBytes)
-	log.Debugf("===================================================")
+	helpers.LogConfig(log.StandardLogger(), conf)
 
 	lCAClient := helpers.SetupLogger(conf.CAClient.LogLevel, "VA", "LMS SDK - CA Client")
 	caHttpCli, err := sdk.BuildHTTPClient(conf.CAClient.HTTPClient, lCAClient)
@@ -53,7 +45,7 @@ func main() {
 	}
 
 	caSDK := sdk.NewHttpCAClient(
-		sdk.HttpClientWithCustomHeaders(sdk.HttpClientWithSourceHeaderInjector(caHttpCli, models.VASource), "X-Principal-ID", "admin-mode"),
+		sdk.HttpClientWithSourceHeaderInjector(caHttpCli, models.VASource),
 		fmt.Sprintf("%s://%s:%d%s", conf.CAClient.Protocol, conf.CAClient.Hostname, conf.CAClient.Port, conf.CAClient.BasePath),
 	)
 
@@ -64,7 +56,7 @@ func main() {
 	}
 
 	kmsSDK := sdk.NewHttpKMSClient(
-		sdk.HttpClientWithCustomHeaders(sdk.HttpClientWithSourceHeaderInjector(kmsHttpCli, models.VASource), "X-Principal-ID", "admin-mode"),
+		sdk.HttpClientWithSourceHeaderInjector(kmsHttpCli, models.VASource),
 		fmt.Sprintf("%s://%s:%d%s", conf.KMSClient.Protocol, conf.KMSClient.Hostname, conf.KMSClient.Port, conf.KMSClient.BasePath),
 	)
 

@@ -30,7 +30,7 @@ type HttpServer struct {
 	Port               int                      `mapstructure:"port"`
 	Protocol           HTTPProtocol             `mapstructure:"protocol"`
 	CertFile           string                   `mapstructure:"cert_file"`
-	KeyFile            string                   `mapstructure:"key_file"`
+	KeyFile            string                   `mapstructure:"key_file" sensitive:"true"`
 	Authentication     HttpServerAuthentication `mapstructure:"authentication"`
 	// ReadTimeout and WriteTimeout bound a whole request read and response write, written as Go durations such
 	// as "30s". Zero means DefaultHTTPServerTimeout; nonzero values below MinConfigDuration are rejected.
@@ -124,9 +124,9 @@ type AuthJWTOptions struct {
 // in the API. Plain PEM is also accepted, as written by earlier configs.
 type AuthMTLSOptions struct {
 	CertFile    string `mapstructure:"cert_file" json:"cert_file,omitempty"`
-	KeyFile     string `mapstructure:"key_file" json:"key_file,omitempty"`
+	KeyFile     string `mapstructure:"key_file" json:"key_file,omitempty" sensitive:"true"`
 	CertContent string `mapstructure:"cert_content" json:"cert_content,omitempty"`
-	KeyContent  string `mapstructure:"key_content" json:"key_content,omitempty"`
+	KeyContent  string `mapstructure:"key_content" json:"key_content,omitempty" sensitive:"true"`
 }
 
 // ContentPEM returns CertContent and KeyContent decoded to PEM.
@@ -152,7 +152,7 @@ func decodePEMContent(field, value string) ([]byte, error) {
 }
 
 type AuthApiKeyOptions struct {
-	Key    string `mapstructure:"key" json:"key"`
+	Key    string `mapstructure:"key" json:"key" sensitive:"true"`
 	Header string `mapstructure:"header" json:"header"`
 }
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -22,7 +23,7 @@ func auditSpanEvent(t *testing.T, ctx context.Context, err error) map[attribute.
 	ctx, span := tracer.Start(ctx, "CreateDMS")
 
 	const secret = "webhook-secret"
-	NewAuditPublisher(&captureAudit{}).HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateDMSKey, map[string]string{"key": secret}, err, map[string]string{"key": secret})
+	coreaudit.NewAuditPublisher(&captureAudit{}).HandleServiceOutputAndPublishAuditRecord(ctx, models.EventCreateDMSKey, map[string]string{"key": secret}, err, map[string]string{"key": secret})
 	span.End()
 
 	spans := recorder.Ended()
@@ -47,7 +48,7 @@ func auditSpanEvent(t *testing.T, ctx context.Context, err error) map[attribute.
 // trace leads to its audit record as the record's trace ID leads to the trace.
 func TestAuditRecordIsSummarizedOnTheSpan(t *testing.T) {
 	ctx := context.WithValue(context.Background(), core.LamassuContextKeyMatchedPrincipals, []string{"x509:boot-01/1a2b", "webhook:corp-auth"})
-	ctx = WithSubject(ctx, models.DMSSubject("dms-1"))
+	ctx = coreaudit.WithSubject(ctx, models.DMSSubject("dms-1"))
 
 	attrs := auditSpanEvent(t, ctx, nil)
 
@@ -74,12 +75,12 @@ func TestSpanListsTheSubjectsOfItsAuditRecords(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)).Tracer("test")
 	ctx, span := tracer.Start(context.Background(), "Enroll")
-	pub := NewAuditPublisher(&captureAudit{})
+	pub := coreaudit.NewAuditPublisher(&captureAudit{})
 
-	pub.HandleServiceOutputAndPublishAuditRecord(WithSubject(ctx, "device/device-1"), models.EventBindDeviceIdentityKey, nil, nil, nil)
-	pub.HandleServiceOutputAndPublishAuditRecord(WithSubject(ctx, "dms/dms-1"), models.EventEnrollKey, nil, nil, nil)
-	pub.HandleServiceOutputAndPublishAuditRecord(WithSubject(ctx, "dms/dms-1"), models.EventEnrollKey, nil, nil, nil)
-	pub.HandleServiceOutputAndPublishAuditRecord(WithSubject(ctx, ""), models.EventCreateCAKey, nil, errors.New("failed"), nil)
+	pub.HandleServiceOutputAndPublishAuditRecord(coreaudit.WithSubject(ctx, "device/device-1"), models.EventBindDeviceIdentityKey, nil, nil, nil)
+	pub.HandleServiceOutputAndPublishAuditRecord(coreaudit.WithSubject(ctx, "dms/dms-1"), models.EventEnrollKey, nil, nil, nil)
+	pub.HandleServiceOutputAndPublishAuditRecord(coreaudit.WithSubject(ctx, "dms/dms-1"), models.EventEnrollKey, nil, nil, nil)
+	pub.HandleServiceOutputAndPublishAuditRecord(coreaudit.WithSubject(ctx, ""), models.EventCreateCAKey, nil, errors.New("failed"), nil)
 	span.End()
 
 	var subjects []string

@@ -36,11 +36,17 @@ func (l *GormLogger) Error(ctx context.Context, str string, rest ...any) {
 	helpers.ConfigureLogger(ctx, l.Logger).Errorf(str, rest...)
 }
 
+// ParamsFilter keeps GORM from interpolating bound values into diagnostic SQL.
+// The driver still receives the original parameters.
+func (l *GormLogger) ParamsFilter(_ context.Context, sql string, _ ...any) (string, []any) {
+	return sql, nil
+}
+
 func (l *GormLogger) Trace(ctx context.Context, begin time.Time, fc func() (sql string, rowsAffected int64), err error) {
 	le := helpers.ConfigureLogger(ctx, l.Logger)
 	sql, rows := fc()
 	if err != nil {
-		le.Errorf("Took: %s, Err:%s, SQL: %s, AffectedRows: %d", time.Since(begin), err, sql, rows)
+		le.Errorf("Took: %s, Err:%T, SQL: %s, AffectedRows: %d", time.Since(begin), err, sql, rows)
 	} else {
 		le.Tracef("Took: %s, SQL: %s, AffectedRows: %d", time.Since(begin), sql, rows)
 	}

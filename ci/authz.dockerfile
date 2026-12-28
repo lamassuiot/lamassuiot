@@ -44,10 +44,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     go build -ldflags "-X main.version=$VERSION -X main.sha1ver=$SHA1VER -X main.buildTime=$now" -o authz connectors/authz/cmd/main.go
 
-FROM ubuntu:26.04
-
-RUN groupadd --system --gid 65532 lamassu && \
-    useradd --system --uid 65532 --gid lamassu --no-create-home --shell /usr/sbin/nologin lamassu
+FROM gcr.io/distroless/static-debian13:nonroot
 
 COPY --from=builder /app/authz /
 COPY --from=builder /app/connectors/authz/cmd/preload /etc/lamassuiot/authz/preload
@@ -55,5 +52,4 @@ COPY --from=builder /app/connectors/authz/authz.json /etc/lamassuiot/authz/schem
 COPY --from=builder /app/connectors/authz/pki.json /etc/lamassuiot/authz/schemas/pki.json
 COPY --from=builder /app/connectors/authz/wfx.json /etc/lamassuiot/authz/schemas/http-wfx.json
 COPY --from=builder /app/connectors/authz/terminal.json /etc/lamassuiot/authz/schemas/http-terminal.json
-USER lamassu
 CMD ["/authz"]

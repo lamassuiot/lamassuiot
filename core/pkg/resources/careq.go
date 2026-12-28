@@ -30,7 +30,7 @@ type ImportCABody struct {
 	EngineID      string                    `json:"engine_id"`
 	ParentID      string                    `json:"parent_id"`
 	CARequestID   string                    `json:"ca_request_id"`
-	CAPrivateKey  string                    `json:"private_key"` //b64 from PEM
+	CAPrivateKey  string                    `json:"private_key" sensitive:"true"` //b64 from PEM
 	CACertificate *models.X509Certificate   `json:"ca"`
 	CAChain       []*models.X509Certificate `json:"ca_chain"`
 	CAType        models.CertificateType    `json:"ca_type"`
@@ -139,7 +139,7 @@ type VerifySignBody struct {
 }
 
 type ImportKeyBody struct {
-	PrivateKey string         `json:"private_key"`
+	PrivateKey string         `json:"private_key" sensitive:"true"`
 	EngineID   string         `json:"engine_id"`
 	Name       string         `json:"name"`
 	Tags       []string       `json:"tags"`

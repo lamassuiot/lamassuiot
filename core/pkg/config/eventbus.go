@@ -4,7 +4,7 @@ type EventBusEngine struct {
 	LogLevel LogLevel         `mapstructure:"log_level"`
 	Enabled  bool             `mapstructure:"enabled"`
 	Provider EventBusProvider `mapstructure:"provider"`
-	Config   map[string]any   `mapstructure:",remain"`
+	Config   map[string]any   `mapstructure:",remain" sensitive:"true"`
 }
 
 type EventBusProvider string

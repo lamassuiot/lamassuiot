@@ -3,26 +3,26 @@ package audit
 import (
 	"context"
 
-	baudit "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
-	beventpub "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/eventpub"
 	authzmodels "github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/connectors/authz/pkg/service"
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/resources"
 )
 
 type principalAuditPublisher struct {
 	next     service.PrincipalService
-	auditPub baudit.AuditPublisher
+	auditPub coreaudit.AuditPublisher
 }
 
 // NewPrincipalAuditPublisher wraps a PrincipalService and publishes audit records for
 // every mutating call (success or failure).
-func NewPrincipalAuditPublisher(audit baudit.AuditPublisher) func(service.PrincipalService) service.PrincipalService {
+func NewPrincipalAuditPublisher(audit coreaudit.AuditPublisher) func(service.PrincipalService) service.PrincipalService {
 	return func(next service.PrincipalService) service.PrincipalService {
 		return &principalAuditPublisher{
 			next: next,
-			auditPub: baudit.AuditPublisher{
-				ICloudEventPublisher: beventpub.NewEventPublisherWithSourceMiddleware(audit, authzmodels.AuthzSource),
+			auditPub: coreaudit.AuditPublisher{
+				ICloudEventPublisher: coreeventpub.NewEventPublisherWithSourceMiddleware(audit, authzmodels.AuthzSource),
 			},
 		}
 	}
@@ -30,7 +30,7 @@ func NewPrincipalAuditPublisher(audit baudit.AuditPublisher) func(service.Princi
 
 func (p *principalAuditPublisher) CreatePrincipal(ctx context.Context, principal *authzmodels.Principal) (err error) {
 	defer func() {
-		ctx := baudit.WithSubject(ctx, baudit.SubjectOf(authzmodels.PrincipalSubject, principal.ID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(authzmodels.PrincipalSubject, principal.ID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventCreatePrincipalKey, principal, err, principal)
 	}()
 	return p.next.CreatePrincipal(ctx, principal)
@@ -38,7 +38,7 @@ func (p *principalAuditPublisher) CreatePrincipal(ctx context.Context, principal
 
 func (p *principalAuditPublisher) UpdatePrincipal(ctx context.Context, principal *authzmodels.Principal) (err error) {
 	defer func() {
-		ctx := baudit.WithSubject(ctx, baudit.SubjectOf(authzmodels.PrincipalSubject, principal.ID))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(authzmodels.PrincipalSubject, principal.ID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventUpdatePrincipalKey, principal, err, principal)
 	}()
 	return p.next.UpdatePrincipal(ctx, principal)
@@ -46,7 +46,7 @@ func (p *principalAuditPublisher) UpdatePrincipal(ctx context.Context, principal
 
 func (p *principalAuditPublisher) DeletePrincipal(ctx context.Context, id string) (err error) {
 	defer func() {
-		ctx := baudit.WithSubject(ctx, baudit.SubjectOf(authzmodels.PrincipalSubject, id))
+		ctx := coreaudit.WithSubject(ctx, coreaudit.SubjectOf(authzmodels.PrincipalSubject, id))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventDeletePrincipalKey, map[string]string{"id": id}, err, nil)
 	}()
 	return p.next.DeletePrincipal(ctx, id)
@@ -55,7 +55,7 @@ func (p *principalAuditPublisher) DeletePrincipal(ctx context.Context, id string
 func (p *principalAuditPublisher) GrantPolicy(ctx context.Context, principalID, policyID, grantedBy string) (err error) {
 	input := map[string]string{"principal_id": principalID, "policy_id": policyID, "granted_by": grantedBy}
 	defer func() {
-		ctx := baudit.WithSubject(ctx, grantSubject(principalID, policyID))
+		ctx := coreaudit.WithSubject(ctx, grantSubject(principalID, policyID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventGrantPolicyKey, input, err, nil)
 	}()
 	return p.next.GrantPolicy(ctx, principalID, policyID, grantedBy)
@@ -64,7 +64,7 @@ func (p *principalAuditPublisher) GrantPolicy(ctx context.Context, principalID, 
 func (p *principalAuditPublisher) RevokePolicy(ctx context.Context, principalID, policyID string) (err error) {
 	input := map[string]string{"principal_id": principalID, "policy_id": policyID}
 	defer func() {
-		ctx := baudit.WithSubject(ctx, grantSubject(principalID, policyID))
+		ctx := coreaudit.WithSubject(ctx, grantSubject(principalID, policyID))
 		p.auditPub.HandleServiceOutputAndPublishAuditRecord(ctx, authzmodels.EventRevokePolicyKey, input, err, nil)
 	}()
 	return p.next.RevokePolicy(ctx, principalID, policyID)

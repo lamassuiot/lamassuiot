@@ -19,7 +19,7 @@ type SMTPServer struct {
 	Host     string `mapstructure:"host"`
 	Port     int    `mapstructure:"port"`
 	Username string `mapstructure:"username"`
-	Password string `mapstructure:"password"`
+	Password string `mapstructure:"password" sensitive:"true"`
 	SSL      bool   `mapstructure:"ssl"`
 	Insecure bool   `mapstructure:"insecure"`
 }

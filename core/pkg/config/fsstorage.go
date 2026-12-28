@@ -11,7 +11,7 @@ type FSStorageConfig struct {
 	ID       string            `mapstructure:"id"`
 	Metadata map[string]any    `mapstructure:"metadata"`
 	Type     FSStorageProvider `mapstructure:"type"`
-	Config   map[string]any    `mapstructure:",remain"`
+	Config   map[string]any    `mapstructure:",remain" sensitive:"true"`
 }
 
 type FSStorageConfigAdapter[E any] struct {

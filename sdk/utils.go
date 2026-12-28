@@ -75,21 +75,7 @@ func BuildHTTPClientWithContext(ctx context.Context, cfg config.HTTPClient, logg
 
 	switch cfg.AuthMode {
 	case config.MTLS:
-		var cert tls.Certificate
-		mtls := cfg.AuthMTLSOptions
-		switch {
-		case mtls.CertContent != "" || mtls.KeyContent != "":
-			var certPEM, keyPEM []byte
-			if certPEM, keyPEM, err = mtls.ContentPEM(); err == nil {
-				cert, err = tls.X509KeyPair(certPEM, keyPEM)
-			}
-		case strings.Contains(mtls.CertFile, "-----BEGIN CERTIFICATE-----"):
-			// Legacy fallback: trusted service configs may carry PEM content
-			// in cert_file/key_file.
-			cert, err = tls.X509KeyPair([]byte(mtls.CertFile), []byte(mtls.KeyFile))
-		default:
-			cert, err = tls.LoadX509KeyPair(mtls.CertFile, mtls.KeyFile)
-		}
+		cert, err := loadMTLSCertificate(cfg.AuthMTLSOptions)
 		if err != nil {
 			return nil, err
 		}
@@ -133,6 +119,42 @@ func BuildHTTPClientWithContext(ctx context.Context, cfg config.HTTPClient, logg
 	client.Transport = otelhttp.NewTransport(client.Transport)
 
 	return hhelpers.BuildHTTPClientWithTracerLogger(client, logger)
+}
+
+// BuildClientTLSConfig returns the TLS settings of cfg for clients that build
+// their own transport: the system roots plus ca_cert_file, insecure_skip_verify
+// and, when auth_mode is mtls, the client certificate from mtls_options.
+func BuildClientTLSConfig(cfg config.HTTPClient) (*tls.Config, error) {
+	transport, err := hhelpers.BuildTLSTransport(cfg.TLSConfig)
+	if err != nil {
+		return nil, err
+	}
+	tlsConfig := transport.TLSClientConfig
+	if cfg.AuthMode == config.MTLS {
+		cert, err := loadMTLSCertificate(cfg.AuthMTLSOptions)
+		if err != nil {
+			return nil, err
+		}
+		tlsConfig.Certificates = []tls.Certificate{cert}
+	}
+	return tlsConfig, nil
+}
+
+func loadMTLSCertificate(mtls config.AuthMTLSOptions) (tls.Certificate, error) {
+	switch {
+	case mtls.CertContent != "" || mtls.KeyContent != "":
+		certPEM, keyPEM, err := mtls.ContentPEM()
+		if err != nil {
+			return tls.Certificate{}, err
+		}
+		return tls.X509KeyPair(certPEM, keyPEM)
+	case strings.Contains(mtls.CertFile, "-----BEGIN CERTIFICATE-----"):
+		// Legacy fallback: trusted service configs may carry PEM content
+		// in cert_file/key_file.
+		return tls.X509KeyPair([]byte(mtls.CertFile), []byte(mtls.KeyFile))
+	default:
+		return tls.LoadX509KeyPair(mtls.CertFile, mtls.KeyFile)
+	}
 }
 
 // restClient is embedded by every service client. Its methods resolve paths

@@ -105,7 +105,7 @@ type ListInput[E any] struct {
 }
 
 // ParseOperandName converts an operand name string to a FilterOperation enum based on the field type.
-// This mirrors the logic in controllers/utils.go FilterQuery function to support consistent operand naming.
+// This mirrors the logic in core/pkg/query FilterQuery to support consistent operand naming.
 func ParseOperandName(operand string, fieldType FilterFieldType) FilterOperation {
 	operand = strings.ToLower(operand)
 

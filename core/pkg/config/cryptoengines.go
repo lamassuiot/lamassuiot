@@ -4,7 +4,7 @@ type CryptoEngineConfig struct {
 	ID       string               `mapstructure:"id"`
 	Metadata map[string]any       `mapstructure:"metadata"`
 	Type     CryptoEngineProvider `mapstructure:"type"`
-	Config   map[string]any       `mapstructure:",remain"`
+	Config   map[string]any       `mapstructure:",remain" sensitive:"true"`
 }
 
 type CryptoEngineConfigAdapter[E any] struct {

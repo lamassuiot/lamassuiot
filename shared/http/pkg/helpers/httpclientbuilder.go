@@ -2,13 +2,11 @@ package helpers
 
 import (
 	"crypto/tls"
-	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/config"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
-	"github.com/lamassuiot/lamassuiot/v4/shared/http/pkg/utils/gindump"
 	"github.com/sirupsen/logrus"
 )
 
@@ -72,24 +70,13 @@ type loggingRoundTripper struct {
 
 func (lrt loggingRoundTripper) RoundTrip(req *http.Request) (res *http.Response, err error) {
 	start := time.Now()
-	// Dumping buffers request and response bodies, so only do it when the
-	// output is actually logged.
-	trace := lrt.logger.Logger.IsLevelEnabled(logrus.TraceLevel)
-	var dReq string
-	if trace {
-		dReq = gindump.DumpRequest(req, true, true)
-	}
-	// Send the request, get the response (or the error)
+	// The body is already encoded and even the URL can be a signed credential.
+	// Transport errors may repeat it. Keep the original error for the caller.
 	res, err = lrt.transport.RoundTrip(req)
 	if err != nil {
-		lrt.logger.Errorf("%s: %s", req.URL.String(), err)
+		lrt.logger.Errorf("%s failed after %s (%T)", req.Method, time.Since(start), err)
 	} else {
-		log := lrt.logger.WithField("response", fmt.Sprintf("%s %d: %s", req.Method, res.StatusCode, time.Since(start)))
-		log.Debug(req.URL.String())
-		if trace {
-			log.Tracef("%s\n%s", dReq, gindump.DumpResponse(res, true, true))
-		}
+		lrt.logger.Debugf("%s %d in %s", req.Method, res.StatusCode, time.Since(start))
 	}
-
-	return
+	return res, err
 }

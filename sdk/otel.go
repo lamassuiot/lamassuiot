@@ -163,7 +163,7 @@ func setupTracerProvider(ctx context.Context, config config.OTELTracesConfig, re
 
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
-		sdktrace.WithBatcher(exporter),
+		sdktrace.WithBatcher(diagnosticExporter{exporter}),
 		sdktrace.WithResource(resources),
 		sdktrace.WithSpanProcessor(authContextSpanProcessor{}),
 	)

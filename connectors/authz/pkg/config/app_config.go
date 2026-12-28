@@ -9,6 +9,9 @@ type BootstrapEntry struct {
 	PrincipalID string `mapstructure:"principal_id" json:"principal_id"`
 	// PrincipalName is the human-readable display name. Defaults to PrincipalID if empty.
 	PrincipalName string `mapstructure:"principal_name" json:"principal_name,omitempty"`
+	// Description is an optional free-text description stored on the principal.
+	// Only applied when the principal is created; existing principals are not updated.
+	Description string `mapstructure:"description" json:"description,omitempty"`
 	// PrincipalType is the credential type: "oidc" or "x509".
 	PrincipalType string `mapstructure:"principal_type" json:"principal_type"`
 	// AuthConfig holds type-specific matching config (e.g. claim name/value for OIDC).

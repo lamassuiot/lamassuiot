@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	coreaudit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	svcmock "github.com/lamassuiot/lamassuiot/v4/core/pkg/services/mock"
@@ -16,7 +17,7 @@ import (
 func deviceAuditEventChecker(event models.EventType, expectations []func(*svcmock.MockDeviceManagerService), operation func(services.DeviceManagerService), assertions func(*CloudEventPublisherMock, *svcmock.MockDeviceManagerService)) {
 	mockDeviceService := new(svcmock.MockDeviceManagerService)
 	mockCloudEventPub := new(CloudEventPublisherMock)
-	auditPublisher := AuditPublisher{
+	auditPublisher := coreaudit.AuditPublisher{
 		ICloudEventPublisher: mockCloudEventPub,
 	}
 	deviceAuditPublisherMw := NewDeviceAuditEventPublisher(auditPublisher)

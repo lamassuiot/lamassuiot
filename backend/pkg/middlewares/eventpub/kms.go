@@ -6,20 +6,21 @@ import (
 
 	lservices "github.com/lamassuiot/lamassuiot/v4/backend/pkg/services"
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	coreeventpub "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventpub"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 )
 
 type KMSEventPublisher struct {
 	Next       services.KMSService
-	eventMWPub ICloudEventPublisher
+	eventMWPub coreeventpub.ICloudEventPublisher
 }
 
-func NewKMSEventBusPublisher(eventMWPub ICloudEventPublisher) lservices.KMSMiddleware {
+func NewKMSEventBusPublisher(eventMWPub coreeventpub.ICloudEventPublisher) lservices.KMSMiddleware {
 	return func(next services.KMSService) services.KMSService {
 		return &KMSEventPublisher{
 			Next:       next,
-			eventMWPub: NewEventPublisherWithSourceMiddleware(eventMWPub, models.KMSSource),
+			eventMWPub: coreeventpub.NewEventPublisherWithSourceMiddleware(eventMWPub, models.KMSSource),
 		}
 	}
 }

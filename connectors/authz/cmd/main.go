@@ -12,7 +12,6 @@ import (
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	log "github.com/sirupsen/logrus"
-	"gopkg.in/yaml.v2"
 )
 
 var (
@@ -94,13 +93,7 @@ func main() {
 	log.SetLevel(globalLogLevel)
 	log.Infof("global log level set to '%s'", globalLogLevel)
 
-	confBytes, err := yaml.Marshal(conf)
-	if err != nil {
-		log.Fatalf("could not dump yaml config: %s", err)
-	}
-	log.Debugf("===================================================")
-	log.Debugf("%s", confBytes)
-	log.Debugf("===================================================")
+	helpers.LogConfig(log.StandardLogger(), conf)
 
 	if len(os.Args) > 1 {
 		if err := runCommand(context.Background(), *conf, os.Args[1], os.Args[2:]); err != nil {

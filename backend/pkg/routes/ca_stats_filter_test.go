@@ -61,7 +61,6 @@ func TestCAStatisticsRoutesUseTheFilterOfTheirOwnEntity(t *testing.T) {
 	for _, path := range []string{"/api/ca/v1/certificates/stats", "/api/ca/v1/stats"} {
 		t.Run(path, func(t *testing.T) {
 			response := httptest.NewRecorder()
-			// No X-Principal-ID: admin-mode, so the list guard runs.
 			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 			require.Equal(t, http.StatusOK, response.Code)
 		})

@@ -7,8 +7,9 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
+	_ "github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus/builder"
 	ceventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/engines/eventbus"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
 	laws "github.com/lamassuiot/lamassuiot/v4/shared/aws"
@@ -38,13 +39,13 @@ func AssembleAWSIoTManagerService(conf ConnectorServiceConfig, caService service
 	serviceID := fmt.Sprintf("aws-connector-%s", strings.ReplaceAll(conf.ConnectorID, "aws.", "-"))
 	eventHandlers := NewAWSIoTEventHandler(lMessaging, awsConnectorSvc)
 
-	dlqPublisher, err := eventbus.NewEventBusPublisher(conf.SubscriberDLQEventBus, serviceID, lMessaging)
+	dlqPublisher, err := coreeventbus.NewEventBusPublisher(conf.SubscriberDLQEventBus, serviceID, lMessaging)
 	if err != nil {
 		lMessaging.Errorf("could not generate Event Bus Publisher: %s", err)
 		return nil, err
 	}
 
-	subscriber, err := eventbus.NewEventBusSubscriber(conf.SubscriberEventBus, serviceID, lMessaging)
+	subscriber, err := coreeventbus.NewEventBusSubscriber(conf.SubscriberEventBus, serviceID, lMessaging)
 	if err != nil {
 		lMessaging.Errorf("could not generate Event Bus Subscriber: %s", err)
 		return nil, err

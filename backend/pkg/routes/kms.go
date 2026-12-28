@@ -25,7 +25,7 @@ func registerKMSRoutes(parentRouterGroup *gin.RouterGroup, svc services.KMSServi
 	// A key is identified by (key_id, engine_id), so the authz entity key can only be built
 	// from a PKCS#11 URI, which carries the engine in token-id, or from an alias, which is
 	// unique across engines but needs a storage lookup to resolve. Same rule as svc.GetKey;
-	// it lives in both places because the authz middleware is bypassed in admin mode.
+	// it lives in both places because the authz middleware is bypassed when authz is disabled.
 	keyIDExtractor := func(c *gin.Context) map[string]string {
 		identifier := c.Param("id")
 

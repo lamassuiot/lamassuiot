@@ -1,4 +1,4 @@
-package controllers
+package query
 
 import (
 	"net/http"

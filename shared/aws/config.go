@@ -13,7 +13,7 @@ const (
 type AWSSDKConfig struct {
 	AWSAuthenticationMethod AWSAuthenticationMethod `mapstructure:"auth_method"`
 	EndpointURL             string                  `mapstructure:"endpoint_url"`
-	AccessKeyID             string                  `mapstructure:"access_key_id"`
+	AccessKeyID             string                  `mapstructure:"access_key_id" sensitive:"true"`
 	SecretAccessKey         cconfig.Password        `mapstructure:"secret_access_key"`
 	SessionToken            cconfig.Password        `mapstructure:"session_token"`
 	Region                  string                  `mapstructure:"region"`

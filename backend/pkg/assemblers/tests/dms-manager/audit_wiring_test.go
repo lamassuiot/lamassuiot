@@ -13,10 +13,10 @@ import (
 	"github.com/cloudevents/sdk-go/v2/event"
 	"github.com/globalsign/est"
 	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/assemblers/tests"
-	"github.com/lamassuiot/lamassuiot/v4/backend/pkg/eventbus"
 	bhelpers "github.com/lamassuiot/lamassuiot/v4/backend/pkg/helpers"
-	audit "github.com/lamassuiot/lamassuiot/v4/backend/pkg/middlewares/audit"
 	"github.com/lamassuiot/lamassuiot/v4/core"
+	audit "github.com/lamassuiot/lamassuiot/v4/core/pkg/audit"
+	coreeventbus "github.com/lamassuiot/lamassuiot/v4/core/pkg/eventbus"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/helpers"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/models"
 	"github.com/lamassuiot/lamassuiot/v4/core/pkg/services"
@@ -27,7 +27,7 @@ import (
 func TestAssembledDMSPublishesAuditWithPrincipal(t *testing.T) {
 	svc, servers, err := StartDMSManagerServiceTestServer(t)
 	require.NoError(t, err)
-	sub, err := eventbus.NewEventBusSubscriber(servers.EventBus.Config, uuid.NewV7().String(), logrus.NewEntry(logrus.New()))
+	sub, err := coreeventbus.NewEventBusSubscriber(servers.EventBus.Config, uuid.NewV7().String(), logrus.NewEntry(logrus.New()))
 	require.NoError(t, err)
 	defer sub.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -50,12 +50,12 @@ func TestAssembledDMSPublishesAuditWithPrincipal(t *testing.T) {
 	}
 }
 
-// A request that bypasses authorization with admin-mode is still attributed in
-// the audit record, never left as "unknown".
-func TestAssembledDMSAuditsAdminModeRequestsAsSystemPrincipal(t *testing.T) {
+// A request admitted with authorization disabled is still attributed in the
+// audit record, never left as "unknown".
+func TestAssembledDMSAuditsAuthzDisabledRequestsAsSystemPrincipal(t *testing.T) {
 	svc, servers, err := StartDMSManagerServiceTestServer(t)
 	require.NoError(t, err)
-	sub, err := eventbus.NewEventBusSubscriber(servers.EventBus.Config, uuid.NewV7().String(), logrus.NewEntry(logrus.New()))
+	sub, err := coreeventbus.NewEventBusSubscriber(servers.EventBus.Config, uuid.NewV7().String(), logrus.NewEntry(logrus.New()))
 	require.NoError(t, err)
 	defer sub.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -71,7 +71,7 @@ func TestAssembledDMSAuditsAdminModeRequestsAsSystemPrincipal(t *testing.T) {
 		require.NoError(t, err)
 		var body audit.AuditBody
 		require.NoError(t, event.DataAs(&body))
-		require.Equal(t, []string{"system:admin-mode"}, body.Principals)
+		require.Equal(t, []string{"system:authz-disabled"}, body.Principals)
 	case <-ctx.Done():
 		t.Fatal("assembled DMS did not publish an audit event")
 	}
@@ -164,7 +164,7 @@ func (f *estAuditFixture) enroll(dmsID string) error {
 }
 
 func (f *estAuditFixture) subscribe(ctx context.Context, topic string) <-chan *message.Message {
-	sub, err := eventbus.NewEventBusSubscriber(f.servers.EventBus.Config, uuid.NewV7().String(), logrus.NewEntry(logrus.New()))
+	sub, err := coreeventbus.NewEventBusSubscriber(f.servers.EventBus.Config, uuid.NewV7().String(), logrus.NewEntry(logrus.New()))
 	require.NoError(f.t, err)
 	f.t.Cleanup(func() { sub.Close() })
 	messages, err := sub.Subscribe(ctx, topic)
@@ -257,5 +257,5 @@ func TestAssembledDMSEnrollSharesTraceIDWithCASigningAudit(t *testing.T) {
 	require.NotEmpty(t, traceID)
 	require.Equal(t, traceID, signEvent.Extensions()["traceid"])
 	require.Equal(t, []string{"x509:boot-cert/" + bhelpers.SerialNumberToHexString(f.bootCrt.Certificate.SerialNumber)}, enrollBody.Principals)
-	require.Equal(t, []string{"system:admin-mode"}, signBody.Principals)
+	require.Equal(t, []string{"system:authz-disabled"}, signBody.Principals)
 }
