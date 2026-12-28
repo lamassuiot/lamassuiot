@@ -75,12 +75,9 @@ func BuildHTTPClientWithContext(ctx context.Context, cfg config.HTTPClient, logg
 
 	switch cfg.AuthMode {
 	case config.MTLS:
-		cert, err := loadMTLSCertificate(cfg.AuthMTLSOptions)
-		if err != nil {
+		if err := setClientCertificate(transport.TLSClientConfig, cfg.AuthMTLSOptions, logger); err != nil {
 			return nil, err
 		}
-
-		transport.TLSClientConfig.Certificates = []tls.Certificate{cert}
 		client.Transport = transport
 
 	case config.JWT:
@@ -131,30 +128,42 @@ func BuildClientTLSConfig(cfg config.HTTPClient) (*tls.Config, error) {
 	}
 	tlsConfig := transport.TLSClientConfig
 	if cfg.AuthMode == config.MTLS {
-		cert, err := loadMTLSCertificate(cfg.AuthMTLSOptions)
-		if err != nil {
+		if err := setClientCertificate(tlsConfig, cfg.AuthMTLSOptions, logrus.NewEntry(logrus.StandardLogger())); err != nil {
 			return nil, err
 		}
-		tlsConfig.Certificates = []tls.Certificate{cert}
 	}
 	return tlsConfig, nil
 }
 
-func loadMTLSCertificate(mtls config.AuthMTLSOptions) (tls.Certificate, error) {
+// setClientCertificate makes tlsConfig present the client certificate of mtls.
+// A certificate given as file paths follows its files when they are renewed.
+func setClientCertificate(tlsConfig *tls.Config, mtls config.AuthMTLSOptions, logger *logrus.Entry) error {
+	var certPEM, keyPEM []byte
+	var err error
 	switch {
 	case mtls.CertContent != "" || mtls.KeyContent != "":
-		certPEM, keyPEM, err := mtls.ContentPEM()
-		if err != nil {
-			return tls.Certificate{}, err
+		if certPEM, keyPEM, err = mtls.ContentPEM(); err != nil {
+			return err
 		}
-		return tls.X509KeyPair(certPEM, keyPEM)
 	case strings.Contains(mtls.CertFile, "-----BEGIN CERTIFICATE-----"):
 		// Legacy fallback: trusted service configs may carry PEM content
 		// in cert_file/key_file.
-		return tls.X509KeyPair([]byte(mtls.CertFile), []byte(mtls.KeyFile))
+		certPEM, keyPEM = []byte(mtls.CertFile), []byte(mtls.KeyFile)
 	default:
-		return tls.LoadX509KeyPair(mtls.CertFile, mtls.KeyFile)
+		keyPair, err := chelpers.NewReloadingKeyPair(mtls.CertFile, mtls.KeyFile, logger)
+		if err != nil {
+			return err
+		}
+		tlsConfig.GetClientCertificate = keyPair.GetClientCertificate
+		return nil
 	}
+
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return err
+	}
+	tlsConfig.Certificates = []tls.Certificate{cert}
+	return nil
 }
 
 // restClient is embedded by every service client. Its methods resolve paths

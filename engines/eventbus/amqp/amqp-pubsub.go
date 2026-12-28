@@ -38,13 +38,13 @@ func amqpConfig(conf config.AMQPConnection, serviceID string, logger *logrus.Ent
 
 	if conf.ClientTLSAuth.Enabled {
 		logger.Debugf("tls loading mTLS client auth")
-		clientTLSCerts, err := tls.LoadX509KeyPair(conf.ClientTLSAuth.CertFile, conf.ClientTLSAuth.KeyFile)
+		keyPair, err := chelpers.NewReloadingKeyPair(conf.ClientTLSAuth.CertFile, conf.ClientTLSAuth.KeyFile, logger)
 		if err != nil {
 			logger.Errorf("could not load AMQP client TLS certificate or key: %s", err)
 			return nil, err
 		}
 
-		amqpTlsConfig.Certificates = append(amqpTlsConfig.Certificates, clientTLSCerts)
+		amqpTlsConfig.GetClientCertificate = keyPair.GetClientCertificate
 	}
 
 	amqpConfig.Connection.TLSConfig = &amqpTlsConfig

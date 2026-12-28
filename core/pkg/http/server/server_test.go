@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/tls"
 	"encoding/pem"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -287,4 +288,41 @@ func TestRunHTTPRouterRejectsOccupiedAddress(t *testing.T) {
 	port, err := RunHTTPRouter(logrus.NewEntry(logrus.New()), http.NewServeMux(), cfg, models.APIServiceInfo{}, nil, Options{})
 	require.Error(t, err)
 	require.Equal(t, -1, port)
+}
+
+// A renewed certificate must be served on new connections without a restart.
+func TestRunHTTPRouterServesRenewedCertificate(t *testing.T) {
+	dir := t.TempDir()
+	cfg := cconfig.HttpServer{
+		ListenAddress: "127.0.0.1",
+		Protocol:      cconfig.HTTPS,
+		CertFile:      filepath.Join(dir, "tls.crt"),
+		KeyFile:       filepath.Join(dir, "tls.key"),
+	}
+	writeKeyPair := func(cn string) {
+		key, err := helpers.GenerateECDSAKey(elliptic.P256())
+		require.NoError(t, err)
+		cert, err := helpers.GenerateSelfSignedCertificate(key, cn)
+		require.NoError(t, err)
+		keyPEM, err := helpers.PrivateKeyToPEM(key)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(cfg.CertFile, []byte(helpers.CertificateToPEM(cert)), 0o600))
+		require.NoError(t, os.WriteFile(cfg.KeyFile, []byte(keyPEM), 0o600))
+	}
+	writeKeyPair("initial")
+
+	port, shutdown, err := RunHTTPRouterWithShutdown(logrus.NewEntry(logrus.New()), http.NewServeMux(), cfg, models.APIServiceInfo{}, nil, Options{})
+	require.NoError(t, err)
+	defer shutdown()
+
+	servedCN := func() string {
+		conn, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port), &tls.Config{InsecureSkipVerify: true})
+		require.NoError(t, err)
+		defer conn.Close()
+		return conn.ConnectionState().PeerCertificates[0].Subject.CommonName
+	}
+	require.Equal(t, "initial", servedCN())
+
+	writeKeyPair("renewed")
+	require.Equal(t, "renewed", servedCN())
 }

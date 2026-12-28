@@ -84,6 +84,62 @@ func TestBuildHTTPClientMTLSCertificateSources(t *testing.T) {
 	}
 }
 
+// A renewed client certificate must be presented on new connections without
+// rebuilding the client.
+func TestMTLSClientsPresentRenewedCertificate(t *testing.T) {
+	received := make(chan []byte, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.TLS.PeerCertificates[0].Raw
+	}))
+	server.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert}
+	server.StartTLS()
+	defer server.Close()
+
+	for name, build := range map[string]func(config.HTTPClient) (*http.Client, error){
+		"BuildHTTPClient": func(cfg config.HTTPClient) (*http.Client, error) {
+			return BuildHTTPClient(cfg, logrus.NewEntry(logrus.New()))
+		},
+		"BuildClientTLSConfig": func(cfg config.HTTPClient) (*http.Client, error) {
+			tlsConfig, err := BuildClientTLSConfig(cfg)
+			return &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig}}, err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			certPath := filepath.Join(dir, "tls.crt")
+			keyPath := filepath.Join(dir, "tls.key")
+			renew := func() []byte {
+				certPEM, keyPEM := selfSignedClientPEM(t)
+				require.NoError(t, os.WriteFile(certPath, certPEM, 0o600))
+				require.NoError(t, os.WriteFile(keyPath, keyPEM, 0o600))
+				block, _ := pem.Decode(certPEM)
+				return block.Bytes
+			}
+
+			initial := renew()
+			cli, err := build(config.HTTPClient{
+				AuthMode:        config.MTLS,
+				AuthMTLSOptions: config.AuthMTLSOptions{CertFile: certPath, KeyFile: keyPath},
+				HTTPConnection: config.HTTPConnection{BasicConnection: config.BasicConnection{
+					TLSConfig: config.TLSConfig{InsecureSkipVerify: true},
+				}},
+			})
+			require.NoError(t, err)
+			presented := func() []byte {
+				res, err := cli.Get(server.URL)
+				require.NoError(t, err)
+				res.Body.Close()
+				return <-received
+			}
+			require.Equal(t, initial, presented())
+
+			renewed := renew()
+			server.CloseClientConnections() // force a new handshake
+			require.Equal(t, renewed, presented())
+		})
+	}
+}
+
 // Every auth mode must trust a server signed by the CA in ca_cert_file.
 func TestBuildHTTPClientTrustsCACertificateFile(t *testing.T) {
 	certPEM, keyPEM := selfSignedClientPEM(t)
