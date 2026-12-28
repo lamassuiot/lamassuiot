@@ -156,15 +156,10 @@ func (f *enrollRevokeFixture) enroll(ctx context.Context) (*x509.Certificate, er
 	return f.svc.Enroll(ctx, &x509.CertificateRequest{Subject: pkix.Name{CommonName: f.device.ID}}, "dms-1")
 }
 
-// bindFailsBeforeSlot makes the bind fail without the Device Manager storing the certificate.
-func (f *enrollRevokeFixture) bindFailsBeforeSlot(err error) {
+// bindFails makes the slot update fail. The Device Manager can fail before or after storing the slot, so each test
+// sets which device the cleanup reads next.
+func (f *enrollRevokeFixture) bindFails(err error) {
 	f.devices.On("UpdateDeviceIdentitySlot", mock.Anything, mock.Anything).Return((*models.Device)(nil), err).Once()
-}
-
-// bindFailsAfterSlot makes the bind fail once the Device Manager already stores the certificate in the slot.
-func (f *enrollRevokeFixture) bindFailsAfterSlot(err error) {
-	f.devices.On("UpdateDeviceIdentitySlot", mock.Anything, mock.Anything).Return(f.slotWithCert, nil).Once()
-	f.devices.On("CreateDeviceEvent", mock.Anything, mock.Anything).Return((*models.DeviceEvent)(nil), err).Once()
 }
 
 func (f *enrollRevokeFixture) revocationInput() coreservices.UpdateCertificateStatusInput {
@@ -202,7 +197,7 @@ func TestEnrollBindFailureCleanup(t *testing.T) {
 
 	t.Run("revokes a certificate that was never stored in the device", func(t *testing.T) {
 		f := newEnrollRevokeFixture(t)
-		f.bindFailsBeforeSlot(bindErr)
+		f.bindFails(bindErr)
 		f.devices.On("GetDeviceByID", mock.Anything, mock.Anything).Return(f.device, nil).Once()
 		f.ca.On("UpdateCertificateStatus", mock.Anything, f.revocationInput()).Return(f.cert, nil).Once()
 
@@ -215,7 +210,7 @@ func TestEnrollBindFailureCleanup(t *testing.T) {
 
 	t.Run("keeps a certificate the device slot already holds", func(t *testing.T) {
 		f := newEnrollRevokeFixture(t)
-		f.bindFailsAfterSlot(bindErr)
+		f.bindFails(bindErr)
 		f.devices.On("GetDeviceByID", mock.Anything, mock.Anything).Return(f.slotWithCert, nil).Once()
 
 		crt, err := f.enroll(context.Background())
@@ -228,7 +223,7 @@ func TestEnrollBindFailureCleanup(t *testing.T) {
 
 	t.Run("keeps the certificate when the device cannot be read", func(t *testing.T) {
 		f := newEnrollRevokeFixture(t)
-		f.bindFailsBeforeSlot(bindErr)
+		f.bindFails(bindErr)
 		f.devices.On("GetDeviceByID", mock.Anything, mock.Anything).Return((*models.Device)(nil), errors.New("device manager down")).Once()
 
 		crt, err := f.enroll(context.Background())
@@ -241,7 +236,7 @@ func TestEnrollBindFailureCleanup(t *testing.T) {
 
 	t.Run("returns the bind error when the revocation fails", func(t *testing.T) {
 		f := newEnrollRevokeFixture(t)
-		f.bindFailsBeforeSlot(bindErr)
+		f.bindFails(bindErr)
 		f.devices.On("GetDeviceByID", mock.Anything, mock.Anything).Return(f.device, nil).Once()
 		f.ca.On("UpdateCertificateStatus", mock.Anything, mock.Anything).Return((*models.Certificate)(nil), errors.New("ca down")).Once()
 
@@ -255,7 +250,7 @@ func TestEnrollBindFailureCleanup(t *testing.T) {
 
 	t.Run("still revokes when the request context is cancelled", func(t *testing.T) {
 		f := newEnrollRevokeFixture(t)
-		f.bindFailsBeforeSlot(context.Canceled)
+		f.bindFails(context.Canceled)
 		var lookupErr, revokeErr error
 		f.devices.On("GetDeviceByID", mock.Anything, mock.Anything).
 			Run(func(args mock.Arguments) { lookupErr = args.Get(0).(context.Context).Err() }).
