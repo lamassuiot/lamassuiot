@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         service: [kms, ca, devmanager, dmsmanager, va, alerts, aws-connector, authz, lamassu-db-migration, ca-to-kms-migration, upgrade-check]
-        image-tag: [dev, latest]
+        image-tag: [dev-v4]
     uses: ./.github/workflows/trivy-image-scan.yaml
     with:
       image-ref: ghcr.io/lamassuiot/lamassu-${{ matrix.service }}:${{ matrix.image-tag }}
